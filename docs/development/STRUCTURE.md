@@ -49,7 +49,11 @@ Flux_Pipeline_dev/
 │   ├── resources/            bundles dans le sidecar : shelves/ (maya, houdini), scenes/ (template Houdini), rigs/maya/ (Camera Rig, Light Rig),
 │   │                         manual/FLUX_Manuel.html (copie dans <FLUX_ROOT>/FLUX_DOC au demarrage, features/system/manual.py, ADR 0049)
 │   │                         manual/FLUX_Flows.html (genere depuis docs/user/flows/ : python -m features.system.flows_doc, meme copie)
-│   └── tests/                run_tests.py + une suite par dossier (test_flux_core, test_flux_actions, security...)
+│   └── tests/                run_tests.py + une suite par dossier (test_flux_core, test_flux_actions, security...) ;
+│                             run_tests.py lance aussi bricks/*/tests
+│
+├── bricks/                   briques reutilisables hors FLUX, un pyproject.toml chacune (Python >= 3.11)
+│   └── flux_contracts/       contrats seulement (Profile, Entities, Locations), stdlib, sans I/O ; tests/ test_flux_contracts_*.py
 │
 ├── scripts/                  build.cjs (npm run build + version), backend.spec, electron-builder.yml, installer.nsh, flux_version.nsh, set_exe_icon.cjs (afterPack: logo dans FLUX.exe), icon.ico/png,
 │                             build_hdas.py, rebuild_importer_hda.py
