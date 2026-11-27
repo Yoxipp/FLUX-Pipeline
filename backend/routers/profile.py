@@ -1,30 +1,30 @@
 # GET /profile: display data of the FLUX keys (bricks milestone 1, step 4, ADR 0096).
 #
-# Served from the native ProfileProvider. The front reads labels, colors and order from
+# Served by the ProfileProvider the registry injects (native today). The front reads labels, colors and order from
 # here instead of its hardcoded maps (step 5). Read only.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 # providers first: it puts the flux_contracts brick on sys.path in dev.
-from providers.native import NativeProfile
+from providers import registry
 from utils.project_utils import project_exists
 
-from flux_contracts import split_key  # noqa: E402,I001
+from flux_contracts import ProfileProvider, split_key  # noqa: E402,I001
 
 router = APIRouter()
 
-_provider = NativeProfile()
-
 
 @router.get("")
-def get_profile(project: str | None = None) -> dict:
+def get_profile(
+    project: str | None = None, provider: ProfileProvider = Depends(registry.profile),
+) -> dict:
     """Global profile, or merged with *project*'s tokens. Entries sorted by domain,
     then order, then key; each carries its split ``domain`` / ``value``."""
     if project and not project_exists(project):
         raise HTTPException(status_code=404, detail=f"Projet introuvable : {project}")
-    profile = _provider.get_profile(project or None)
+    profile = provider.get_profile(project or None)
     entries = []
     for entry in profile.entries.values():
         domain, value = split_key(entry.key)
