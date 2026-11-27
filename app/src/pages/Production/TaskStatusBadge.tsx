@@ -7,7 +7,8 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../../api/client'
 import type { ProductionState, ProductionTask, Settings } from '../../types'
-import { assigneeIncludes, detailStatus, STATUS_LABELS, STATUS_TOKENS, taskStatus } from './tracking'
+import { assigneeIncludes, detailStatus, STATUS_TOKENS, taskStatus } from './tracking'
+import { useProfile } from '../../hooks/useProfile'
 import { taskPublisherPrefill, type TaskEntity } from './taskActions'
 import { applyTaskSelection, type TaskActionTarget } from './taskSelection'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/shared/ui'
@@ -37,6 +38,7 @@ function PriorityMark({ priority }: { priority: 'high' | 'low' }) {
 
 export function TaskStatusBadge({ project, state, setState, entity, task, subtask = '', status: suppliedStatus, statuses = STATUS_TOKENS, disabled, onClick, selectionControl, onContextTask, actionTargets, tooltipScale }: Props) {
   const navigate = useNavigate()
+  const profile = useProfile(project)
   const button = useRef<HTMLButtonElement>(null)
   const selectionButton = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
@@ -129,7 +131,7 @@ export function TaskStatusBadge({ project, state, setState, entity, task, subtas
         <Menu.Label className="production-menu-artist"><UserRound size={14} /><span>{menuArtist}</span></Menu.Label>
         <Menu.Separator className="production-menu-separator" />
         {availableStatuses.map(token => <Menu.Item className="production-menu-item" key={token} onSelect={() => setState(prev => applyTaskSelection(prev, targets, { kind: 'status', value: token }))}>
-          <span className="tracking-status" data-status={STATUS_TOKENS.includes(token) ? token : 'UNKNOWN'}>{token}</span><span>{STATUS_LABELS[token] ?? token}</span>{(multiple ? targets.every(target => target.status === token) : token === status) && <Check size={13} />}
+          <span className="tracking-status" data-status={STATUS_TOKENS.includes(token) ? token : 'UNKNOWN'}>{token}</span><span>{profile.label('status', token)}</span>{(multiple ? targets.every(target => target.status === token) : token === status) && <Check size={13} />}
         </Menu.Item>)}
         <Menu.Separator className="production-menu-separator" />
         <Menu.Sub><Menu.SubTrigger className="production-menu-item"><UserRound size={14} />Artiste<ChevronRight size={13} className="production-menu-chevron" /></Menu.SubTrigger>

@@ -10,13 +10,15 @@ import { api } from '../../api/client'
 import { useSettings } from '../../hooks/useSettings'
 import { productionSync } from '../../hooks/useProduction'
 import { useI18n } from '../../i18n'
+import { useProfile } from '../../hooks/useProfile'
+import { useProject } from '../../ProjectContext'
 import type {
   ProductionAsset as Asset,
   CastingLink, ProductionAssetGroup, ProductionPublish,
   ProductionLock, ProductionSequence, ProductionShot,
   ProductionState, ProductionTask,
 } from '../../types'
-import { CATEGORY_ORDER, categoryColor, categoryLabelKey, defaultSeqColor, expandFluxPath, shotColorFromSeqColor } from './util'
+import { CATEGORY_ORDER, defaultSeqColor, expandFluxPath, shotColorFromSeqColor } from './util'
 import { assetDisplayClass } from './tableRows'
 import { ProdBtn } from './ProdButtons'
 import { SlideToConfirm } from '../../components/shared/SlideToConfirm'
@@ -438,6 +440,7 @@ function CreateSection({ setState, setSelection, activeCategory }: {
   activeCategory: string | null
 }) {
   const { t } = useI18n()
+  const profile = useProfile(useProject().project)
   const [cls, setCls] = useState<string>(activeCategory ?? 'CHAR')
   useEffect(() => { if (activeCategory) setCls(activeCategory) }, [activeCategory])
 
@@ -480,18 +483,18 @@ function CreateSection({ setState, setSelection, activeCategory }: {
         <div style={_lbl}>{t('prod.newAsset')}</div>
         {!activeCategory && (
           <select value={cls} onChange={e => setCls(e.target.value)} style={{ ..._input, marginBottom: 6, width: '100%' }}>
-            {CATEGORY_ORDER.map(c => <option key={c} value={c}>{t(categoryLabelKey(c)) || c}</option>)}
+            {CATEGORY_ORDER.map(c => <option key={c} value={c}>{profile.plural('class', c)}</option>)}
           </select>
         )}
         {activeCategory && (
           <div style={{
             display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 6,
             padding: '4px 10px', borderRadius: 5,
-            background: categoryColor(activeCategory), color: 'var(--paper)',
+            background: profile.color('class', activeCategory), color: 'var(--paper)',
             fontFamily: 'var(--sans)', fontSize: 11, fontWeight: 600, letterSpacing: '0.04em',
           }}>
             <span style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--paper)' }} />
-            {t(categoryLabelKey(activeCategory)) || activeCategory}
+            {profile.plural('class', activeCategory)}
           </div>
         )}
         <input
@@ -1226,6 +1229,7 @@ function AssetsPicker({ state, setState, entityKind, entity, title, project }: {
   title?:     string
 }) {
   const { t } = useI18n()
+  const profile = useProfile(project)
   const [modalOpen, setModalOpen] = useState(false)
   const linked = entity.assets ?? []
 
@@ -1266,7 +1270,7 @@ function AssetsPicker({ state, setState, entityKind, entity, title, project }: {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           {linked.map(l => {
             const a = state.assets.find(x => x.id === l.id)
-            const color = a ? categoryColor(a.class) : 'var(--ink-4)'
+            const color = a ? profile.color('class', a.class) : 'var(--ink-4)'
             return (
               <span key={l.id}
                     title={l.origin === 'auto' ? `${l.ref} (ajoute par une anim publiee)` : l.ref}
@@ -1357,6 +1361,7 @@ function AssetsPickerModal({ state, setState, entityKind, entity, onClose }: {
   onClose:    () => void
 }) {
   const { t } = useI18n()
+  const profile = useProfile(useProject().project)
   const [query, setQuery] = useState('')
 
   useEffect(() => {
@@ -1447,7 +1452,7 @@ function AssetsPickerModal({ state, setState, entityKind, entity, onClose }: {
           {CATEGORY_ORDER.map(cls => {
             const arr = byCategory.get(cls) ?? []
             if (arr.length === 0) return null
-            const color = categoryColor(cls)
+            const color = profile.color('class', cls)
             return (
               <div key={cls} style={{ marginBottom: 16 }}>
                 <div style={{
@@ -1457,7 +1462,7 @@ function AssetsPickerModal({ state, setState, entityKind, entity, onClose }: {
                   fontFamily: 'var(--sans)', fontSize: 11, fontWeight: 600, letterSpacing: '0.04em',
                 }}>
                   <span style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--paper)' }} />
-                  {t(categoryLabelKey(cls)) || cls}
+                  {profile.plural('class', cls)}
                   <span style={{ opacity: 0.75 }}>· {arr.length}</span>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

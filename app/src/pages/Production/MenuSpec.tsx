@@ -26,6 +26,7 @@ import { api } from '../../api/client'
 import type { UsdAssetInfo } from '../../api/client'
 import { OpenInMenu, projectRelPath } from '../../components/shared/OpenInMenu'
 import { useProject } from '../../ProjectContext'
+import { useProfile } from '../../hooks/useProfile'
 import { useI18n } from '../../i18n'
 import { assetUsdVersions } from './MenuEdit'
 import type {
@@ -656,6 +657,7 @@ function AssetsLanding({ state, entity, entityKind, seqOfShot, onOpenAsset }: {
   // Pinned USD version per asset id (ADR 0048): the shot's pin wins over the sequence's.
   const { t } = useI18n()
   const { project } = useProject()
+  const profile = useProfile(project)
   const pins = useMemo(() => {
     const out = new Map<string, string>()
     const seqLinks = entityKind === 'shot' && (entity as ProductionShot).inherit_assets ? (seqOfShot?.assets ?? []) : []
@@ -690,9 +692,7 @@ function AssetsLanding({ state, entity, entityKind, seqOfShot, onOpenAsset }: {
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px' }}>
       {[...buckets.entries()].map(([cls, arr]) => {
-        // classColor: use categoryColor from util, but we don't have direct import here.
-        // Fallback to a class-based CSS var if available.
-        const color = classColor(cls)
+        const color = profile.color('class', cls)
         return (
           <div key={cls} style={{ marginBottom: 14 }}>
             <div style={{
@@ -757,17 +757,6 @@ function AssetsLanding({ state, entity, entityKind, seqOfShot, onOpenAsset }: {
       })}
     </div>
   )
-}
-
-// Map CLASS token to its CSS var (mirrors util.categoryColor without importing).
-function classColor(cls: string): string {
-  switch (cls.toUpperCase()) {
-    case 'CHAR':  return 'var(--prod-chara)'
-    case 'PROPS': return 'var(--prod-props)'
-    case 'ENV':   return 'var(--prod-env)'
-    case 'FXRIG': return 'var(--prod-fx)'
-    default:      return 'var(--ink-3)'
-  }
 }
 
 // ── tasks landing (chips with hover-expand) ─────────────────────────────────

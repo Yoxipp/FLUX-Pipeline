@@ -4,9 +4,10 @@
 
 import { useMemo } from 'react'
 import { ChevronLeft } from 'lucide-react'
-import { useI18n } from '../../i18n'
 import type { ProductionAsset as Asset, ProductionAssetGroup, ProductionState } from '../../types'
-import { CATEGORY_ORDER, categoryColor, categoryLabelKey } from './util'
+import { CATEGORY_ORDER } from './util'
+import { useProfile } from '../../hooks/useProfile'
+import { useProject } from '../../ProjectContext'
 import { CategoryTile, ProdBtn } from './ProdButtons'
 import type { Selection } from './Production'
 
@@ -24,7 +25,7 @@ export function ProductionAsset({
   state, setState, selection, setSelection,
   activeCategory, setActiveCategory, onAssetClicked,
 }: Props) {
-  const { t } = useI18n()
+  const profile = useProfile(useProject().project)
 
   // Bucket assets by class + counts for the root tiles.
   const countByClass = useMemo(() => {
@@ -54,9 +55,9 @@ export function ProductionAsset({
           {CATEGORY_ORDER.map(cls => (
             <CategoryTile
               key={cls}
-              label={t(categoryLabelKey(cls))}
+              label={profile.plural('class', cls)}
               count={countByClass[cls] ?? 0}
-              color={categoryColor(cls)}
+              color={profile.color('class', cls)}
               onClick={() => { setActiveCategory(cls); setSelection({ kind: 'none' }) }}
             />
           ))}
@@ -85,9 +86,9 @@ export function ProductionAsset({
         }}>
           <span style={{
             width: 9, height: 9, borderRadius: '50%',
-            background: categoryColor(activeCategory), boxShadow: `0 0 6px ${categoryColor(activeCategory)}`,
+            background: profile.color('class', activeCategory), boxShadow: `0 0 6px ${profile.color('class', activeCategory)}`,
           }} />
-          {t(categoryLabelKey(activeCategory)) || activeCategory}
+          {profile.plural('class', activeCategory)}
         </div>
       </div>
 
@@ -112,7 +113,8 @@ function CategoryContent({ cls, state, setState, selection, setSelection, onAsse
   setSelection:   (s: Selection) => void
   onAssetClicked?: () => void
 }) {
-  const color = categoryColor(cls)
+  const profile = useProfile(useProject().project)
+  const color = profile.color('class', cls)
 
   const groups = useMemo(
     () => state.asset_groups.filter(g => g.class.toUpperCase() === cls).sort((a, b) => a.order - b.order),

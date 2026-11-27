@@ -1,6 +1,7 @@
 // client.ts — HTTP client vers FastAPI Python backend (127.0.0.1:8765).
 
 import { toast } from 'sonner'
+import type { ProfileResponse } from '../lib/profile'
 import type {
   ActionFormResponse,
   CalendarItem,
@@ -379,6 +380,10 @@ export const api = {
 
   setEnabledDccs: (enabled: string[] | null) =>
     apiCall<{ known: string[]; enabled: string[] | null }>('PUT', '/settings/enabled-dccs', { enabled }),
+
+  // Display data of the FLUX keys (labels, colors, order). Cached by hooks/useProfile.
+  getProfile: (project?: string) =>
+    apiCall<ProfileResponse>('GET', project ? `/profile?project=${encodeURIComponent(project)}` : '/profile', undefined, 10000),
 
   // DCC
   findDccExe: (dcc: string) =>

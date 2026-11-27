@@ -1,26 +1,10 @@
 // Shared helpers for the Production Tab.
 
-// Display and creation order in Production (2026-11-06). Disk tokens do not change.
+// Classes created from Production, in this order (2026-11-06). Disk tokens do not change.
 // FXRIG is animated: its assets show under Chara and are no longer created from here.
+// A creation rule, not display data: labels and colors come from GET /profile (useProfile).
 export const CATEGORY_ORDER = ['CHAR', 'ENV', 'PROPS'] as const
 export type Category = (typeof CATEGORY_ORDER)[number]
-
-// Map each category to its CSS var (defined in globals.css).
-export const categoryColor = (cls: string): string => {
-  switch (cls.toUpperCase()) {
-    case 'CHAR':  return 'var(--prod-chara)'
-    case 'PROPS': return 'var(--prod-props)'
-    case 'ENV':   return 'var(--prod-env)'
-    case 'FXRIG': return 'var(--prod-fx)'
-    default:      return 'var(--ink-3)'
-  }
-}
-
-export const categoryLabelKey = (cls: string): string => {
-  const key = cls.toUpperCase()
-  if (['CHAR', 'PROPS', 'ENV', 'FXRIG'].includes(key)) return `prod.class.${key}`
-  return ''
-}
 
 // Deterministic hue from a task label — cheap, no dependency, no lookup table.
 export const taskColorFromName = (name: string): string => {

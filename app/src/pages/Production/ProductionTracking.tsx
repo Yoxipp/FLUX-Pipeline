@@ -20,6 +20,7 @@ import { entityDeadline } from './taskPriority'
 import { previewCandidates, previewSources, type PreviewSource } from './previewEdit'
 import { usePreviewSource } from './previewSourceStore'
 import { useI18n } from '../../i18n'
+import { useProfile } from '../../hooks/useProfile'
 import { ProductionShowMenu, ProductionRelatedMenu } from './ProductionTableMenus'
 import { useProductionShow } from './useProductionShow'
 import { useWorkProfile } from '../../WorkProfileContext'
@@ -51,6 +52,7 @@ const IDENTITY_WIDTH = 280, TIMING_WIDTH = 110, CASTING_WIDTH = 170, DEPARTMENT_
 export function ProductionTracking({ project, mode, state, setState, selection, setSelection, onOpenDetail, publishesByTask, onEdit, onNew, onSettings, onOpenEntity, onlyEntityId, loading }: Props) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useProductionShow(project, mode, onlyEntityId)
+  const profile = useProfile(project)
   const [sort, setSort] = useState<DepartmentSort>(null)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   // Retake B3: asset rows unfolded to show one row per subtask.
@@ -116,9 +118,9 @@ export function ProductionTracking({ project, mode, state, setState, selection, 
     mine: e => effectiveTasks(state, e).some(task => taskAssignedTo(e, task, username)),
     deadline: e => entityDeadline('seq_id' in e ? state.sequences.find(s => s.id === e.seq_id)?.name ?? '' : '', e.name, calendar.items),
   } : null
-  const groups = productionRowGroups(state, entities, mode, departments, sort, mode === 'shot' && filter.kind === 'all' && !query && !onlyEntityId ? state.sequences : [], personal)
+  const groups = productionRowGroups(state, entities, mode, departments, sort, mode === 'shot' && filter.kind === 'all' && !query && !onlyEntityId ? state.sequences : [], personal, profile.compare('class'))
   const toggleGroup = (id: string) => setCollapsed(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })
-  const assetGroupLabel = (cls: string) => ['CHAR', 'PROPS', 'ENV'].includes(cls) ? t(`prod.assetGroup.${cls}`) : cls
+  const assetGroupLabel = (cls: string) => profile.plural('class', cls)
   const visibleTargets: TaskActionTarget[] = groups.filter(group => !collapsed.has(group.id)).flatMap(group => group.entities.flatMap(entity =>
     departments.flatMap((dep, columnOrder) => trackingCellTasks(state, entity, dep, filter.kind === 'mine', username).map(task => ({
       entity, task, departmentId: dep.id, columnOrder, statuses: dep.statuses, status: trackingTaskStatus(entity, task, dep),
