@@ -44,6 +44,8 @@ Flux_Pipeline_dev/
 │   ├── flux_actions/         commandes + config/*.yml (publish, publish_maya, publish_houdini,
 │   │                         conform_texture, generate_proxy) + switch.py (flags env) + graph.py
 │   ├── dcc/                  maya, houdini, zbrush, nuke, substance_painter, substance_designer, marvelous, mari, photoshop, unreal
+│   ├── providers/            implementations des contrats bricks/flux_contracts (ajoute la brique au sys.path en dev) ;
+│   │                         native/ : Entities (production.json), Locations (tokens + dossiers de publish), Profile (constants + tokens), lecture seule
 │   ├── routers/              couche HTTP
 │   ├── utils/                project_utils, user_utils
 │   ├── resources/            bundles dans le sidecar : shelves/ (maya, houdini), scenes/ (template Houdini), rigs/maya/ (Camera Rig, Light Rig),
@@ -53,7 +55,8 @@ Flux_Pipeline_dev/
 │                             run_tests.py lance aussi bricks/*/tests
 │
 ├── bricks/                   briques reutilisables hors FLUX, un pyproject.toml chacune (Python >= 3.11)
-│   └── flux_contracts/       contrats seulement (Profile, Entities, Locations), stdlib, sans I/O ; tests/ test_flux_contracts_*.py
+│   └── flux_contracts/       contrats seulement (Profile, Entities, Locations), stdlib, sans I/O ; tests/ test_flux_contracts_*.py ;
+│                             flux_contracts/testing.py : tests de contrat reutilisables par chaque provider ; au pathex de backend.spec
 │
 ├── scripts/                  build.cjs (npm run build + version), backend.spec, electron-builder.yml, installer.nsh, flux_version.nsh, set_exe_icon.cjs (afterPack: logo dans FLUX.exe), icon.ico/png,
 │                             build_hdas.py, rebuild_importer_hda.py

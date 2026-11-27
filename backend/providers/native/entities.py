@@ -1,0 +1,154 @@
+# Native Entities provider: the flux_contracts Entities view of production.json.
+#
+# Read only. Mapping (bricks milestone 1, step 3):
+#   asset    -> EntityRef(kind "entity:asset", name), type "class:<CLASS>"
+#   sequence -> EntityRef(kind "entity:sequence", name)
+#   shot     -> EntityRef(kind "entity:shot", name, parent=<its sequence>)
+#   task     -> Task(steps "step:<type_token>", status/assignee from task_details[<task>])
+# A shot with inherit_tasks (default) also carries the tasks of its sequence that it does
+# not override by name, like the front's effectiveTasks (Production/tracking.ts).
+# Asset names are looked up without their class: FLUX NAME tokens are project-wide, so a
+# name is unique in practice; on a duplicate the first asset in store order wins.
+
+from __future__ import annotations
+
+from flux_contracts import Entity, EntityRef, Project, Task, make_key
+
+from features.production import production_store
+from utils.project_utils import list_projects
+
+ASSET = make_key("entity", "asset")
+SEQUENCE = make_key("entity", "sequence")
+SHOT = make_key("entity", "shot")
+
+
+def _task_key(raw: object) -> str | None:
+    text = str(raw or "").strip()
+    return text.upper() if text else None
+
+
+class NativeEntities:
+    """Entities over ``production_store.load_production`` (one load per call)."""
+
+    def list_projects(self) -> list[Project]:
+        return [Project(name=name, label=name) for name in list_projects()]
+
+    def list_entities(
+        self, project: str, kind: str | None = None, parent: EntityRef | None = None
+    ) -> list[Entity]:
+        data = production_store.load_production(project)
+        found: list[Entity] = []
+        if kind in (None, ASSET) and parent is None:
+            found += [self._asset(project, a) for a in data["assets"] if a.get("name")]
+        if kind in (None, SEQUENCE) and parent is None:
+            found += [self._sequence(project, s) for s in data["sequences"] if s.get("name")]
+        if kind in (None, SHOT):
+            seqs = {s.get("id"): s for s in data["sequences"]}
+            for shot in data["shots"]:
+                seq = seqs.get(shot.get("seq_id"))
+                if not shot.get("name") or seq is None or not seq.get("name"):
+                    continue
+                entity = self._shot(project, shot, seq)
+                if parent is None or entity.ref.parent == parent:
+                    found.append(entity)
+        return found
+
+    def get_entity(self, ref: EntityRef) -> Entity | None:
+        data = production_store.load_production(ref.project)
+        raw = _find(data, ref)
+        if raw is None:
+            return None
+        if ref.kind == ASSET:
+            return self._asset(ref.project, raw)
+        if ref.kind == SEQUENCE:
+            return self._sequence(ref.project, raw)
+        return self._shot(ref.project, raw, _find(data, ref.parent))
+
+    def list_tasks(self, ref: EntityRef) -> list[Task]:
+        data = production_store.load_production(ref.project)
+        raw = _find(data, ref)
+        if raw is None:
+            return []
+        tasks = [_task(ref, raw, t, inherited=False) for t in raw.get("tasks", [])]
+        if ref.kind == SHOT and raw.get("inherit_tasks", True):
+            seq = _find(data, ref.parent)
+            own = {t.name for t in tasks}
+            tasks += [
+                _task(ref, raw, t, inherited=True)
+                for t in (seq or {}).get("tasks", [])
+                if _task_key(t.get("name")) and _task_key(t.get("name")) not in own
+            ]
+        return [t for t in tasks if t is not None]
+
+    # ── builders ──────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _asset(project: str, raw: dict) -> Entity:
+        cls = _task_key(raw.get("class"))
+        return Entity(
+            ref=EntityRef(project, ASSET, raw["name"]),
+            id=str(raw.get("id") or ""),
+            type=make_key("class", cls) if cls else None,
+            attributes={"order": raw.get("order", 0), "group_id": raw.get("group_id"),
+                        "origin": raw.get("origin", "")},
+        )
+
+    @staticmethod
+    def _sequence(project: str, raw: dict) -> Entity:
+        return Entity(
+            ref=EntityRef(project, SEQUENCE, raw["name"]),
+            id=str(raw.get("id") or ""),
+            attributes={"order": raw.get("order", 0), "origin": raw.get("origin", "")},
+        )
+
+    @staticmethod
+    def _shot(project: str, raw: dict, seq: dict | None) -> Entity:
+        parent = EntityRef(project, SEQUENCE, seq["name"]) if seq else None
+        return Entity(
+            ref=EntityRef(project, SHOT, raw["name"], parent),
+            id=str(raw.get("id") or ""),
+            attributes={"order": raw.get("order", 0), "origin": raw.get("origin", ""),
+                        "inherit_tasks": raw.get("inherit_tasks", True)},
+        )
+
+
+def _find(data: dict, ref: EntityRef | None) -> dict | None:
+    """Raw store entry of *ref*, None when absent."""
+    if ref is None:
+        return None
+    name = ref.name.upper()
+    if ref.kind == ASSET:
+        return next((a for a in data["assets"] if str(a.get("name", "")).upper() == name), None)
+    if ref.kind == SEQUENCE:
+        return next((s for s in data["sequences"] if str(s.get("name", "")).upper() == name), None)
+    if ref.kind == SHOT:
+        seq = _find(data, ref.parent)
+        if seq is None:
+            return None
+        return next((s for s in data["shots"]
+                     if s.get("seq_id") == seq.get("id") and str(s.get("name", "")).upper() == name),
+                    None)
+    return None
+
+
+def _task(ref: EntityRef, entity: dict, raw: dict, inherited: bool) -> Task | None:
+    name = _task_key(raw.get("name"))
+    if name is None:
+        return None
+    # Review data stays on the entity that owns it: an inherited sequence task reads the
+    # shot's own detail, never the sequence's.
+    detail = (entity.get("task_details") or {}).get(name) or {}
+    status = _task_key(detail.get("status"))
+    steps = tuple(make_key("step", tok) for tok in
+                  (_task_key(t) for t in raw.get("type_tokens", [])) if tok)
+    return Task(
+        entity=ref,
+        name=name,
+        steps=steps,
+        id=str(raw.get("id") or ""),
+        order=int(raw.get("order", 0) or 0),
+        status=make_key("status", status) if status else None,
+        assignee=str(detail["assignee"]) if detail.get("assignee") else None,
+        attributes={"known_subtasks": tuple(raw.get("known_subtasks", [])),
+                    "origin": raw.get("origin", ""), "inherited": inherited},
+    )

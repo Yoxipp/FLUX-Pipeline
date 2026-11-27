@@ -84,7 +84,8 @@ app_datas = [
 
 a = Analysis(
     [str(ROOT / "backend/main.py")],
-    pathex=[str(ROOT / "backend")],
+    # bricks/flux_contracts: standalone brick imported by backend/providers (ADR 0096).
+    pathex=[str(ROOT / "backend"), str(ROOT / "bricks" / "flux_contracts")],
     binaries=pxr_binaries + oiio_binaries,
     datas=[
         (str(ROOT / "backend/resources"), "resources"),
