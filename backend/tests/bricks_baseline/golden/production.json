@@ -1,0 +1,75 @@
+{
+  "production": {
+    "asset_groups": [],
+    "assets": [
+      {
+        "class": "CHAR",
+        "id": "a_1",
+        "name": "UTAH",
+        "tasks": [
+          {
+            "id": "t_1",
+            "known_subtasks": [],
+            "name": "MODEL",
+            "order": 0,
+            "origin": "user",
+            "type_tokens": [
+              "GEO"
+            ]
+          },
+          {
+            "id": "t_2",
+            "known_subtasks": [],
+            "name": "RIG",
+            "order": 1,
+            "origin": "user",
+            "type_tokens": [
+              "RIG"
+            ]
+          }
+        ]
+      }
+    ],
+    "sequences": [
+      {
+        "id": "q_1",
+        "name": "SQ010"
+      }
+    ],
+    "shots": [
+      {
+        "id": "s_1",
+        "name": "SH010",
+        "seq_id": "q_1",
+        "task_details": {
+          "ANIM": {
+            "assignee": "ALICE",
+            "status": "WIP"
+          }
+        }
+      }
+    ],
+    "version": 1
+  },
+  "production_version": "<VOLATILE>",
+  "publishes_by_task": {
+    "a_1|t_1": [
+      {
+        "action": "publish",
+        "date": "<VOLATILE>",
+        "dest_folder": "<ROOT>/DOSSIER_PROJETS/BRICKS/assets/chara/UTAH/model/null",
+        "file": "CHAR_GEO_UTAH_null_v001.usd",
+        "id": "<EVENT_ID>",
+        "instance": "",
+        "project": "BRICKS",
+        "read": false,
+        "task_token": "GEO",
+        "time": "<VOLATILE>",
+        "user": "unknown"
+      }
+    ]
+  },
+  "publishes_unmatched": [],
+  "sequences_on_disk": [],
+  "shots_on_disk": []
+}
