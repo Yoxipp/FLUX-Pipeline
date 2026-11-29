@@ -1,7 +1,7 @@
 # Kitsu provider (ADR 0096, bricks milestone 1 step 7): Entities + Profile over the Zou
 # REST API, read only. Locations stay native (Kitsu does not own FLUX publish paths).
 # Imports nothing from FLUX besides flux_contracts, so it can move to bricks/ later.
-# Not wired in providers/registry.py: picking it comes with pipe.yaml (milestone 2).
+# Picked per project by pipe.yaml (providers/manifest.py, wired in providers/registry.py).
 
 from __future__ import annotations
 

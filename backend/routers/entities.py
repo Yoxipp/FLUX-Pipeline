@@ -1,7 +1,7 @@
 # GET /entities: read side of the Entities contract (bricks milestone 1, step 6, ADR 0096).
 #
-# Served by the provider the registry injects (native today). The existing asset browser
-# routes (/production, /usd/*, /files/.../browse) stay as they are: they read tokens.json
+# Served by the provider the registry injects (per project from pipe.yaml, native by default).
+# The existing asset browser routes (/production, /usd/*, /files/.../browse) stay as they are: they read tokens.json
 # and the disk, which the contracts do not model. Bricks and the Kitsu adapter read here.
 #
 #   GET /entities/{project}?kind=&parent=            list (kind: asset|episode|sequence|shot)

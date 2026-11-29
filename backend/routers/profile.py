@@ -1,6 +1,6 @@
 # GET /profile: display data of the FLUX keys (bricks milestone 1, step 4, ADR 0096).
 #
-# Served by the ProfileProvider the registry injects (native today). The front reads labels, colors and order from
+# Served by the ProfileProvider the registry injects (per project, pipe.yaml). The front reads labels, colors and order from
 # here instead of its hardcoded maps (step 5). Read only. ?project= is checked through the injected
 # Entities provider, so a Kitsu-only project is accepted when Kitsu serves Entities.
 
