@@ -25,6 +25,7 @@ from flux_contracts import (  # noqa: E402
     Task,
     Traits,
     Version,
+    assignee_matches,
 )
 from flux_contracts.testing import (  # noqa: E402
     EntitiesContractTests,
@@ -42,7 +43,7 @@ GEO = Traits({"step": "step:geo"})
 class MemoryEntities:
     def __init__(self) -> None:
         self._entities = [Entity(ASSET, "1", "class:char"), Entity(SEQ, "2"), Entity(SHOT, "3")]
-        self._tasks = {ASSET: [Task(ASSET, "MODEL", ("step:geo",))]}
+        self._tasks = {ASSET: [Task(ASSET, "MODEL", ("step:geo",), assignees=("Ada Rigger",))]}
 
     def list_projects(self):
         return [Project(P)]
@@ -57,6 +58,10 @@ class MemoryEntities:
 
     def list_tasks(self, ref):
         return list(self._tasks.get(ref, []))
+
+    def list_project_tasks(self, project, assignee=None, kind=None):
+        return [t for e in self.list_entities(project, kind) for t in self.list_tasks(e.ref)
+                if assignee is None or assignee_matches(t, assignee)]
 
 
 class MemoryLocations:

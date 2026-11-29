@@ -11,6 +11,8 @@
 #   GET  /api/data/projects/{id}/episodes          (UNVERIFIED: path by analogy with
 #        sequences, not in the fetched gazu files; a 404 reads as "no episodes")
 #   GET  /api/data/assets/{id}/tasks, /api/data/shots/{id}/tasks
+#   GET  /api/data/tasks?project_id={id}          (UNVERIFIED: zou generic collection
+#        filter; one read for the project-wide task list)
 #   POST /api/auth/login {email, password} -> access_token   (UNVERIFIED: not in the
 #        fetched gazu files; prefer passing a token)
 # The transport is injectable so tests replay fixture payloads instead of calling Zou.

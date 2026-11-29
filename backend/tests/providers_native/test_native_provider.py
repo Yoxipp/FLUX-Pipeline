@@ -86,6 +86,20 @@ class NativeMapping(_Project):
         self.assertEqual((task.status, task.assignees), ("status:WIP", ("ALICE",)))
         self.assertTrue(task.attributes["inherited"])
 
+    def test_project_tasks_carry_inherited_shot_tasks(self) -> None:
+        from features.production import production_store as store
+
+        data = store.load_production(PROJECT)
+        data["sequences"][0]["tasks"] = [
+            {"id": "t_s", "name": "ANIM", "order": 0, "type_tokens": ["ANIM"]}]
+        store.save_production(PROJECT, data)
+        mine = NativeEntities().list_project_tasks(PROJECT, assignee="alice")
+        self.assertEqual([(t.entity, t.name) for t in mine], [(SHOT, "ANIM")])
+        everything = NativeEntities().list_project_tasks(PROJECT)
+        self.assertEqual([(t.entity.kind, t.name) for t in everything],
+                         [("entity:asset", "MODEL"), ("entity:asset", "RIG"),
+                          ("entity:sequence", "ANIM"), ("entity:shot", "ANIM")])
+
     def test_shot_without_inheritance(self) -> None:
         from features.production import production_store as store
 

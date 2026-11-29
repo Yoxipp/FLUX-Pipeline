@@ -13,7 +13,7 @@ The mixins are not TestCases themselves, so a test loader never runs them unboun
 
 from __future__ import annotations
 
-from .entities import Entities, Entity, EntityRef, Project, Task
+from .entities import Entities, Entity, EntityRef, Project, Task, assignee_matches
 from .keys import split_key
 from .locations import LAST, Location, Locations, Traits, Version
 from .profile import Profile, ProfileProvider
@@ -76,6 +76,45 @@ class EntitiesContractTests:
 
     def test_list_tasks_missing(self) -> None:
         self.assertEqual(self.entities.list_tasks(self.missing_ref), [])
+
+    # list_project_tasks = the union of list_tasks over the project's entities.
+
+    def test_project_tasks_are_the_union(self) -> None:
+        expected = {_task_id(t) for e in self.entities.list_entities(self.project)
+                    for t in self.entities.list_tasks(e.ref)}
+        found = self.entities.list_project_tasks(self.project)
+        self.assertTrue(all(isinstance(t, Task) for t in found))
+        ids = [_task_id(t) for t in found]
+        self.assertEqual(len(ids), len(set(ids)), "a task is listed twice")
+        self.assertEqual({_task_id(t) for t in found}, expected)
+        self.assertTrue(any(t.entity == self.asset_ref for t in found))
+
+    def test_project_tasks_by_kind(self) -> None:
+        found = self.entities.list_project_tasks(self.project, kind=self.asset_ref.kind)
+        self.assertTrue(found)
+        self.assertTrue(all(t.entity.kind == self.asset_ref.kind for t in found))
+        everything = self.entities.list_project_tasks(self.project)
+        self.assertEqual({_task_id(t) for t in found},
+                         {_task_id(t) for t in everything if t.entity.kind == self.asset_ref.kind})
+
+    def test_project_tasks_by_assignee(self) -> None:
+        everything = self.entities.list_project_tasks(self.project)
+        names = {a for t in everything for a in t.assignees}
+        for name in names:
+            for asked in (name, f"  {name.upper()} "):
+                found = self.entities.list_project_tasks(self.project, assignee=asked)
+                self.assertTrue(found, asked)
+                self.assertEqual({_task_id(t) for t in found},
+                                 {_task_id(t) for t in everything if assignee_matches(t, name)})
+        self.assertEqual(self.entities.list_project_tasks(self.project,
+                                                          assignee="nobody-at-all-x"), [])
+
+    def test_project_tasks_unknown_project(self) -> None:
+        self.assertEqual(self.entities.list_project_tasks("__no_such_project__"), [])
+
+
+def _task_id(task: Task) -> tuple:
+    return (task.entity, task.name, task.id)
 
 
 class LocationsContractTests:

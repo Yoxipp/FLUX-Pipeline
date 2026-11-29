@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from flux_contracts import Entity, EntityRef, Project, Task, make_key
+from flux_contracts import Entity, EntityRef, Project, Task, assignee_matches, make_key
 
 from .client import KitsuClient
 from .vocab import KitsuVocab
@@ -115,6 +115,28 @@ class KitsuEntities:
                  for t in self.client.get_list(f"data/{collection}/{raw['id']}/tasks")]
         tasks = [t for t in tasks if t is not None]
         return sorted(tasks, key=lambda t: (t.order, t.name))
+
+    def list_project_tasks(
+        self, project: str, assignee: str | None = None, kind: str | None = None
+    ) -> list[Task]:
+        """One Kitsu read for the whole project (``data/tasks?project_id=``, UNVERIFIED),
+        each task attached to its asset or shot by ``entity_id``. Tasks of other entities
+        (sequences, edits...) are left out, as ``list_tasks`` leaves them out."""
+        pid = self._project_id(project)
+        if pid is None:
+            return []
+        owners = {e.id: e.ref for e in self.list_entities(project)
+                  if e.ref.kind in (ASSET, SHOT) and kind in (None, e.ref.kind)}
+        types = _by_id(self.client.get_list("data/task-types"))
+        statuses = _by_id(self.client.get_list("data/task-status"))
+        persons = _by_id(self.client.get_list("data/persons"))
+        found: list[Task] = []
+        for raw in self.client.get_list(f"data/tasks?project_id={pid}"):
+            ref = owners.get(str(raw.get("entity_id") or ""))
+            task = self._task(ref, raw, types, statuses, persons) if ref else None
+            if task is not None and (assignee is None or assignee_matches(task, assignee)):
+                found.append(task)
+        return found
 
     # ── Kitsu reads ───────────────────────────────────────────────────────────
 

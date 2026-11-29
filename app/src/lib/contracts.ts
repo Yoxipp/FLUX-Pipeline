@@ -51,6 +51,8 @@ export interface Location {
 
 export interface EntityList { project: string; kind: string | null; entities: Entity[] }
 export interface TaskList { entity: EntityRef; tasks: Task[] }
+/** GET /entities/{p}/tasks: every task of a project, narrowed by kind and assignee. */
+export interface ProjectTaskList { project: string; kind: string | null; assignee: string | null; tasks: Task[] }
 export interface VersionList { ref: EntityRef; traits: Record<string, string>; versions: Version[] }
 
 /** Traits of a location query. ``step`` is required by the routes. */

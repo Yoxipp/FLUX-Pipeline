@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from flux_contracts import Entity, EntityRef, Project, Task, make_key
+from flux_contracts import Entity, EntityRef, Project, Task, assignee_matches, make_key
 
 from features.production import production_store
 from utils.project_utils import list_projects
@@ -37,22 +37,7 @@ class NativeEntities:
     def list_entities(
         self, project: str, kind: str | None = None, parent: EntityRef | None = None
     ) -> list[Entity]:
-        data = production_store.load_production(project)
-        found: list[Entity] = []
-        if kind in (None, ASSET) and parent is None:
-            found += [self._asset(project, a) for a in data["assets"] if a.get("name")]
-        if kind in (None, SEQUENCE) and parent is None:
-            found += [self._sequence(project, s) for s in data["sequences"] if s.get("name")]
-        if kind in (None, SHOT):
-            seqs = {s.get("id"): s for s in data["sequences"]}
-            for shot in data["shots"]:
-                seq = seqs.get(shot.get("seq_id"))
-                if not shot.get("name") or seq is None or not seq.get("name"):
-                    continue
-                entity = self._shot(project, shot, seq)
-                if parent is None or entity.ref.parent == parent:
-                    found.append(entity)
-        return found
+        return _entities(project, production_store.load_production(project), kind, parent)
 
     def get_entity(self, ref: EntityRef) -> Entity | None:
         data = production_store.load_production(ref.project)
@@ -67,19 +52,19 @@ class NativeEntities:
 
     def list_tasks(self, ref: EntityRef) -> list[Task]:
         data = production_store.load_production(ref.project)
-        raw = _find(data, ref)
-        if raw is None:
-            return []
-        tasks = [_task(ref, raw, t, inherited=False) for t in raw.get("tasks", [])]
-        if ref.kind == SHOT and raw.get("inherit_tasks", True):
-            seq = _find(data, ref.parent)
-            own = {t.name for t in tasks}
-            tasks += [
-                _task(ref, raw, t, inherited=True)
-                for t in (seq or {}).get("tasks", [])
-                if _task_key(t.get("name")) and _task_key(t.get("name")) not in own
-            ]
-        return [t for t in tasks if t is not None]
+        return _tasks_of(data, ref, _find(data, ref))
+
+    def list_project_tasks(
+        self, project: str, assignee: str | None = None, kind: str | None = None
+    ) -> list[Task]:
+        """One production.json load for the whole project (list_tasks loads per entity)."""
+        data = production_store.load_production(project)
+        found: list[Task] = []
+        for entity in _entities(project, data, kind):
+            found += _tasks_of(data, entity.ref, _find(data, entity.ref))
+        if assignee is not None:
+            found = [t for t in found if assignee_matches(t, assignee)]
+        return found
 
     # ── builders ──────────────────────────────────────────────────────────────
 
@@ -111,6 +96,41 @@ class NativeEntities:
             attributes={"order": raw.get("order", 0), "origin": raw.get("origin", ""),
                         "inherit_tasks": raw.get("inherit_tasks", True)},
         )
+
+
+def _entities(project: str, data: dict, kind: str | None = None,
+              parent: EntityRef | None = None) -> list[Entity]:
+    found: list[Entity] = []
+    if kind in (None, ASSET) and parent is None:
+        found += [NativeEntities._asset(project, a) for a in data["assets"] if a.get("name")]
+    if kind in (None, SEQUENCE) and parent is None:
+        found += [NativeEntities._sequence(project, s) for s in data["sequences"] if s.get("name")]
+    if kind in (None, SHOT):
+        seqs = {s.get("id"): s for s in data["sequences"]}
+        for shot in data["shots"]:
+            seq = seqs.get(shot.get("seq_id"))
+            if not shot.get("name") or seq is None or not seq.get("name"):
+                continue
+            entity = NativeEntities._shot(project, shot, seq)
+            if parent is None or entity.ref.parent == parent:
+                found.append(entity)
+    return found
+
+
+def _tasks_of(data: dict, ref: EntityRef, raw: dict | None) -> list[Task]:
+    """Tasks of the store entry *raw* of *ref*; a shot adds the inherited sequence tasks."""
+    if raw is None:
+        return []
+    tasks = [_task(ref, raw, t, inherited=False) for t in raw.get("tasks", [])]
+    if ref.kind == SHOT and raw.get("inherit_tasks", True):
+        seq = _find(data, ref.parent)
+        own = {t.name for t in tasks if t is not None}
+        tasks += [
+            _task(ref, raw, t, inherited=True)
+            for t in (seq or {}).get("tasks", [])
+            if _task_key(t.get("name")) and _task_key(t.get("name")) not in own
+        ]
+    return [t for t in tasks if t is not None]
 
 
 def _find(data: dict, ref: EntityRef | None) -> dict | None:

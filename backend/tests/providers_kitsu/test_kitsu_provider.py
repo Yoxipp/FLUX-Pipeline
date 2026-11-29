@@ -92,6 +92,18 @@ class KitsuMapping(unittest.TestCase):
              ("Modeling/proxy", ("step:MOD",), 1, "status:DONE", ("Bob Animator",)),
              ("Rigging", ("step:RIG",), 2, "status:TODO", ())])
 
+    def test_project_tasks_one_read(self) -> None:
+        found = self.entities.list_project_tasks(PROJECT, assignee="bob animator")
+        self.assertEqual([(t.entity, t.name) for t in found],
+                         [(ASSET, "Modeling"), (ASSET, "Modeling/proxy"), (SHOT, "Animation")])
+        # t5 sits on a sequence: left out, as list_tasks leaves sequence tasks out.
+        self.assertEqual([t.name for t in self.entities.list_project_tasks(PROJECT, "ADA")],
+                         ["Modeling"])
+        self.assertEqual([t.name for t in self.entities.list_project_tasks(
+            PROJECT, kind="entity:shot")], ["Animation"])
+        reads = [u for _, u in self.fake.calls if "/tasks" in u]
+        self.assertEqual(reads, [f"{API}/data/tasks?project_id=p1"])
+
     def test_shots_keep_their_sequence(self) -> None:
         # Two shots named SH010 in two sequences: the parent tells them apart.
         other = EntityRef(PROJECT, "entity:shot", "SH010",

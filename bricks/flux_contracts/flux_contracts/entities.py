@@ -112,6 +112,17 @@ class Task:
         object.__setattr__(self, "attributes", _frozen(self.attributes))
 
 
+def _norm_name(name: str) -> str:
+    return " ".join(name.split()).casefold()
+
+
+def assignee_matches(task: Task, assignee: str) -> bool:
+    """``assignee`` is one of ``task.assignees``, case and spacing ignored
+    ("Alice  Doe" == "alice doe"). An empty ``assignee`` matches nothing."""
+    who = _norm_name(assignee)
+    return bool(who) and any(_norm_name(a) == who for a in task.assignees)
+
+
 @runtime_checkable
 class Entities(Protocol):
     """Read side of the entity tree. Writes come in a later milestone."""
@@ -129,4 +140,12 @@ class Entities(Protocol):
         ...
 
     def list_tasks(self, ref: EntityRef) -> list[Task]:
+        ...
+
+    def list_project_tasks(
+        self, project: str, assignee: str | None = None, kind: str | None = None
+    ) -> list[Task]:
+        """Every task of ``project`` in one read: the union of ``list_tasks`` over the
+        project's entities, narrowed to the entity kind key ``kind`` and to the tasks whose
+        assignees match ``assignee`` (``assignee_matches``). Unknown project = ``[]``."""
         ...

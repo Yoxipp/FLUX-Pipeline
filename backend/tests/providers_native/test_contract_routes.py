@@ -65,6 +65,15 @@ class EntitiesRoutes(_Routes):
                          [("MODEL", ["step:GEO"]), ("RIG", ["step:RIG"])])
         self.get(f"/entities/{PROJECT}/asset/NOBODY/tasks", status=404)
 
+    def test_project_tasks(self) -> None:
+        body = self.get(f"/entities/{PROJECT}/tasks", kind="asset")
+        self.assertEqual(body["kind"], "entity:asset")
+        self.assertEqual([(t["entity"]["name"], t["name"]) for t in body["tasks"]],
+                         [("UTAH", "MODEL"), ("UTAH", "RIG")])
+        self.assertEqual(self.get(f"/entities/{PROJECT}/tasks", assignee="NOBODY")["tasks"], [])
+        self.get(f"/entities/{PROJECT}/tasks", status=400, kind="camera")
+        self.get("/entities/NOPE/tasks", status=404)
+
     def test_bad_kind_and_unknown_project(self) -> None:
         self.get(f"/entities/{PROJECT}", status=400, kind="camera")
         self.get(f"/entities/{PROJECT}/camera/X", status=400)

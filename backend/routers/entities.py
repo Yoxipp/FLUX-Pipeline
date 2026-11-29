@@ -54,6 +54,23 @@ def list_entities(
     return {"project": project, "kind": key, "entities": [wire.entity_json(e) for e in found]}
 
 
+@router.get("/{project}/tasks")
+def list_project_tasks(
+    project: str, assignee: str | None = None, kind: str | None = None,
+    provider: Entities = Depends(registry.entities),
+) -> dict:
+    """Every task of *project* in one read, narrowed to an entity *kind* (bare, as in the
+    other routes) and to an *assignee* (case and spacing ignored)."""
+    check_project(provider, project)
+    try:
+        key = wire.kind_key(kind) if kind else None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    tasks = provider.list_project_tasks(project, assignee=assignee, kind=key)
+    return {"project": project, "kind": key, "assignee": assignee,
+            "tasks": [wire.task_json(t) for t in tasks]}
+
+
 @router.get("/{project}/{kind}/{name}")
 def get_entity(
     project: str, kind: str, name: str, parent: str | None = None,

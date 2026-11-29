@@ -8,7 +8,8 @@
 import { apiCall } from './client'
 import {
   entityPath, query,
-  type Entity, type EntityKind, type EntityList, type EntityRef, type Location, type TaskList,
+  type Entity, type EntityKind, type EntityList, type EntityRef, type Location, type ProjectTaskList,
+  type TaskList,
   type TraitsQuery, type VersionList,
 } from '../lib/contracts'
 
@@ -29,6 +30,10 @@ export const contracts = {
     const [path, qs] = splitQuery(entityPath(ref))
     return apiCall<TaskList>('GET', `/entities/${p(ref.project)}${path}/tasks${qs}`, undefined, TIMEOUT)
   },
+
+  /** Every task of *project* in one read; *assignee* matches case and spacing insensitive. */
+  listProjectTasks: (project: string, opts: { kind?: EntityKind; assignee?: string } = {}) =>
+    apiCall<ProjectTaskList>('GET', `/entities/${p(project)}/tasks${query({ kind: opts.kind, assignee: opts.assignee })}`, undefined, TIMEOUT),
 
   /** Published path of a version (default last); 404 when nothing is published. */
   resolveLocation: (ref: EntityRef, traits: TraitsQuery, version: string = 'last') =>

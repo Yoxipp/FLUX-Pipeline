@@ -1,6 +1,6 @@
 // MyContractTasks.tsx - home "Tes tâches" for a project not served by FLUX (pipe.yaml ->
-// Kitsu, PRODUCT_GOAL step 2). Contracts only: lists assets and shots, reads each one's
-// tasks (6 requests in flight at most) and keeps those assigned to the artist. No
+// Kitsu, PRODUCT_GOAL step 2). Contracts only: the project-wide task read
+// (/entities/{p}/tasks?assignee=), assets and shots, filtered by the backend. No
 // useProduction, no FLUX calendar (native only). A click opens the entity in Production.
 // Retakes have no contract yet: the right column says so.
 
@@ -11,12 +11,12 @@ import { useContractQuery } from '../../hooks/useContracts'
 import { useProfile } from '../../hooks/useProfile'
 import { useTr } from '../../i18n'
 import { parentParam, splitKey, type Task } from '../../lib/contracts'
-import { isMine, mapLimit, sortContractTasks } from './contractTasks'
+import { sortContractTasks } from './contractTasks'
 
 async function loadMine(project: string, username: string): Promise<Task[]> {
-  const [assets, shots] = await Promise.all([contracts.listEntities(project, 'asset'), contracts.listEntities(project, 'shot')])
-  const lists = await mapLimit([...assets.entities, ...shots.entities], 6, e => contracts.listTasks(e.ref).then(r => r.tasks))
-  return sortContractTasks(lists.flat().filter(t => isMine(t, username)))
+  const lists = await Promise.all((['asset', 'shot'] as const).map(kind =>
+    contracts.listProjectTasks(project, { kind, assignee: username }).then(r => r.tasks)))
+  return sortContractTasks(lists.flat())
 }
 
 export function MyContractTasks({ project, username }: { project: string; username: string }) {

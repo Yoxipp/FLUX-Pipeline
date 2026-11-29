@@ -25,6 +25,7 @@ from flux_contracts import (  # noqa: E402
     Task,
     Traits,
     Version,
+    assignee_matches,
     make_key,
     split_key,
 )
@@ -68,6 +69,10 @@ class _MemoryProvider:
 
     def list_tasks(self, ref):
         return [t for t in self.tasks if t.entity == ref]
+
+    def list_project_tasks(self, project, assignee=None, kind=None):
+        return [t for e in self.list_entities(project, kind) for t in self.list_tasks(e.ref)
+                if assignee is None or assignee_matches(t, assignee)]
 
     def resolve(self, ref, traits, version=LAST):
         number = 2 if version.is_last else version.number
@@ -162,6 +167,13 @@ class EntitiesShapeTest(unittest.TestCase):
             Task(ref, "MODEL", assignees="ALICE")  # one string would split into letters
         with self.assertRaises(ValueError):
             Task(ref, "MODEL", assignees=("ALICE", ""))
+
+    def test_assignee_matches(self):
+        task = Task(EntityRef("BRICKS", ASSET, "UTAH"), "MODEL", assignees=("Alice  Doe", "bob"))
+        for who in ("alice doe", " ALICE DOE ", "Bob"):
+            self.assertTrue(assignee_matches(task, who), who)
+        for who in ("", "  ", "alice", "Alice Doe Jr"):
+            self.assertFalse(assignee_matches(task, who), who)
 
     def test_sequence_in_episode(self):
         ep = EntityRef("BRICKS", "entity:episode", "EP01")
