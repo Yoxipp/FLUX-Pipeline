@@ -85,10 +85,14 @@ def sha_exists(sha: str, repo: Path) -> bool:
 
 
 def range_args(local_sha: str, remote_sha: str, repo: Path, remote: str = "origin") -> list[str]:
-    """rev-list arguments selecting the commits a push of local_sha would send."""
+    """rev-list arguments selecting the commits a push of local_sha would send.
+
+    Commits already on any branch of ``remote`` are public already (a README edited on
+    GitHub, then merged into dev): they are not checked again, whatever the pushed branch."""
+    args = [local_sha]
     if remote_sha and remote_sha != ZERO_SHA and sha_exists(remote_sha, repo):
-        return [local_sha, f"^{remote_sha}"]
-    return [local_sha, "--not", f"--remotes={remote}"]
+        args.append(f"^{remote_sha}")
+    return args + ["--not", f"--remotes={remote}"]
 
 
 def commits_in(rev_args: list[str], repo: Path) -> list[str]:

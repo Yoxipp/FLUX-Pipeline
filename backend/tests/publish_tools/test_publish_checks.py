@@ -111,6 +111,19 @@ class PublishChecksTest(unittest.TestCase):
         rev_args = checks.range_args(tip, checks.ZERO_SHA, self.repo)
         self.assertEqual(checks.commits_in(rev_args, self.repo), [tip])
 
+    def test_commit_public_on_another_branch_not_rescanned(self):
+        # A commit made on GitHub (main) by an author outside the list, merged into dev.
+        _git(self.repo, "checkout", "--quiet", "-b", "dev")
+        _git(self.repo, "push", "--quiet", "origin", "dev")
+        _git(self.repo, "checkout", "--quiet", "main")
+        self._commit("README.md", "readme\n", author=BAD)
+        _git(self.repo, "push", "--quiet", "origin", "main")
+        _git(self.repo, "checkout", "--quiet", "dev")
+        _git(self.repo, "merge", "--quiet", "--no-edit", "main")
+        tip = self._commit("lib/e.py", "E = 5\n")
+        rev_args = checks.range_args(tip, _git(self.repo, "rev-parse", "origin/dev"), self.repo)
+        self.assertEqual(checks.commits_in(rev_args, self.repo), [tip])
+
     def test_missing_rule_file_is_an_error(self):
         (self.repo / "PRIVATE" / "publish" / "allowed_authors.txt").unlink()
         with self.assertRaises(checks.CheckError):
