@@ -1,0 +1,47 @@
+{
+  "_comment": "Hand-written Zou payloads (shape from the gazu source, 2026-11-29), NOT recorded from a live Kitsu. Replace by a recording once the local Docker Kitsu runs.",
+  "data/projects": [
+    {"id": "p1", "name": "Demo", "project_status_id": "ps1"},
+    {"id": "p2", "name": "Other", "project_status_id": "ps1"}
+  ],
+  "data/asset-types": [
+    {"id": "at1", "name": "Character"},
+    {"id": "at2", "name": "Prop"}
+  ],
+  "data/task-types": [
+    {"id": "tt1", "name": "Modeling", "short_name": "mod", "color": "#78909C", "priority": 1, "for_entity": "Asset"},
+    {"id": "tt2", "name": "Rigging", "short_name": "rig", "color": "#9CCC65", "priority": 2, "for_entity": "Asset"},
+    {"id": "tt3", "name": "Animation", "short_name": "anim", "color": "#26A69A", "priority": 10, "for_entity": "Shot"}
+  ],
+  "data/task-status": [
+    {"id": "ts1", "name": "Todo", "short_name": "todo", "color": "#f5f5f5", "is_default": true},
+    {"id": "ts2", "name": "Work In Progress", "short_name": "wip", "color": "#3273dc"},
+    {"id": "ts3", "name": "Done", "short_name": "done", "color": "#22d160"}
+  ],
+  "data/persons": [
+    {"id": "u1", "first_name": "Ada", "last_name": "Rigger", "desktop_login": "ada"},
+    {"id": "u2", "first_name": "Bob", "last_name": "Animator", "desktop_login": ""}
+  ],
+  "data/projects/p1/assets": [
+    {"id": "a1", "name": "Utah", "project_id": "p1", "entity_type_id": "at1", "description": "teapot hero", "data": {}},
+    {"id": "a2", "name": "Chair", "project_id": "p1", "entity_type_id": "at2", "description": "", "data": {}}
+  ],
+  "data/projects/p1/sequences": [
+    {"id": "s1", "name": "SQ010", "project_id": "p1", "parent_id": null},
+    {"id": "s2", "name": "SQ020", "project_id": "p1", "parent_id": null}
+  ],
+  "data/projects/p1/shots": [
+    {"id": "sh1", "name": "SH010", "project_id": "p1", "parent_id": "s1", "nb_frames": 48, "data": {}},
+    {"id": "sh2", "name": "SH020", "project_id": "p1", "parent_id": "s1", "nb_frames": 24, "data": {}},
+    {"id": "sh3", "name": "SH010", "project_id": "p1", "parent_id": "s2", "nb_frames": 12, "data": {}}
+  ],
+  "data/assets/a1/tasks": [
+    {"id": "t2", "name": "main", "entity_id": "a1", "task_type_id": "tt2", "task_status_id": "ts1", "assignees": []},
+    {"id": "t1", "name": "main", "entity_id": "a1", "task_type_id": "tt1", "task_status_id": "ts2", "assignees": ["u1", "u2"]},
+    {"id": "t3", "name": "proxy", "entity_id": "a1", "task_type_id": "tt1", "task_status_id": "ts3", "assignees": ["u2"]}
+  ],
+  "data/assets/a2/tasks": [],
+  "data/shots/sh1/tasks": [
+    {"id": "t4", "name": "main", "entity_id": "sh1", "task_type_id": "tt3", "task_status_id": "ts2", "assignees": ["u2"]}
+  ]
+}
