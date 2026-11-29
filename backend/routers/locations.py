@@ -17,7 +17,7 @@ from utils.project_utils import project_exists
 
 from flux_contracts import Locations, Traits, Version  # noqa: E402,I001
 
-router = APIRouter()
+router = APIRouter(route_class=registry.ProviderRoute)
 
 
 def _args(project: str, kind: str, name: str, parent: str | None,

@@ -20,7 +20,7 @@ from providers import registry, wire
 
 from flux_contracts import Entities  # noqa: E402,I001
 
-router = APIRouter()
+router = APIRouter(route_class=registry.ProviderRoute)
 
 
 def check_project(provider: Entities, project: str) -> None:

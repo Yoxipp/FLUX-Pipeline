@@ -14,7 +14,7 @@ from routers.entities import check_project
 
 from flux_contracts import Entities, ProfileProvider, split_key  # noqa: E402,I001
 
-router = APIRouter()
+router = APIRouter(route_class=registry.ProviderRoute)
 
 
 @router.get("")

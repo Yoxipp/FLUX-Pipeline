@@ -254,5 +254,60 @@ class KitsuRouteInjection(unittest.TestCase):
         self.assertEqual(self.http.get("/profile", params={"project": "NOPE"}).status_code, 404)
 
 
+
+class KitsuRouteFailures(unittest.TestCase):
+    """A Kitsu that cannot be reached, or refuses the token, is a 503 with a clear
+    message on the contract routes (registry.ProviderRoute), not a 500."""
+
+    def _http(self, transport):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from providers import registry
+        from routers import entities, profile
+
+        client = KitsuClient("http://kitsu.test", token="tok", transport=transport)
+        app = FastAPI()
+        app.include_router(entities.router, prefix="/entities")
+        app.include_router(profile.router, prefix="/profile")
+        app.dependency_overrides[registry.entities] = lambda: KitsuEntities(client)
+        app.dependency_overrides[registry.profile] = lambda: KitsuProfile(client)
+        return TestClient(app, raise_server_exceptions=False)
+
+    @staticmethod
+    def _unreachable(method, url, headers, body):
+        raise KitsuError(f"Kitsu unreachable: {url}: [WinError 10061] connection refused")
+
+    def _assert_503(self, resp, needle: str) -> None:
+        self.assertEqual(resp.status_code, 503, resp.text)
+        body = resp.json()
+        self.assertEqual(body["provider"], "kitsu")
+        self.assertIn("Kitsu indisponible", body["detail"])
+        self.assertIn(needle, body["detail"])
+
+    def test_unreachable_entities(self) -> None:
+        resp = self._http(self._unreachable).get(f"/entities/{PROJECT}")
+        self._assert_503(resp, f"pour le projet {PROJECT}")
+        self.assertIn("unreachable", resp.json()["detail"])
+
+    def test_unreachable_tasks(self) -> None:
+        resp = self._http(self._unreachable).get(f"/entities/{PROJECT}/asset/Utah/tasks")
+        self._assert_503(resp, PROJECT)
+
+    def test_unreachable_profile(self) -> None:
+        resp = self._http(self._unreachable).get("/profile", params={"project": PROJECT})
+        self._assert_503(resp, f"pour le projet {PROJECT}")
+
+    def test_token_refused(self) -> None:
+        refused = FakeZou(token="another")  # every GET with "tok" is a 401
+        resp = self._http(refused).get(f"/entities/{PROJECT}")
+        self._assert_503(resp, "HTTP 401")
+        self.assertNotIn("Bearer", resp.json()["detail"])
+
+    def test_http_errors_kept(self) -> None:
+        # A 404 from the route itself is unchanged by the route class.
+        resp = self._http(FakeZou()).get(f"/entities/{PROJECT}/asset/Nope")
+        self.assertEqual(resp.status_code, 404, resp.text)
+
+
 if __name__ == "__main__":
     unittest.main()

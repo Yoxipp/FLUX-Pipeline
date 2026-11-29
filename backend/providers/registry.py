@@ -12,14 +12,17 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 
 # providers first: it puts the flux_contracts brick on sys.path in dev.
-from providers.kitsu import KitsuClient, KitsuEntities, KitsuProfile, KitsuVocab
+from providers.kitsu import KitsuClient, KitsuEntities, KitsuError, KitsuProfile, KitsuVocab
 from providers.manifest import MANIFEST_NAME, NATIVE, Manifest, ManifestError, load_manifest
 from providers.native import NativeEntities, NativeLocations, NativeProfile
 
@@ -123,3 +126,30 @@ def locations(project: str | None = None) -> Locations:
 def profile(project: str | None = None) -> ProfileProvider:
     """Profile provider of *project* (FastAPI dependency)."""
     return _bundle_or_503(project).profile
+
+
+_log = logging.getLogger(__name__)
+
+
+class ProviderRoute(APIRoute):
+    """Route class of the contract routers: a remote provider that fails while serving
+    the request (Kitsu unreachable, token refused, non-2xx) is a 503 with a clear message,
+    not the generic 500. Set on the router itself (``APIRouter(route_class=...)``) so it
+    holds in any app that mounts the router, tests included."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def guarded(request: Request):
+            try:
+                return await handler(request)
+            except KitsuError as exc:
+                project = request.path_params.get("project") or request.query_params.get("project")
+                where = f" pour le projet {project}" if project else ""
+                _log.warning("Kitsu error on %s %s: %s", request.method, request.url.path, exc)
+                return JSONResponse(status_code=503, content={
+                    "detail": f"Kitsu indisponible{where} : {exc}",
+                    "provider": "kitsu",
+                })
+
+        return guarded
