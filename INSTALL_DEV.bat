@@ -4,16 +4,23 @@ REM   Python : backend\requirements-dev.txt (backend + tests + PyInstaller) dans
 REM            que FLUX_DEV.bat utilise (python du PATH). Jamais le Python d'un logiciel
 REM            (Nuke, Houdini, Maya...) : usd-core casserait son pxr.
 REM   Node   : npm ci (package-lock.json), puis le tampon lu par FLUX_DEV.bat.
-REM Les deux parties sont independantes : un echec Python n'empeche pas l'installation npm.
+REM   Kitsu  : Docker Desktop (winget, fenetre administrateur a accepter) puis l'image
+REM            cgwire/cgwire dans le conteneur flux-kitsu (http://localhost:8080), pour
+REM            tester le provider Kitsu contre un vrai Zou (PRODUCT_GOAL etape 3a).
+REM Les parties sont independantes : un echec de l'une n'empeche pas les autres.
 REM N'installe ni Python ni Node eux-memes : il dit quoi installer s'ils manquent.
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 set "PY_OK=1"
 set "NODE_OK=1"
+set "KITSU_OK=1"
+set "KITSU_IMAGE=cgwire/cgwire"
+set "KITSU_NAME=flux-kitsu"
+set "KITSU_PORT=8080"
 
 echo ============================================
 echo   FLUX Pipeline - INSTALL DEV
-echo   dependances Python + Node
+echo   dependances Python + Node + Kitsu local
 echo ============================================
 
 REM -- 1. Choisir le Python ---------------------------------------------------
@@ -65,7 +72,7 @@ if errorlevel 1 (
     echo          Installe Node LTS : winget install OpenJS.NodeJS.LTS
     echo          puis relance ce script dans une nouvelle fenetre.
     set "NODE_OK=0"
-    goto :check
+    goto :kitsu
 )
 for /f "delims=" %%N in ('node --version 2^>nul') do echo [node] node %%N
 echo [node] npm ci ...
@@ -76,12 +83,58 @@ if errorlevel 1 (
     if errorlevel 1 (
         echo [ERREUR] npm install a echoue. FLUX tourne-t-il encore ? Ferme-le et relance.
         set "NODE_OK=0"
-        goto :check
+        goto :kitsu
     )
 )
 copy /y "package-lock.json" "node_modules\.flux_lock_stamp" >nul
 
-REM -- 4. Verification --------------------------------------------------------
+REM -- 4. Kitsu local (Docker + cgwire/cgwire) ----------------------------------
+:kitsu
+echo.
+where docker >nul 2>&1
+if errorlevel 1 (
+    echo [kitsu] Docker absent : installation de Docker Desktop ^(accepte la fenetre administrateur^) ...
+    winget install --id Docker.DockerDesktop -e --source winget --accept-package-agreements --accept-source-agreements
+    if errorlevel 1 (
+        echo [ERREUR] Installation de Docker Desktop echouee ^(fenetre administrateur refusee ?^).
+        set "KITSU_OK=0"
+        goto :check
+    )
+    echo [kitsu] Docker Desktop installe. Redemarre la session Windows si on te le demande,
+    echo         lance Docker Desktop une fois, puis relance ce script pour l'image Kitsu.
+    set "KITSU_OK=0"
+    goto :check
+)
+docker info >nul 2>&1
+if errorlevel 1 (
+    echo [ERREUR] Docker est installe mais le moteur ne repond pas : lance Docker Desktop,
+    echo          attends "Engine running", puis relance ce script.
+    set "KITSU_OK=0"
+    goto :check
+)
+echo [kitsu] docker pull !KITSU_IMAGE! ...
+docker pull !KITSU_IMAGE!
+if errorlevel 1 (
+    echo [ERREUR] docker pull a echoue, voir ci-dessus.
+    set "KITSU_OK=0"
+    goto :check
+)
+docker container inspect !KITSU_NAME! >nul 2>&1
+if errorlevel 1 (
+    echo [kitsu] creation du conteneur !KITSU_NAME! sur le port !KITSU_PORT! ...
+    docker run -d --name !KITSU_NAME! -p !KITSU_PORT!:80 !KITSU_IMAGE!
+    if errorlevel 1 (
+        echo [ERREUR] docker run a echoue ^(port !KITSU_PORT! deja pris ?^).
+        set "KITSU_OK=0"
+        goto :check
+    )
+) else (
+    echo [kitsu] conteneur !KITSU_NAME! deja cree, demarrage ...
+    docker start !KITSU_NAME! >nul
+)
+echo [kitsu] Kitsu : http://localhost:!KITSU_PORT! ^(identifiants par defaut : doc de l'image cgwire/cgwire^)
+
+REM -- 5. Verification --------------------------------------------------------
 :check
 echo.
 if "!PY_OK!"=="1" (
@@ -105,6 +158,7 @@ echo.
 echo ============================================
 if "!PY_OK!"=="1" (echo   Python : OK) else (echo   Python : ECHEC, voir les messages [ERREUR])
 if "!NODE_OK!"=="1" (echo   Node   : OK) else (echo   Node   : ECHEC, voir les messages [ERREUR])
+if "!KITSU_OK!"=="1" (echo   Kitsu  : OK, http://localhost:!KITSU_PORT!) else (echo   Kitsu  : A FINIR, voir les messages [kitsu]/[ERREUR] ^(facultatif pour FLUX natif^))
 if "!PY_OK!!NODE_OK!"=="11" (
     echo   Installation terminee.
     echo   Lancer FLUX : FLUX_DEV.bat
