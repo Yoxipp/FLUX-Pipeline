@@ -14,6 +14,8 @@ import { NewProductionDialog } from './NewProductionDialog'
 import { ProductionSettings } from './ProductionSettings'
 import { ProjectSettingsDialog } from './ProjectSettingsDialog'
 import type { CreateKind } from './CreateMenu'
+import { usePipe } from '../../hooks/usePipe'
+import { ProductionContracts } from './ProductionContracts'
 
 export type Selection = { kind: 'none' } | { kind: 'asset' | 'group' | 'seq' | 'shot'; id: string }
 export interface FavoriteOpenTarget {
@@ -25,7 +27,18 @@ export interface FavoriteOpenTarget {
 }
 
 
+// Picks the view from the project's pipe (GET /pipe): a project not served by the FLUX
+// backend (pipe.yaml -> Kitsu) gets the contracts view and never mounts useProduction.
 export function Production() {
+  const { project } = useProject()
+  const pipe = usePipe(project || null)
+  if (!project) return <NoProject />
+  if (pipe.loading) return <div style={{ flex: 1 }} />
+  if (!pipe.native) return <ProductionContracts key={project} project={project} pipe={pipe.pipe} />
+  return <ProductionNative />
+}
+
+function ProductionNative() {
   const { project } = useProject()
   const location = useLocation()
   const navigate = useNavigate()
