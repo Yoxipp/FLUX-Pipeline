@@ -8,3 +8,8 @@ Toute nouvelle route backend s'appelle d'ici, jamais par `fetch` direct dans une
 
 `flows.ts` : appels de l'editeur de Flows (routes `/flows`, 2026-10-22) par `apiCall` (exporte de `client.ts`). Une erreur HTTP
 porte `status` et `detail` (un `detail` objet `{message, ...}` donne `message` comme texte) : sert au 409 de conflit.
+
+`contracts.ts` : routes des contrats (`/entities`, `/locations`), agnostiques du provider (natif ou Kitsu selon
+`pipe.yaml`). Types et helpers purs dans `lib/contracts.ts` (miroir de `backend/providers/wire.py`, a garder
+synchrones), hooks dans `hooks/useContracts.ts` (pas de cache front : le pipe peut etre ecrit hors de FLUX).
+Une UI migree vers les contrats n'appelle plus les routes natives (PRODUCT_GOAL Â§3).
