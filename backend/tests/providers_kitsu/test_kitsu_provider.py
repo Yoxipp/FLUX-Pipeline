@@ -1,0 +1,258 @@
+# Bricks milestone 1, step 7: the Kitsu provider passes the same flux_contracts suites as
+# the native one, on hand-written Zou payloads (zou_demo.json) replayed by a fake
+# transport. Not proof against a live Kitsu: that check waits for the local Docker Zou.
+
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+import providers  # noqa: F401  (flux_contracts on sys.path)
+from flux_contracts import EntityRef
+from flux_contracts.testing import EntitiesContractTests, ProfileProviderContractTests
+from providers.kitsu import (
+    KitsuClient,
+    KitsuEntities,
+    KitsuError,
+    KitsuProfile,
+    KitsuVocab,
+)
+
+PAYLOADS = json.loads((Path(__file__).with_name("zou_demo.json")).read_text(encoding="utf-8"))
+API = "http://kitsu.test/api"
+PROJECT = "Demo"
+ASSET = EntityRef(PROJECT, "entity:asset", "Utah")
+SEQ = EntityRef(PROJECT, "entity:sequence", "SQ010")
+SHOT = EntityRef(PROJECT, "entity:shot", "SH010", SEQ)
+
+
+class FakeZou:
+    """Replays PAYLOADS; unknown paths are 404, like Zou on an unknown id."""
+
+    def __init__(self, token: str = "tok") -> None:
+        self.token = token
+        self.calls: list[tuple[str, str]] = []
+
+    def __call__(self, method, url, headers, body):
+        self.calls.append((method, url))
+        path = url[len(API) + 1:]
+        if method == "POST" and path == "auth/login":
+            ok = body == {"email": "ada@test", "password": "pw"}
+            return (200, {"access_token": self.token}) if ok else (401, None)
+        if headers.get("Authorization") != f"Bearer {self.token}":
+            return 401, None
+        if path in PAYLOADS:
+            return 200, PAYLOADS[path]
+        return 404, None
+
+
+def _client(**kwargs) -> tuple[KitsuClient, FakeZou]:
+    fake = FakeZou()
+    kwargs.setdefault("token", "tok")
+    return KitsuClient("http://kitsu.test", transport=fake, **kwargs), fake
+
+
+class KitsuEntitiesContract(EntitiesContractTests, unittest.TestCase):
+    def setUp(self) -> None:
+        self.entities = KitsuEntities(_client()[0])
+        self.project = PROJECT
+        self.asset_ref = ASSET
+        self.shot_ref = SHOT
+        self.missing_ref = EntityRef(PROJECT, "entity:asset", "NOBODY")
+
+
+class KitsuProfileContract(ProfileProviderContractTests, unittest.TestCase):
+    def setUp(self) -> None:
+        self.profile_provider = KitsuProfile(_client()[0])
+        self.project = PROJECT
+
+
+class KitsuMapping(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client, self.fake = _client()
+        self.entities = KitsuEntities(self.client)
+
+    def test_asset_type_is_class_key(self) -> None:
+        entity = self.entities.get_entity(EntityRef(PROJECT, "entity:asset", "utah"))
+        self.assertEqual(entity.ref, EntityRef(PROJECT, "entity:asset", "Utah"))
+        self.assertEqual((entity.id, entity.type), ("a1", "class:CHARACTER"))
+
+    def test_class_and_step_maps(self) -> None:
+        vocab = KitsuVocab(class_map={"Character": "CHAR"}, step_map={"mod": "GEO"})
+        entities = KitsuEntities(self.client, vocab)
+        self.assertEqual(entities.get_entity(ASSET).type, "class:CHAR")
+        self.assertEqual(entities.list_tasks(ASSET)[0].steps, ("step:GEO",))
+
+    def test_asset_tasks(self) -> None:
+        tasks = self.entities.list_tasks(ASSET)
+        self.assertEqual(
+            [(t.name, t.steps, t.order, t.status, t.assignees) for t in tasks],
+            [("Modeling", ("step:MOD",), 1, "status:WIP", ("ada", "Bob Animator")),
+             ("Modeling/proxy", ("step:MOD",), 1, "status:DONE", ("Bob Animator",)),
+             ("Rigging", ("step:RIG",), 2, "status:TODO", ())])
+
+    def test_shots_keep_their_sequence(self) -> None:
+        # Two shots named SH010 in two sequences: the parent tells them apart.
+        other = EntityRef(PROJECT, "entity:shot", "SH010",
+                          EntityRef(PROJECT, "entity:sequence", "SQ020"))
+        self.assertEqual(self.entities.get_entity(SHOT).id, "sh1")
+        self.assertEqual(self.entities.get_entity(other).id, "sh3")
+        names = [e.ref.name for e in self.entities.list_entities(PROJECT, parent=SEQ)]
+        self.assertEqual(names, ["SH010", "SH020"])
+        self.assertEqual([t.name for t in self.entities.list_tasks(SHOT)], ["Animation"])
+
+    def test_no_episodes_in_a_film(self) -> None:
+        # Demo has no episodes collection (404): sequences keep no parent.
+        self.assertEqual(self.entities.list_entities(PROJECT, kind="entity:episode"), [])
+        self.assertIsNone(self.entities.get_entity(SEQ).ref.parent)
+
+    def test_series_episodes(self) -> None:
+        ep1 = EntityRef("Series", "entity:episode", "EP01")
+        ep2 = EntityRef("Series", "entity:episode", "EP02")
+        sq1 = EntityRef("Series", "entity:sequence", "SQ010", ep1)
+        sq2 = EntityRef("Series", "entity:sequence", "SQ010", ep2)
+        self.assertEqual([e.ref for e in self.entities.list_entities("Series", kind="entity:episode")],
+                         [ep1, ep2])
+        self.assertEqual([e.ref for e in self.entities.list_entities("Series", parent=ep2)], [sq2])
+        # Same sequence and shot names in two episodes: the parent chain tells them apart.
+        self.assertEqual(self.entities.get_entity(sq1).id, "s31")
+        self.assertEqual(self.entities.get_entity(sq2).id, "s32")
+        shot = self.entities.get_entity(EntityRef("Series", "entity:shot", "sh010", sq2))
+        self.assertEqual((shot.id, shot.ref.path()[0]), ("sh32", ep2))
+        self.assertEqual([e.ref.parent for e in self.entities.list_entities(
+            "Series", kind="entity:shot", parent=sq1)], [sq1])
+        # Without its episode the sequence is not addressed; an episode name is not a parent.
+        self.assertIsNone(self.entities.get_entity(EntityRef("Series", "entity:sequence", "SQ010")))
+        self.assertIsNone(self.entities.get_entity(EntityRef(
+            "Series", "entity:sequence", "SQ010", EntityRef("Series", "entity:asset", "EP01"))))
+
+    def test_unknown_project(self) -> None:
+        self.assertEqual(self.entities.list_entities("Nope"), [])
+        self.assertIsNone(self.entities.get_entity(EntityRef("Nope", "entity:asset", "Utah")))
+
+    def test_project_without_collections(self) -> None:
+        # "Other" exists but its collections 404: empty, no error.
+        self.assertEqual(self.entities.list_entities("Other"), [])
+
+    def test_gets_are_cached(self) -> None:
+        self.entities.list_entities(PROJECT)
+        count = len(self.fake.calls)
+        self.entities.list_entities(PROJECT)
+        self.assertEqual(len(self.fake.calls), count)
+        self.client.clear_cache()
+        self.entities.list_entities(PROJECT)
+        self.assertGreater(len(self.fake.calls), count)
+
+
+class KitsuProfileMapping(unittest.TestCase):
+    def test_entries(self) -> None:
+        profile = KitsuProfile(_client()[0]).get_profile(PROJECT)
+        self.assertEqual(profile.label("class:CHARACTER"), "Character")
+        step = profile.get("step:ANIM")
+        self.assertEqual((step.label, step.color, step.order), ("Animation", "#26A69A", 10))
+        self.assertEqual(profile.label("status:WIP"), "Work In Progress")
+        self.assertEqual([e.key for e in profile.domain("status")],
+                         ["status:TODO", "status:WIP", "status:DONE"])
+
+
+class KitsuClientAuth(unittest.TestCase):
+    def test_login_then_bearer(self) -> None:
+        client, fake = _client(token=None, email="ada@test", password="pw")
+        self.assertTrue(client.get_list("data/projects"))
+        self.assertEqual(fake.calls[0], ("POST", f"{API}/auth/login"))
+
+    def test_bad_login(self) -> None:
+        client, _ = _client(token=None, email="ada@test", password="wrong")
+        with self.assertRaises(KitsuError):
+            client.get("data/projects")
+
+    def test_no_credentials(self) -> None:
+        client, _ = _client(token=None)
+        with self.assertRaises(KitsuError):
+            client.get("data/projects")
+
+    def test_http_error(self) -> None:
+        client, _ = _client(token="expired")
+        with self.assertRaises(KitsuError):
+            client.get("data/projects")
+
+    def test_api_root(self) -> None:
+        self.assertEqual(KitsuClient("http://h/api/").api, "http://h/api")
+        self.assertEqual(KitsuClient("http://h").api, "http://h/api")
+
+
+KITSU_ONLY = "KITSU_ONLY_PROJECT"
+KITSU_SERIES = "KITSU_SERIES_PROJECT"
+
+
+class KitsuRouteInjection(unittest.TestCase):
+    """The /entities and /profile routes serve the Kitsu provider once injected,
+    for a project that exists only in Kitsu (no FLUX folder)."""
+
+    def setUp(self) -> None:
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from providers import registry
+        from routers import entities, profile
+
+        # No FLUX project on disk: the routes check the project through the provider.
+        payloads = dict(PAYLOADS)
+        payloads["data/projects"] = [{"id": "p1", "name": KITSU_ONLY},
+                                     {"id": "p3", "name": KITSU_SERIES}]
+        fake = FakeZou()
+        transport = lambda m, u, h, b: (
+            (200, payloads[u[len(API) + 1:]]) if u[len(API) + 1:] in payloads
+            else fake(m, u, h, b))
+        client = KitsuClient("http://kitsu.test", token="tok", transport=transport)
+        app = FastAPI()
+        app.include_router(entities.router, prefix="/entities")
+        app.include_router(profile.router, prefix="/profile")
+        app.dependency_overrides[registry.entities] = lambda: KitsuEntities(client)
+        app.dependency_overrides[registry.profile] = lambda: KitsuProfile(client)
+        self.http = TestClient(app)
+
+    def test_entities_route(self) -> None:
+        resp = self.http.get(f"/entities/{KITSU_ONLY}")
+        self.assertEqual(resp.status_code, 200, resp.text)
+        names = sorted(e["ref"]["name"] for e in resp.json()["entities"])
+        self.assertIn("Utah", names)
+
+    def test_profile_route(self) -> None:
+        resp = self.http.get("/profile", params={"project": KITSU_ONLY})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        keys = {e["key"] for e in resp.json()["entries"]}
+        self.assertIn("step:ANIM", keys)
+        self.assertIn("entity:episode", keys)
+
+    def test_task_assignees_list(self) -> None:
+        tasks = self.http.get(f"/entities/{KITSU_ONLY}/asset/Utah/tasks").json()["tasks"]
+        self.assertEqual(tasks[0]["assignees"], ["ada", "Bob Animator"])
+        self.assertNotIn("assignee", tasks[0])
+
+    def test_series_parent_chain(self) -> None:
+        base = f"/entities/{KITSU_SERIES}"
+        shot = self.http.get(f"{base}/shot/SH010", params={"parent": "EP02/SQ010"})
+        self.assertEqual(shot.status_code, 200, shot.text)
+        self.assertEqual(shot.json()["id"], "sh32")
+        self.assertEqual(shot.json()["ref"]["parent"]["parent"]["name"], "EP02")
+        seqs = self.http.get(base, params={"kind": "sequence", "parent": "EP01"}).json()["entities"]
+        self.assertEqual([e["id"] for e in seqs], ["s31"])
+        shots = self.http.get(base, params={"kind": "shot", "parent": "EP01/SQ010"}).json()["entities"]
+        self.assertEqual([e["id"] for e in shots], ["sh31"])
+        # The sequence of an episode is not found without its episode.
+        self.assertEqual(self.http.get(f"{base}/sequence/SQ010").status_code, 404)
+        self.assertEqual(self.http.get(f"{base}/sequence/SQ010",
+                                       params={"parent": "EP01"}).json()["id"], "s31")
+        for bad in ("EP01/SQ010/X", "EP01//SQ010"):
+            self.assertEqual(self.http.get(f"{base}/shot/SH010", params={"parent": bad}).status_code,
+                             400, bad)
+        self.assertEqual(self.http.get(f"{base}/asset/Utah", params={"parent": "EP01"}).status_code, 400)
+
+    def test_unknown_project_404(self) -> None:
+        self.assertEqual(self.http.get("/entities/NOPE").status_code, 404)
+        self.assertEqual(self.http.get("/profile", params={"project": "NOPE"}).status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

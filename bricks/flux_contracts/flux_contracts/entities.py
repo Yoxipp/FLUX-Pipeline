@@ -35,10 +35,12 @@ class Project:
 
 @dataclass(frozen=True, slots=True)
 class EntityRef:
-    """Logical address of an entity: project, kind key, name, optional parent (shot in a sequence).
+    """Logical address of an entity: project, kind key, name, optional parent (shot in a
+    sequence, sequence in an episode).
 
     A ref is a value, comparable and hashable; it carries no backend id, so the same ref
-    works against any provider.
+    works against any provider. The parent is part of the address: SQ010 in EP01 and
+    SQ010 in EP02 are two refs.
     """
 
     project: str
@@ -80,7 +82,10 @@ class Entity:
 
 @dataclass(frozen=True, slots=True)
 class Task:
-    """Work on an entity, attached to one or more steps (a FLUX task may publish several)."""
+    """Work on an entity, attached to one or more steps (a FLUX task may publish several).
+
+    ``assignees`` are the people on the task, in the provider's order (empty = nobody).
+    """
 
     entity: EntityRef
     name: str
@@ -88,12 +93,17 @@ class Task:
     id: str = ""
     order: int = 0
     status: str | None = None
-    assignee: str | None = None
+    assignees: tuple[str, ...] = ()
     attributes: Mapping[str, object] = field(default_factory=dict, hash=False)
 
     def __post_init__(self) -> None:
         if not self.name:
             raise ValueError("task name must be non-empty")
+        if isinstance(self.assignees, str):
+            raise TypeError("assignees is a sequence of names, not a single string")
+        object.__setattr__(self, "assignees", tuple(self.assignees))
+        if not all(isinstance(a, str) and a for a in self.assignees):
+            raise ValueError(f"assignees must be non-empty names, got {self.assignees!r}")
         object.__setattr__(self, "steps", tuple(self.steps))
         for step in self.steps:
             _check_key(step, "step")

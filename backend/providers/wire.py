@@ -1,7 +1,10 @@
 # JSON shapes of the flux_contracts values, shared by the contract routes.
 #
-# Pure functions, no I/O. Kinds in URLs are bare (``asset``, ``sequence``, ``shot``);
-# payloads carry full keys (``entity:asset``, ``class:CHAR``, ``step:GEO``).
+# Pure functions, no I/O. Kinds in URLs are bare (``asset``, ``episode``, ``sequence``,
+# ``shot``); payloads carry full keys (``entity:asset``, ``class:CHAR``, ``step:GEO``).
+# ``?parent=`` is the ancestor chain, root first, joined by "/": a shot is
+# ``?parent=SQ010`` or, in a series, ``?parent=EP01/SQ010``; a sequence of an episode
+# is ``?parent=EP01``.
 
 from __future__ import annotations
 
@@ -10,7 +13,8 @@ import providers  # noqa: F401
 
 from flux_contracts import Entity, EntityRef, Location, Task, Version, make_key  # noqa: E402,I001
 
-ENTITY_KINDS = ("asset", "sequence", "shot")
+ENTITY_KINDS = ("asset", "episode", "sequence", "shot")
+_EPISODE, _SEQUENCE, _SHOT = (make_key("entity", k) for k in ("episode", "sequence", "shot"))
 
 
 def kind_key(kind: str) -> str:
@@ -21,14 +25,34 @@ def kind_key(kind: str) -> str:
     return make_key("entity", value)
 
 
-def ref_of(project: str, kind: str, name: str, parent: str | None = None) -> EntityRef:
-    """Ref from URL parts. A shot needs *parent*, the name of its sequence."""
+def _segments(parent: str | None) -> list[str]:
+    parts = [p.strip() for p in (parent or "").split("/")]
+    if parent and not all(parts):
+        raise ValueError(f"empty name in ?parent={parent!r}")
+    return parts if parent else []
+
+
+def parent_ref(project: str, kind: str, parent: str | None) -> EntityRef | None:
+    """Ref of the parent of an entity of *kind* from ``?parent=``: a sequence (optionally
+    in an episode) for a shot, an episode for a sequence. ValueError on a wrong depth."""
     key = kind_key(kind)
-    if key == make_key("entity", "shot"):
-        if not parent:
-            raise ValueError("a shot needs its sequence: ?parent=<sequence>")
-        return EntityRef(project, key, name, EntityRef(project, make_key("entity", "sequence"), parent))
-    return EntityRef(project, key, name)
+    parts = _segments(parent)
+    if not parts:
+        return None
+    if key == _SHOT and len(parts) <= 2:
+        episode = EntityRef(project, _EPISODE, parts[0]) if len(parts) == 2 else None
+        return EntityRef(project, _SEQUENCE, parts[-1], episode)
+    if key == _SEQUENCE and len(parts) == 1:
+        return EntityRef(project, _EPISODE, parts[0])
+    raise ValueError(f"?parent={parent!r} does not address the parent of a {kind}")
+
+
+def ref_of(project: str, kind: str, name: str, parent: str | None = None) -> EntityRef:
+    """Ref from URL parts. A shot needs *parent* (its sequence, ``EP/SQ`` in a series)."""
+    key = kind_key(kind)
+    if key == _SHOT and not parent:
+        raise ValueError("a shot needs its sequence: ?parent=<sequence> or <episode>/<sequence>")
+    return EntityRef(project, key, name, parent_ref(project, kind, parent))
 
 
 def ref_json(ref: EntityRef | None) -> dict | None:
@@ -44,7 +68,8 @@ def entity_json(entity: Entity) -> dict:
 
 def task_json(task: Task) -> dict:
     return {"entity": ref_json(task.entity), "name": task.name, "steps": list(task.steps),
-            "id": task.id, "order": task.order, "status": task.status, "assignee": task.assignee,
+            "id": task.id, "order": task.order, "status": task.status,
+            "assignees": list(task.assignees),
             "attributes": dict(task.attributes)}
 
 

@@ -71,10 +71,13 @@ class EntitiesRoutes(_Routes):
         self.get("/entities/NOPE", status=404)
 
     def test_provider_is_injected(self) -> None:
-        from flux_contracts import Entity, EntityRef
+        from flux_contracts import Entity, EntityRef, Project
         from providers import registry
 
         class _Fake:
+            def list_projects(self):
+                return [Project(PROJECT)]
+
             def list_entities(self, project, kind=None, parent=None):
                 return [Entity(EntityRef(project, "entity:asset", "FAKE"))]
 
