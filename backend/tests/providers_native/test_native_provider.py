@@ -83,7 +83,7 @@ class NativeMapping(_Project):
         task = tasks[0]
         self.assertEqual((task.name, task.steps), ("ANIM", ("step:ANIM",)))
         # Review data comes from the shot's own task_details.
-        self.assertEqual((task.status, task.assignee), ("status:WIP", "ALICE"))
+        self.assertEqual((task.status, task.assignees), ("status:WIP", ("ALICE",)))
         self.assertTrue(task.attributes["inherited"])
 
     def test_shot_without_inheritance(self) -> None:

@@ -152,6 +152,26 @@ class EntitiesShapeTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             entity.attributes["tags"] = "other"  # type: ignore[index]
 
+    def test_task_assignees(self):
+        ref = EntityRef("BRICKS", ASSET, "UTAH")
+        self.assertEqual(Task(ref, "MODEL").assignees, ())
+        task = Task(ref, "MODEL", assignees=["ALICE", "BOB"])
+        self.assertEqual(task.assignees, ("ALICE", "BOB"))
+        hash(task)
+        with self.assertRaises(TypeError):
+            Task(ref, "MODEL", assignees="ALICE")  # one string would split into letters
+        with self.assertRaises(ValueError):
+            Task(ref, "MODEL", assignees=("ALICE", ""))
+
+    def test_sequence_in_episode(self):
+        ep = EntityRef("BRICKS", "entity:episode", "EP01")
+        seq = EntityRef("BRICKS", SEQ, "SQ010", parent=ep)
+        shot = EntityRef("BRICKS", SHOT, "SH010", parent=seq)
+        self.assertEqual(shot.path(), (ep, seq, shot))
+        other = EntityRef("BRICKS", SEQ, "SQ010", parent=EntityRef("BRICKS", "entity:episode", "EP02"))
+        self.assertNotEqual(seq, other)
+        self.assertNotEqual(seq, EntityRef("BRICKS", SEQ, "SQ010"))
+
     def test_key_domains_checked(self):
         ref = EntityRef("BRICKS", ASSET, "UTAH")
         with self.assertRaises(ValueError):

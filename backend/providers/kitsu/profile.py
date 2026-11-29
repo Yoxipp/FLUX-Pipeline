@@ -1,6 +1,6 @@
 # Kitsu Profile provider: display data of the keys the Kitsu Entities provider emits.
 #
-#   entity:asset|sequence|shot  fixed labels (Kitsu has no rename for these)
+#   entity:asset|episode|sequence|shot  fixed labels (Kitsu has no rename for these)
 #   class:*   asset types (label = Kitsu name)
 #   step:*    task types (label = name, color, order = priority)
 #   status:*  task statuses (label = name, color)
@@ -14,8 +14,8 @@ from flux_contracts import Profile, ProfileEntry, make_key
 from .client import KitsuClient
 from .vocab import KitsuVocab
 
-_ENTITY = (("asset", "Asset", "Assets"), ("sequence", "Sequence", "Sequences"),
-           ("shot", "Shot", "Shots"))
+_ENTITY = (("asset", "Asset", "Assets"), ("episode", "Episode", "Episodes"),
+           ("sequence", "Sequence", "Sequences"), ("shot", "Shot", "Shots"))
 
 
 class KitsuProfile:

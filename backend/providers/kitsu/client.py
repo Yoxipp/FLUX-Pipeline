@@ -8,6 +8,8 @@
 #   GET  /api/data/task-status                    task statuses
 #   GET  /api/data/persons                        people (assignees)
 #   GET  /api/data/projects/{id}/assets|sequences|shots
+#   GET  /api/data/projects/{id}/episodes          (UNVERIFIED: path by analogy with
+#        sequences, not in the fetched gazu files; a 404 reads as "no episodes")
 #   GET  /api/data/assets/{id}/tasks, /api/data/shots/{id}/tasks
 #   POST /api/auth/login {email, password} -> access_token   (UNVERIFIED: not in the
 #        fetched gazu files; prefer passing a token)

@@ -2,7 +2,8 @@
   "_comment": "Hand-written Zou payloads (shape from the gazu source, 2026-11-29), NOT recorded from a live Kitsu. Replace by a recording once the local Docker Kitsu runs.",
   "data/projects": [
     {"id": "p1", "name": "Demo", "project_status_id": "ps1"},
-    {"id": "p2", "name": "Other", "project_status_id": "ps1"}
+    {"id": "p2", "name": "Other", "project_status_id": "ps1"},
+    {"id": "p3", "name": "Series", "project_status_id": "ps1"}
   ],
   "data/asset-types": [
     {"id": "at1", "name": "Character"},
@@ -41,6 +42,18 @@
     {"id": "t3", "name": "proxy", "entity_id": "a1", "task_type_id": "tt1", "task_status_id": "ts3", "assignees": ["u2"]}
   ],
   "data/assets/a2/tasks": [],
+  "data/projects/p3/episodes": [
+    {"id": "e1", "name": "EP01", "project_id": "p3"},
+    {"id": "e2", "name": "EP02", "project_id": "p3"}
+  ],
+  "data/projects/p3/sequences": [
+    {"id": "s31", "name": "SQ010", "project_id": "p3", "parent_id": "e1"},
+    {"id": "s32", "name": "SQ010", "project_id": "p3", "parent_id": "e2"}
+  ],
+  "data/projects/p3/shots": [
+    {"id": "sh31", "name": "SH010", "project_id": "p3", "parent_id": "s31", "nb_frames": 10, "data": {}},
+    {"id": "sh32", "name": "SH010", "project_id": "p3", "parent_id": "s32", "nb_frames": 20, "data": {}}
+  ],
   "data/shots/sh1/tasks": [
     {"id": "t4", "name": "main", "entity_id": "sh1", "task_type_id": "tt3", "task_status_id": "ts2", "assignees": ["u2"]}
   ]

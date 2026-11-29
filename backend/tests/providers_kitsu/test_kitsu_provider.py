@@ -87,11 +87,10 @@ class KitsuMapping(unittest.TestCase):
     def test_asset_tasks(self) -> None:
         tasks = self.entities.list_tasks(ASSET)
         self.assertEqual(
-            [(t.name, t.steps, t.order, t.status, t.assignee) for t in tasks],
-            [("Modeling", ("step:MOD",), 1, "status:WIP", "ada"),
-             ("Modeling/proxy", ("step:MOD",), 1, "status:DONE", "Bob Animator"),
-             ("Rigging", ("step:RIG",), 2, "status:TODO", None)])
-        self.assertEqual(tasks[0].attributes["assignees"], ("ada", "Bob Animator"))
+            [(t.name, t.steps, t.order, t.status, t.assignees) for t in tasks],
+            [("Modeling", ("step:MOD",), 1, "status:WIP", ("ada", "Bob Animator")),
+             ("Modeling/proxy", ("step:MOD",), 1, "status:DONE", ("Bob Animator",)),
+             ("Rigging", ("step:RIG",), 2, "status:TODO", ())])
 
     def test_shots_keep_their_sequence(self) -> None:
         # Two shots named SH010 in two sequences: the parent tells them apart.
@@ -102,6 +101,31 @@ class KitsuMapping(unittest.TestCase):
         names = [e.ref.name for e in self.entities.list_entities(PROJECT, parent=SEQ)]
         self.assertEqual(names, ["SH010", "SH020"])
         self.assertEqual([t.name for t in self.entities.list_tasks(SHOT)], ["Animation"])
+
+    def test_no_episodes_in_a_film(self) -> None:
+        # Demo has no episodes collection (404): sequences keep no parent.
+        self.assertEqual(self.entities.list_entities(PROJECT, kind="entity:episode"), [])
+        self.assertIsNone(self.entities.get_entity(SEQ).ref.parent)
+
+    def test_series_episodes(self) -> None:
+        ep1 = EntityRef("Series", "entity:episode", "EP01")
+        ep2 = EntityRef("Series", "entity:episode", "EP02")
+        sq1 = EntityRef("Series", "entity:sequence", "SQ010", ep1)
+        sq2 = EntityRef("Series", "entity:sequence", "SQ010", ep2)
+        self.assertEqual([e.ref for e in self.entities.list_entities("Series", kind="entity:episode")],
+                         [ep1, ep2])
+        self.assertEqual([e.ref for e in self.entities.list_entities("Series", parent=ep2)], [sq2])
+        # Same sequence and shot names in two episodes: the parent chain tells them apart.
+        self.assertEqual(self.entities.get_entity(sq1).id, "s31")
+        self.assertEqual(self.entities.get_entity(sq2).id, "s32")
+        shot = self.entities.get_entity(EntityRef("Series", "entity:shot", "sh010", sq2))
+        self.assertEqual((shot.id, shot.ref.path()[0]), ("sh32", ep2))
+        self.assertEqual([e.ref.parent for e in self.entities.list_entities(
+            "Series", kind="entity:shot", parent=sq1)], [sq1])
+        # Without its episode the sequence is not addressed; an episode name is not a parent.
+        self.assertIsNone(self.entities.get_entity(EntityRef("Series", "entity:sequence", "SQ010")))
+        self.assertIsNone(self.entities.get_entity(EntityRef(
+            "Series", "entity:sequence", "SQ010", EntityRef("Series", "entity:asset", "EP01"))))
 
     def test_unknown_project(self) -> None:
         self.assertEqual(self.entities.list_entities("Nope"), [])
@@ -159,6 +183,7 @@ class KitsuClientAuth(unittest.TestCase):
 
 
 KITSU_ONLY = "KITSU_ONLY_PROJECT"
+KITSU_SERIES = "KITSU_SERIES_PROJECT"
 
 
 class KitsuRouteInjection(unittest.TestCase):
@@ -173,7 +198,8 @@ class KitsuRouteInjection(unittest.TestCase):
 
         # No FLUX project on disk: the routes check the project through the provider.
         payloads = dict(PAYLOADS)
-        payloads["data/projects"] = [{"id": "p1", "name": KITSU_ONLY}]
+        payloads["data/projects"] = [{"id": "p1", "name": KITSU_ONLY},
+                                     {"id": "p3", "name": KITSU_SERIES}]
         fake = FakeZou()
         transport = lambda m, u, h, b: (
             (200, payloads[u[len(API) + 1:]]) if u[len(API) + 1:] in payloads
@@ -197,6 +223,31 @@ class KitsuRouteInjection(unittest.TestCase):
         self.assertEqual(resp.status_code, 200, resp.text)
         keys = {e["key"] for e in resp.json()["entries"]}
         self.assertIn("step:ANIM", keys)
+        self.assertIn("entity:episode", keys)
+
+    def test_task_assignees_list(self) -> None:
+        tasks = self.http.get(f"/entities/{KITSU_ONLY}/asset/Utah/tasks").json()["tasks"]
+        self.assertEqual(tasks[0]["assignees"], ["ada", "Bob Animator"])
+        self.assertNotIn("assignee", tasks[0])
+
+    def test_series_parent_chain(self) -> None:
+        base = f"/entities/{KITSU_SERIES}"
+        shot = self.http.get(f"{base}/shot/SH010", params={"parent": "EP02/SQ010"})
+        self.assertEqual(shot.status_code, 200, shot.text)
+        self.assertEqual(shot.json()["id"], "sh32")
+        self.assertEqual(shot.json()["ref"]["parent"]["parent"]["name"], "EP02")
+        seqs = self.http.get(base, params={"kind": "sequence", "parent": "EP01"}).json()["entities"]
+        self.assertEqual([e["id"] for e in seqs], ["s31"])
+        shots = self.http.get(base, params={"kind": "shot", "parent": "EP01/SQ010"}).json()["entities"]
+        self.assertEqual([e["id"] for e in shots], ["sh31"])
+        # The sequence of an episode is not found without its episode.
+        self.assertEqual(self.http.get(f"{base}/sequence/SQ010").status_code, 404)
+        self.assertEqual(self.http.get(f"{base}/sequence/SQ010",
+                                       params={"parent": "EP01"}).json()["id"], "s31")
+        for bad in ("EP01/SQ010/X", "EP01//SQ010"):
+            self.assertEqual(self.http.get(f"{base}/shot/SH010", params={"parent": bad}).status_code,
+                             400, bad)
+        self.assertEqual(self.http.get(f"{base}/asset/Utah", params={"parent": "EP01"}).status_code, 400)
 
     def test_unknown_project_404(self) -> None:
         self.assertEqual(self.http.get("/entities/NOPE").status_code, 404)

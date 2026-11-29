@@ -4,7 +4,8 @@
 #   asset    -> EntityRef(kind "entity:asset", name), type "class:<CLASS>"
 #   sequence -> EntityRef(kind "entity:sequence", name)
 #   shot     -> EntityRef(kind "entity:shot", name, parent=<its sequence>)
-#   task     -> Task(steps "step:<type_token>", status/assignee from task_details[<task>])
+#   episode  -> none (FLUX projects have no episodes; the kind exists for Kitsu series)
+#   task     -> Task(steps "step:<type_token>", status/assignees from task_details[<task>])
 # A shot with inherit_tasks (default) also carries the tasks of its sequence that it does
 # not override by name, like the front's effectiveTasks (Production/tracking.ts).
 # Asset names are looked up without their class: FLUX NAME tokens are project-wide, so a
@@ -120,6 +121,8 @@ def _find(data: dict, ref: EntityRef | None) -> dict | None:
     if ref.kind == ASSET:
         return next((a for a in data["assets"] if str(a.get("name", "")).upper() == name), None)
     if ref.kind == SEQUENCE:
+        if ref.parent is not None:
+            return None  # FLUX has no episodes: a sequence of an episode is not here
         return next((s for s in data["sequences"] if str(s.get("name", "")).upper() == name), None)
     if ref.kind == SHOT:
         seq = _find(data, ref.parent)
@@ -129,6 +132,12 @@ def _find(data: dict, ref: EntityRef | None) -> dict | None:
                      if s.get("seq_id") == seq.get("id") and str(s.get("name", "")).upper() == name),
                     None)
     return None
+
+
+def _assignees(stored: object) -> tuple[str, ...]:
+    """task_details[*].assignee is one comma-separated string ("ALICE, BOB"), as the
+    front's assigneeList and notify/events._assignees read it."""
+    return tuple(a.strip() for a in str(stored or "").split(",") if a.strip())
 
 
 def _task(ref: EntityRef, entity: dict, raw: dict, inherited: bool) -> Task | None:
@@ -148,7 +157,7 @@ def _task(ref: EntityRef, entity: dict, raw: dict, inherited: bool) -> Task | No
         id=str(raw.get("id") or ""),
         order=int(raw.get("order", 0) or 0),
         status=make_key("status", status) if status else None,
-        assignee=str(detail["assignee"]) if detail.get("assignee") else None,
+        assignees=_assignees(detail.get("assignee")),
         attributes={"known_subtasks": tuple(raw.get("known_subtasks", [])),
                     "origin": raw.get("origin", ""), "inherited": inherited},
     )
