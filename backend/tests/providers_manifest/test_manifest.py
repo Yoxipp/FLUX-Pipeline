@@ -224,5 +224,62 @@ class ManifestRoutes(_RootCase):
         self.assertEqual(self.http.get("/profile").status_code, 200)
 
 
+class PipeRoute(_RootCase):
+    """GET /pipe/{project} tells the front which provider serves the project."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from routers import pipe
+
+        app = FastAPI()
+        app.include_router(pipe.router, prefix="/pipe")
+        self.http = TestClient(app)
+
+    def get(self, project: str) -> dict:
+        resp = self.http.get(f"/pipe/{project}")
+        self.assertEqual(resp.status_code, 200, resp.text)
+        return resp.json()
+
+    def test_no_file_is_native(self) -> None:
+        body = self.get("NATIVE")
+        self.assertFalse(body["manifest"])
+        self.assertTrue(body["native"])
+        self.assertEqual(body["providers"], {"entities": "native", "profile": "native",
+                                             "locations": "native"})
+        self.assertIsNone(body["kitsu"])
+        self.assertIsNone(body["error"])
+
+    def test_kitsu_project(self) -> None:
+        self.write("Demo", KITSU_YAML)
+        body = self.get("Demo")
+        self.assertTrue(body["manifest"])
+        self.assertFalse(body["native"])
+        self.assertEqual(body["providers"]["entities"], "kitsu")
+        self.assertEqual(body["providers"]["locations"], "native")
+        self.assertEqual(body["kitsu"]["token_env"], ENV)
+        self.assertTrue(body["kitsu"]["token_set"])
+        self.assertNotIn("tok", str(body["kitsu"]).replace("token", ""))
+        self.assertIsNone(body["error"])
+
+    def test_missing_token_is_reported(self) -> None:
+        self.write("Demo", KITSU_YAML)
+        with mock.patch.dict(os.environ, {ENV: ""}):
+            body = self.get("Demo")
+        self.assertFalse(body["kitsu"]["token_set"])
+        self.assertIn(ENV, body["error"])
+        self.assertFalse(body["native"])
+
+    def test_broken_file_is_reported(self) -> None:
+        self.write("Demo", "nope: 1\n")
+        body = self.get("Demo")
+        self.assertIn("nope", body["error"])
+        self.assertFalse(body["native"])
+
+    def test_bad_name_is_400(self) -> None:
+        self.assertEqual(self.http.get("/pipe/%2E%2E").status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

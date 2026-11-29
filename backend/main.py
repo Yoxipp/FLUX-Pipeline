@@ -34,7 +34,7 @@ from core.api_auth import ApiAuthMiddleware
 from core.constants import APP_VERSION
 from core.logger import get_logger
 from features.production import scan_cache as production_scan_cache
-from routers import actions, activity, dcc, entities, files, flows, folder_manager, houdini_work, locations, logs, notify, production, profile, project, publish, render, review, roles, settings, shelf, system, team, team_calendar, usd_assembler
+from routers import actions, activity, dcc, entities, files, flows, folder_manager, houdini_work, locations, logs, notify, pipe, production, profile, project, publish, render, review, roles, settings, shelf, system, team, team_calendar, usd_assembler
 
 log = get_logger("main")
 
@@ -239,6 +239,7 @@ app.include_router(production.router,     prefix="/production",     tags=["Produ
 app.include_router(profile.router,        prefix="/profile",        tags=["Profile"])
 app.include_router(entities.router,       prefix="/entities",       tags=["Entities"])
 app.include_router(locations.router,      prefix="/locations",      tags=["Locations"])
+app.include_router(pipe.router,           prefix="/pipe",           tags=["Pipe"])
 app.include_router(team_calendar.router,  prefix="/calendar",       tags=["Calendar"])
 app.include_router(team.router,           prefix="/team",           tags=["Team"])
 app.include_router(notify.router,         prefix="/notify",         tags=["Notify"])

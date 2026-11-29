@@ -389,3 +389,14 @@ export interface CalendarItem {
 
 // A publish shown on the calendar (features/calendar/publishes.py).
 export interface CalendarPublish { id: string; date: string; time: string; user: string; file: string; dest_folder: string }
+
+// GET /pipe/{project}: which provider serves each contract (backend/routers/pipe.py).
+// native=false -> the project is not FLUX-native (Kitsu) or its pipe.yaml cannot be used (error).
+export interface PipeInfo {
+  project: string
+  manifest: boolean
+  providers: { entities: string; profile: string; locations: string }
+  native: boolean
+  kitsu: { url: string; token_env: string; token_set: boolean } | null
+  error: string | null
+}

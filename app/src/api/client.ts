@@ -8,6 +8,7 @@ import type {
   CalendarPublish,
   ActionPreviewResponse,
   ActivityEvent,
+  PipeInfo,
   FollowedShot,
   ChatMention,
   ChatMessage,
@@ -384,6 +385,10 @@ export const api = {
   // Display data of the FLUX keys (labels, colors, order). Cached by hooks/useProfile.
   getProfile: (project?: string) =>
     apiCall<ProfileResponse>('GET', project ? `/profile?project=${encodeURIComponent(project)}` : '/profile', undefined, 10000),
+
+  // Provider of each contract for a project (pipe.yaml). native=false -> read-only view.
+  getPipe: (project: string) =>
+    apiCall<PipeInfo>('GET', `/pipe/${encodeURIComponent(project)}`, undefined, 10000),
 
   // DCC
   findDccExe: (dcc: string) =>
