@@ -13,6 +13,9 @@ Pages geantes = dette connue, ne pas les decouper sans demande.
   (`useEntities` / `useTasks` / `useVersions`), jamais `useProduction`. Bandeau provider + `PipeInfo.error`,
   erreurs 503 / 404 affichees. Lecture seule tant qu'il n'y a pas de contrat d'ecriture. Helpers purs
   `contractView.ts` (assets par classe, shots par sequence avec la chaine d'episode). PRODUCT_GOAL etape 2.
+* Accueil (`Hub.tsx`) : meme choix sur `usePipe` ; projet non natif -> `home/MyContractTasks.tsx` (assets + shots
+  puis `/tasks` par entite, 6 en vol, filtre sur l'assigne ; clic = `navigate('/production', { state: { openContract } })`),
+  colonne retakes = message (pas de contrat). Helpers purs `home/contractTasks.ts`.
 * `ProductionTracking.tsx` + `tracking.css` : table Shots/Assets par departement, recherche,
   Show All/Seq/Mine, miniatures, casting compact, Timing et dependances rouges sous les badges
   de projet. Main, Timeline (Shots) et retakes plein ecran partagent des onglets compacts.

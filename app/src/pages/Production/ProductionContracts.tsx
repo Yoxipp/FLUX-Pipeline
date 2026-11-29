@@ -7,6 +7,7 @@
 
 import { useMemo, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
+import { useLocation } from 'react-router-dom'
 import { useEntities, useTasks, useVersions, type ContractError } from '../../hooks/useContracts'
 import { useProfile } from '../../hooks/useProfile'
 import { useTr } from '../../i18n'
@@ -19,8 +20,11 @@ type Mode = 'asset' | 'shot'
 export function ProductionContracts({ project, pipe }: { project: string; pipe: PipeInfo | null }) {
   const { tr } = useTr()
   const profile = useProfile(project)
-  const [mode, setMode] = useState<Mode>(() => localStorage.getItem('flux.production.mode') === 'asset' ? 'asset' : 'shot')
-  const [selected, setSelected] = useState<EntityRef | null>(null)
+  // Home "Tes tâches" opens an entity with navigate('/production', { state: { openContract: ref } }).
+  const opened = (useLocation().state as { openContract?: EntityRef } | null)?.openContract ?? null
+  const [mode, setMode] = useState<Mode>(() => opened ? (opened.kind === 'entity:asset' ? 'asset' : 'shot')
+    : localStorage.getItem('flux.production.mode') === 'asset' ? 'asset' : 'shot')
+  const [selected, setSelected] = useState<EntityRef | null>(opened)
   const assets = useEntities(mode === 'asset' ? project : null, 'asset')
   const sequences = useEntities(mode === 'shot' ? project : null, 'sequence')
   const shots = useEntities(mode === 'shot' ? project : null, 'shot')

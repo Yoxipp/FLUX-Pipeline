@@ -55,3 +55,23 @@ test('task keys read bare, provider name and description', () => {
   assert.equal(description(ent(makeRef('P', 'asset', 'A'), null, { description: 'hello' })), 'hello')
   assert.equal(description(ent(makeRef('P', 'asset', 'A'), null, { description: 3 })), '')
 })
+
+const home = load('app/src/pages/home/contractTasks.ts', { '../../lib/contracts': contracts })
+
+test('home: my tasks match the assignee loosely, open first, mapLimit keeps order', async () => {
+  const t = (name, assignees, status = null, entity = 'A') => ({ entity: makeRef('P', 'asset', entity), name, steps: [], id: name, order: 0, status, assignees, attributes: {} })
+  assert.equal(home.isMine(t('x', ['Alice  Doe']), 'alice doe'), true)
+  assert.equal(home.isMine(t('x', ['BOB']), 'alice'), false)
+  assert.equal(home.isMine(t('x', ['']), ''), false)
+  const sorted = home.sortContractTasks([t('a', [], 'status:DONE', 'A'), t('b', [], 'status:WIP', 'B'), t('c', [], null, 'A10'), t('d', [], null, 'A2')])
+  assert.deepEqual(sorted.map(x => x.name), ['d', 'c', 'b', 'a'])
+  let inFlight = 0, peak = 0
+  const out = await home.mapLimit([1, 2, 3, 4, 5, 6, 7], 3, async n => {
+    inFlight++; peak = Math.max(peak, inFlight)
+    await new Promise(r => setTimeout(r, 5 * (8 - n)))
+    inFlight--
+    return n * 10
+  })
+  assert.deepEqual(out, [10, 20, 30, 40, 50, 60, 70])
+  assert.ok(peak <= 3)
+})

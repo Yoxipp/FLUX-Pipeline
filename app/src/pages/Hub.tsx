@@ -4,6 +4,8 @@ import { useProduction } from '../hooks/useProduction'
 import { useI18n, useTr } from '../i18n'
 import { MyTasks } from './home/MyTasks'
 import { MyRetakes } from './home/MyRetakes'
+import { MyContractTasks, NoContractRetakes } from './home/MyContractTasks'
+import { usePipe } from '../hooks/usePipe'
 
 
 // Home page: two columns "Tes tâches" | "Tes retakes" (one production load shared by both).
@@ -16,7 +18,7 @@ export function Hub() {
   const user          = settings?.username ?? 'User'
   const username      = settings?.username ?? ''
   const { project }   = useProject()
-  const prod          = useProduction(project || null)
+  const pipe          = usePipe(project || null)
 
   const dateStr = new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })
 
@@ -31,18 +33,24 @@ export function Hub() {
         <div style={{ fontSize: 11, color: 'var(--ink-3)', textTransform: 'capitalize' }}>{dateStr}</div>
       </div>
 
-      {/* body */}
-      <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
-
-        {/* ── two columns: tes tâches | tes retakes, each scrolls ── */}
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, borderRight: '1px solid var(--rule)' }}>
-          <MyTasks project={project} username={username} prod={prod} />
-        </div>
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          <MyRetakes project={project} username={username} prod={prod} />
-        </div>
-
-      </div>
+      {/* body: waits for the pipe, a project not served by FLUX never mounts useProduction */}
+      {pipe.loading ? <div style={{ flex: 1 }} />
+        : project && !pipe.native ? <HubColumns left={<MyContractTasks project={project} username={username} />} right={<NoContractRetakes />} />
+        : <HubNative project={project} username={username} />}
     </div>
   )
+}
+
+function HubNative({ project, username }: { project: string | null; username: string }) {
+  const prod = useProduction(project || null)
+  return <HubColumns left={<MyTasks project={project} username={username} prod={prod} />}
+    right={<MyRetakes project={project} username={username} prod={prod} />} />
+}
+
+// Two columns: tes tâches | tes retakes, each scrolls.
+function HubColumns({ left, right }: { left: React.ReactNode; right: React.ReactNode }) {
+  return <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, borderRight: '1px solid var(--rule)' }}>{left}</div>
+    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>{right}</div>
+  </div>
 }
