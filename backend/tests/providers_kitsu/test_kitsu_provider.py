@@ -158,8 +158,12 @@ class KitsuClientAuth(unittest.TestCase):
         self.assertEqual(KitsuClient("http://h").api, "http://h/api")
 
 
+KITSU_ONLY = "KITSU_ONLY_PROJECT"
+
+
 class KitsuRouteInjection(unittest.TestCase):
-    """The /entities and /profile routes serve the Kitsu provider once injected."""
+    """The /entities and /profile routes serve the Kitsu provider once injected,
+    for a project that exists only in Kitsu (no FLUX folder)."""
 
     def setUp(self) -> None:
         from fastapi import FastAPI
@@ -167,17 +171,9 @@ class KitsuRouteInjection(unittest.TestCase):
         from providers import registry
         from routers import entities, profile
 
-        from tests.bricks_baseline._fixture import PROJECT as DISK_PROJECT
-        from tests.bricks_baseline._fixture import BaselineProject
-
-        # The routes still check the project on disk (utils.project_exists), so the
-        # Kitsu payloads are served under the name of a temp FLUX project.
-        env = BaselineProject()
-        env.start()
-        self.addCleanup(env.stop)
-        self.disk_project = DISK_PROJECT
+        # No FLUX project on disk: the routes check the project through the provider.
         payloads = dict(PAYLOADS)
-        payloads["data/projects"] = [{"id": "p1", "name": DISK_PROJECT}]
+        payloads["data/projects"] = [{"id": "p1", "name": KITSU_ONLY}]
         fake = FakeZou()
         transport = lambda m, u, h, b: (
             (200, payloads[u[len(API) + 1:]]) if u[len(API) + 1:] in payloads
@@ -191,16 +187,20 @@ class KitsuRouteInjection(unittest.TestCase):
         self.http = TestClient(app)
 
     def test_entities_route(self) -> None:
-        resp = self.http.get(f"/entities/{self.disk_project}")
+        resp = self.http.get(f"/entities/{KITSU_ONLY}")
         self.assertEqual(resp.status_code, 200, resp.text)
         names = sorted(e["ref"]["name"] for e in resp.json()["entities"])
         self.assertIn("Utah", names)
 
     def test_profile_route(self) -> None:
-        resp = self.http.get("/profile", params={"project": self.disk_project})
+        resp = self.http.get("/profile", params={"project": KITSU_ONLY})
         self.assertEqual(resp.status_code, 200, resp.text)
         keys = {e["key"] for e in resp.json()["entries"]}
         self.assertIn("step:ANIM", keys)
+
+    def test_unknown_project_404(self) -> None:
+        self.assertEqual(self.http.get("/entities/NOPE").status_code, 404)
+        self.assertEqual(self.http.get("/profile", params={"project": "NOPE"}).status_code, 404)
 
 
 if __name__ == "__main__":
