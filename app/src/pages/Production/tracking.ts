@@ -1,10 +1,8 @@
 import type { CastingLink, ProductionAsset, ProductionDepartment, ProductionDependency, ProductionShot, ProductionState, ProductionTask, ProductionTaskDetail } from '../../types'
 
 export type TrackingEntity = ProductionAsset | ProductionShot
+// Status set of a department (validation, data-status CSS hooks). Labels come from GET /profile.
 export const STATUS_TOKENS = ['TODO', 'WIP', 'WFA', 'RTK', 'APPROVED']
-export const STATUS_LABELS: Record<string, string> = {
-  TODO: 'À faire', WIP: 'En cours', WFA: 'En attente de validation', RTK: 'Retake demandé', APPROVED: 'Validé',
-}
 const department = (scope: 'asset' | 'shot', id: string, name: string, tokens: string[], fixed = false): ProductionDepartment =>
   ({ id, name, task_tokens: tokens, scope, active: true, fixed, statuses: [...STATUS_TOKENS], depends_on: [] })
 export const DEFAULT_DEPARTMENTS: ProductionDepartment[] = [

@@ -1,0 +1,155 @@
+{
+  "assemblies": [],
+  "components": [
+    {
+      "blocks": [
+        {
+          "deferred": false,
+          "name": "model",
+          "variant": ""
+        },
+        {
+          "deferred": false,
+          "name": "look",
+          "variant": ""
+        },
+        {
+          "deferred": false,
+          "name": "rig",
+          "variant": ""
+        }
+      ],
+      "class": "CHAR",
+      "departments": [
+        "GEO",
+        "RIG"
+      ],
+      "dir": "<ROOT>/DOSSIER_PROJETS/BRICKS/assets/chara/UTAH/usd",
+      "files": [
+        {
+          "active": true,
+          "arc": "reference",
+          "base": "CHAR_GEO_UTAH_null",
+          "block": "model",
+          "composed_version": "v001",
+          "department": "GEO",
+          "depends": [],
+          "format": "usd",
+          "found": true,
+          "id": "geo_null",
+          "instance": "null",
+          "kind": "geometry",
+          "label": "CHAR_GEO_UTAH_null",
+          "prim": "",
+          "prim_changed": false,
+          "proxy": false,
+          "proxy_of": [],
+          "resolved_version": "v001",
+          "source": "publish",
+          "targets": [],
+          "variant": "",
+          "variante": "",
+          "version": "latest"
+        }
+      ],
+      "last": "<ROOT>/DOSSIER_PROJETS/BRICKS/assets/chara/UTAH/usd/UTAH_LAST.usda",
+      "legacy": false,
+      "name": "UTAH",
+      "proposed": [],
+      "state": "ok",
+      "tokens": {
+        "CLASS": "CHAR"
+      },
+      "used_by": [],
+      "variant_sets": {
+        "geo_null": [
+          "off",
+          "on"
+        ]
+      },
+      "version": "v002",
+      "versions": [
+        "v001",
+        "v002"
+      ],
+      "warnings": []
+    }
+  ],
+  "creatable": [
+    "EMPTY"
+  ],
+  "departments": [
+    "GEO",
+    "ANIM",
+    "SHADING",
+    "GROOM",
+    "RIG",
+    "CFX",
+    "REF"
+  ],
+  "project": "BRICKS",
+  "rules": {
+    "block_of_task": {
+      "GEO": "model",
+      "LOOKDEV": "look",
+      "RIG": "rig",
+      "SHADING": "look"
+    },
+    "default_kind": {
+      "ANIM": "animation",
+      "GEO": "geometry",
+      "GROOM": "groom",
+      "RIG": "rig",
+      "SHADING": "shader"
+    },
+    "kinds": [
+      "geometry",
+      "groom",
+      "shader",
+      "rig",
+      "animation",
+      "other"
+    ],
+    "preview": [
+      "animation"
+    ],
+    "proxy": {
+      "geometry": [
+        "geometry",
+        "groom"
+      ],
+      "groom": [
+        "groom"
+      ]
+    },
+    "targets": {
+      "animation": [
+        "rig"
+      ],
+      "geometry": [
+        "rig"
+      ],
+      "groom": [
+        "geometry"
+      ],
+      "other": [
+        "animation",
+        "geometry",
+        "groom",
+        "other",
+        "rig",
+        "shader"
+      ],
+      "rig": [
+        "geometry"
+      ],
+      "shader": [
+        "geometry",
+        "groom"
+      ]
+    }
+  },
+  "token_keys": [
+    "CLASS"
+  ]
+}

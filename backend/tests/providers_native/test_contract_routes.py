@@ -1,0 +1,111 @@
+# Bricks milestone 1, step 6: GET /entities and /locations serve the injected providers.
+#
+# Data: the bricks_baseline temp project (asset UTAH with a light USD GEO publish, SQ010 /
+# SH010). One test swaps the provider through dependency_overrides, as the registry promises.
+
+from __future__ import annotations
+
+import unittest
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from tests.bricks_baseline._fixture import PROJECT, BaselineProject
+
+
+def _app() -> FastAPI:
+    from routers import entities, locations
+
+    app = FastAPI()
+    app.include_router(entities.router, prefix="/entities")    # same prefixes as main.py
+    app.include_router(locations.router, prefix="/locations")
+    return app
+
+
+class _Routes(unittest.TestCase):
+    def setUp(self) -> None:
+        self.env = BaselineProject()
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.app = _app()
+        self.client = TestClient(self.app)
+
+    def get(self, url: str, status: int = 200, **params):
+        res = self.client.get(url, params=params)
+        self.assertEqual(res.status_code, status, res.text)
+        return res.json()
+
+
+class EntitiesRoutes(_Routes):
+    def test_list_assets(self) -> None:
+        body = self.get(f"/entities/{PROJECT}", kind="asset")
+        self.assertEqual(body["kind"], "entity:asset")
+        self.assertEqual([(e["ref"]["name"], e["type"]) for e in body["entities"]], [("UTAH", "class:CHAR")])
+
+    def test_list_all_and_by_parent(self) -> None:
+        kinds = {e["ref"]["kind"] for e in self.get(f"/entities/{PROJECT}")["entities"]}
+        self.assertEqual(kinds, {"entity:asset", "entity:sequence", "entity:shot"})
+        shots = self.get(f"/entities/{PROJECT}", kind="shot", parent="SQ010")["entities"]
+        self.assertEqual([s["ref"]["name"] for s in shots], ["SH010"])
+        self.assertEqual(shots[0]["ref"]["parent"]["name"], "SQ010")
+
+    def test_get_entity(self) -> None:
+        body = self.get(f"/entities/{PROJECT}/asset/UTAH")
+        self.assertEqual(body["ref"], {"project": PROJECT, "kind": "entity:asset", "name": "UTAH",
+                                       "parent": None})
+        self.get(f"/entities/{PROJECT}/asset/NOBODY", status=404)
+
+    def test_shot_needs_parent(self) -> None:
+        self.get(f"/entities/{PROJECT}/shot/SH010", status=400)
+        self.assertEqual(self.get(f"/entities/{PROJECT}/shot/SH010", parent="SQ010")["ref"]["name"], "SH010")
+
+    def test_tasks(self) -> None:
+        body = self.get(f"/entities/{PROJECT}/asset/UTAH/tasks")
+        self.assertEqual([(t["name"], t["steps"]) for t in body["tasks"]],
+                         [("MODEL", ["step:GEO"]), ("RIG", ["step:RIG"])])
+        self.get(f"/entities/{PROJECT}/asset/NOBODY/tasks", status=404)
+
+    def test_bad_kind_and_unknown_project(self) -> None:
+        self.get(f"/entities/{PROJECT}", status=400, kind="camera")
+        self.get(f"/entities/{PROJECT}/camera/X", status=400)
+        self.get("/entities/NOPE", status=404)
+
+    def test_provider_is_injected(self) -> None:
+        from flux_contracts import Entity, EntityRef
+        from providers import registry
+
+        class _Fake:
+            def list_entities(self, project, kind=None, parent=None):
+                return [Entity(EntityRef(project, "entity:asset", "FAKE"))]
+
+        self.app.dependency_overrides[registry.entities] = lambda: _Fake()
+        names = [e["ref"]["name"] for e in self.get(f"/entities/{PROJECT}")["entities"]]
+        self.assertEqual(names, ["FAKE"])
+
+
+class LocationsRoutes(_Routes):
+    def test_resolve_last(self) -> None:
+        body = self.get(f"/locations/{PROJECT}/asset/UTAH", step="GEO")
+        self.assertIn("CHAR_GEO_UTAH_null", body["path"])
+        versions = self.get(f"/locations/{PROJECT}/asset/UTAH/versions", step="GEO")["versions"]
+        self.assertTrue(versions)
+        self.assertEqual(body["version"], versions[-1])
+        self.assertEqual(versions[0]["label"], "v001")
+
+    def test_resolve_version(self) -> None:
+        body = self.get(f"/locations/{PROJECT}/asset/UTAH", step="step:GEO", version="v001")
+        self.assertTrue(body["path"].replace("\\", "/").endswith(
+            "/CHAR_GEO_UTAH_null_v001/CHAR_GEO_UTAH_null.usd"), body["path"])
+        self.assertEqual(body["version"], {"number": 1, "label": "v001"})
+
+    def test_unpublished_and_errors(self) -> None:
+        self.get(f"/locations/{PROJECT}/asset/UTAH", status=404, step="RIG")
+        self.get(f"/locations/{PROJECT}/asset/UTAH", status=404, step="GEO", format="abc")
+        self.get(f"/locations/{PROJECT}/asset/UTAH", status=400)
+        self.get(f"/locations/{PROJECT}/asset/UTAH", status=400, step="GEO", version="nope")
+        self.get("/locations/NOPE/asset/UTAH", status=404, step="GEO")
+        self.assertEqual(self.get(f"/locations/{PROJECT}/asset/UTAH/versions", step="RIG")["versions"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

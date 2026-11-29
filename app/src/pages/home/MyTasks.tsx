@@ -16,7 +16,8 @@ import { STATE_COLOR, STATUS_LABEL } from '../Calendar'
 import { useSessionState } from '../../hooks/useSessionState'
 import { useShotCalendar } from '../Production/ShotDeadlineBadge'
 import { myTasks, sortMyTasks, PRIORITY_LABEL, PRIORITY_LABEL_EN, SORT_LABEL, SORT_LABEL_EN, type MyTaskSort } from '../Production/taskPriority'
-import { STATUS_LABELS, STATUS_TOKENS } from '../Production/tracking'
+import { STATUS_TOKENS } from '../Production/tracking'
+import { useProfile } from '../../hooks/useProfile'
 import '../Production/tracking.css'
 import { useI18n, useTr } from '../../i18n'
 
@@ -44,6 +45,7 @@ function deadlineTone(deadline: string | null, today: string): string {
 // *prod* comes from the Hub: one production load shared with "Tes retakes".
 export function MyTasks({ project, username, prod }: { project: string | null | undefined; username: string; prod: UseProductionResult }) {
   const navigate = useNavigate()
+  const profile = useProfile(project)
   const { t } = useI18n()
   const { tr, lang } = useTr()
   const sortLabel = lang === 'en' ? SORT_LABEL_EN : SORT_LABEL
@@ -100,7 +102,7 @@ export function MyTasks({ project, username, prod }: { project: string | null | 
           return (
             <div key={t.id} className="row" role="button" tabIndex={0}
               style={{ padding: '7px 14px', gap: 10, cursor: 'pointer', opacity: t.status === 'APPROVED' ? 0.55 : 1 }}
-              title={`${t.label} · ${t.task.name}${t.subtask ? ` · ${t.subtask}` : ''} · ${STATUS_LABELS[status] ?? status} · ${tr('priorité', 'priority')} ${prioLabel[t.priority].toLowerCase()}`}
+              title={`${t.label} · ${t.task.name}${t.subtask ? ` · ${t.subtask}` : ''} · ${profile.label('status', status)} · ${tr('priorité', 'priority')} ${prioLabel[t.priority].toLowerCase()}`}
               onClick={() => navigate('/production', { state: { openFavorite: { project, class: t.seq, name: t.entity.name, task: t.task.name, subtask: t.subtask || undefined } } })}
               onKeyDown={e => { if (e.key === 'Enter') (e.currentTarget as HTMLElement).click() }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>

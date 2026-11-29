@@ -10,3 +10,5 @@ Hooks de donnees : `useFlowsWs` (WS `/flows/ws` des Flows, modele `useDccStatus`
 Les intervalles viennent de `lib/pollIntervals.ts`.
 
 `useSessionState` (U3, 2026-09-24) : useState garde en memoire le temps de la session (Map de module, oublie au relancement). Folder Manager (`fm.*` : dossier, onglets), Production (`prod.selection` par projet, onglets de taches `prod.specTabs:<projet>`) : on revient ou on etait.
+
+`useProfile(project)` (bricks milestone 1, step 5) : libelles, pluriels, couleurs et ordre des cles FLUX (`class:CHAR`, `status:WIP`, ...) depuis `GET /profile[?project=]`. Cache de module, une requete par projet ; vue vide (valeur brute, couleur neutre, tri alphabetique) tant que la route n'a pas repondu ou si elle echoue ; `flux:refresh` vide le cache. Logique pure dans `lib/profile.ts` (`profileView`). Les regles restent dans le code : classes creables (`Production/util.ts` `CATEGORY_ORDER`), statuts valides (`tracking.ts` `STATUS_TOKENS`), mapping Publisher (`TaskDetail.tsx`).

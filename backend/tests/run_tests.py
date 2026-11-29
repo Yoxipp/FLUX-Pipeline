@@ -70,11 +70,31 @@ def _isolate_activity_feed() -> None:
     history.get_archive_path = lambda stem, yyyymm: tmp / "archive" / f"{stem}_{yyyymm}.json"
 
 
+def _discover_bricks(loader: unittest.TestLoader) -> unittest.TestSuite:
+    """Tests owned by each brick (<repo>/bricks/<name>/tests), brick folder on sys.path.
+
+    Brick test files are top-level modules: keep their names unique (test_<brick>_*.py).
+    """
+    suite = unittest.TestSuite()
+    bricks = os.path.join(os.path.dirname(_BACKEND), "bricks")
+    if not os.path.isdir(bricks):
+        return suite
+    for name in sorted(os.listdir(bricks)):
+        tests = os.path.join(bricks, name, "tests")
+        if not os.path.isdir(tests):
+            continue
+        sys.path.insert(0, os.path.join(bricks, name))
+        suite.addTests(loader.discover(start_dir=tests, pattern="test_*.py", top_level_dir=tests))
+    return suite
+
+
 def _run_child() -> None:
     """In-child: run the suite, write the sentinel, hard-exit before teardown."""
     sys.path.insert(0, _BACKEND)
     _isolate_activity_feed()
-    suite = unittest.TestLoader().discover(start_dir=_HERE, pattern="test_*.py")
+    loader = unittest.TestLoader()
+    suite = loader.discover(start_dir=_HERE, pattern="test_*.py")
+    suite.addTests(_discover_bricks(loader))
     runner = unittest.TextTestRunner(verbosity=2, resultclass=_SentinelResult)
     result = runner.run(suite)
     sys.stdout.flush()

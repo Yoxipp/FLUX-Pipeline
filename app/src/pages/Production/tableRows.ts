@@ -12,9 +12,6 @@ export function departmentRank(state: ProductionState, entity: TrackingEntity, d
   return Math.min(...ranks)
 }
 
-/** Retake B2: asset classes shown first, in this order; other classes follow alphabetically. */
-export const ASSET_CLASS_ORDER = ['CHAR', 'ENV', 'PROPS']
-
 /** Group an asset class shows under: FXRIG is animated, so under Chara (display only, the token stays). */
 export const assetDisplayClass = (cls: string): string => {
   const key = cls.toUpperCase()
@@ -38,8 +35,9 @@ export interface ProductionRowGroup {
   entities: TrackingEntity[]
 }
 
-/** Sorting is a view preference: sequence blocks remain intact and disk/order metadata stays untouched. */
-export function productionRowGroups(state: ProductionState, entities: TrackingEntity[], mode: 'shot' | 'asset', departments: ProductionDepartment[], sort: DepartmentSort, emptySequences: ProductionSequence[] = [], personal: PersonalSort | null = null): ProductionRowGroup[] {
+/** Asset groups follow *classCompare* (Retake B2: the profile order, CHAR / ENV / PROPS first).
+ * Sorting is a view preference: sequence blocks remain intact and disk/order metadata stays untouched. */
+export function productionRowGroups(state: ProductionState, entities: TrackingEntity[], mode: 'shot' | 'asset', departments: ProductionDepartment[], sort: DepartmentSort, emptySequences: ProductionSequence[] = [], personal: PersonalSort | null = null, classCompare: (a: string, b: string) => number = (a, b) => a.localeCompare(b)): ProductionRowGroup[] {
   const dep = departments.find(d => d.id === sort?.id)
   const rank = (entity: TrackingEntity) => dep && sort ? departmentRank(state, entity, dep, sort.first) : 0
   const personalKey = (entity: TrackingEntity) => personal ? `${personal.mine(entity) ? 0 : 1}|${personal.deadline(entity) ?? '9999-99-99'}` : ''
@@ -53,10 +51,9 @@ export function productionRowGroups(state: ProductionState, entities: TrackingEn
       if (!byClass.has(cls)) byClass.set(cls, [])
       byClass.get(cls)!.push(entity)
     }
-    const classRank = (cls: string) => { const i = ASSET_CLASS_ORDER.indexOf(cls); return i < 0 ? ASSET_CLASS_ORDER.length : i }
     return [...byClass.entries()]
       .map(([cls, rows]) => ({ id: `class:${cls}`, sequence: null, assetClass: cls, entities: [...rows].sort(compare) }))
-      .sort((a, b) => classRank(a.assetClass) - classRank(b.assetClass) || a.assetClass.localeCompare(b.assetClass))
+      .sort((a, b) => classCompare(a.assetClass, b.assetClass))
   }
   const groups = new Map<string, ProductionRowGroup>()
   for (const sequence of emptySequences) groups.set(sequence.id, { id: sequence.id, sequence, entities: [] })
