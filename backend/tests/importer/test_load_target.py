@@ -11,9 +11,10 @@ from unittest import mock
 from pxr import Sdf
 
 from features.usd_assembler.component_auto import add_proposed
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.importer.load_target import delete_legacy_file, is_legacy_file, legacy_files, load_targets
 from features.usd_export import LightAsset, MeshData, SkeletonData, publish_light_asset
+from flux_naming import tokens as naming_tokens
 
 _ID = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 _REL = "assets/chara/DINGO"
@@ -37,7 +38,7 @@ class LoadTargets(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["DINGO"] = _REL
         tok.save_tokens(self.project, tokens)
         self.pub = publish_light_asset(_geo(), self.project, fmt="usda",

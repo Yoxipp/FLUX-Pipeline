@@ -46,7 +46,8 @@ class WorkDir(unittest.TestCase):
     def test_department_without_shot_in_its_template_gets_the_shot(self) -> None:
         # A project made before ADR 0055 keeps LIGHT = lighting/{seq}.
         from core.constants import LEGACY_SHOT_ROOT_TOKENS
-        from features.folder_manager.tokens import build_default_tokens, save_tokens
+        from core.tokens_store import save_tokens
+        from flux_naming.tokens import build_default_tokens
 
         tokens = build_default_tokens()
         tokens["TYPE_SHOT"].update(LEGACY_SHOT_ROOT_TOKENS)

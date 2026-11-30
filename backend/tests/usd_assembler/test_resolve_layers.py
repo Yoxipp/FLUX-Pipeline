@@ -8,9 +8,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.usd_assembler.resolve.base import ResolveError
 from features.usd_assembler.resolve.flux_resolver import FluxResolver
+from flux_naming import tokens as naming_tokens
 
 _ASSET = "UTAH"
 _TASK = "mod"  # not a TYPE token -> type_sub falls back to "mod"
@@ -27,7 +28,7 @@ def _make_project(root: Path) -> Path:
     """Write tokens.json + a real-shaped layered publish; return the project path."""
     project = root / "PROJ"
     project.mkdir(parents=True, exist_ok=True)
-    tokens = tok.build_default_tokens()
+    tokens = naming_tokens.build_default_tokens()
     tokens["NAME"][_ASSET] = _NAME_REL
     tok.save_tokens(project, tokens)
 
@@ -104,7 +105,7 @@ class SuggestAndNarrow(unittest.TestCase):
         root = Path(self._tmp.name)
         self.project = root / "PROJ"
         self.project.mkdir(parents=True, exist_ok=True)
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"][_ASSET] = _NAME_REL
         tok.save_tokens(self.project, tokens)
         base = self.project / _NAME_REL
@@ -157,7 +158,7 @@ class ResolveLayersDerivedLast(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "PROJ"
             project.mkdir()
-            tokens = tok.build_default_tokens()
+            tokens = naming_tokens.build_default_tokens()
             tokens["NAME"][_ASSET] = _NAME_REL
             tok.save_tokens(project, tokens)
             inst = project / _NAME_REL / _TASK / "null"

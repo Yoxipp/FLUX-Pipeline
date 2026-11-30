@@ -259,7 +259,7 @@ class FluxNodesTest(unittest.TestCase):
 
     # -- project / production readers ---------------------------------------------
     def test_project_info(self):
-        with mock.patch("features.folder_manager.tokens.load_tokens", return_value={"CLASS": {}}) as lt:
+        with mock.patch("core.tokens_store.load_tokens", return_value={"CLASS": {}}) as lt:
             out = self.call("flux.project_info", {})
         lt.assert_called_once_with(self.project)
         self.assertEqual(out["name"], "DEMO")
@@ -268,7 +268,7 @@ class FluxNodesTest(unittest.TestCase):
         other = self.root / "DOSSIER_PROJETS" / "OTHER"
         other.mkdir()
         with mock.patch("core.paths.get_project_path", return_value=other), \
-                mock.patch("features.folder_manager.tokens.load_tokens", return_value={}):
+                mock.patch("core.tokens_store.load_tokens", return_value={}):
             self.assertEqual(Path(self.call("flux.project_info", {"project": "OTHER"})["path"]), other)
         with mock.patch("core.paths.get_project_path", return_value=self.root / "nope"):
             with self.assertRaises(NodeError):
@@ -394,8 +394,8 @@ class FluxNodesTest(unittest.TestCase):
             system.assert_not_called()
 
     def test_call_function_runs_and_simulate_does_not(self):
-        ref = "features.folder_manager.naming_validator:format_token"
-        with mock.patch("features.folder_manager.naming_validator.format_token") as fake:
+        ref = "flux_naming.naming:format_token"
+        with mock.patch("flux_naming.naming.format_token") as fake:
             res = self.sim("flux.call_function", {"args": {"raw": "x"}}, {"function": ref})
             self.assertIn("format_token", res["lines"][0]["text_fr"])
             fake.assert_not_called()

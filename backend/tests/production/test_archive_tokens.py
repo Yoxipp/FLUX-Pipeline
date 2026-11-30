@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from features.folder_manager.tokens import build_default_tokens, load_tokens, save_tokens
+from core.tokens_store import load_tokens, save_tokens
+from flux_naming.tokens import build_default_tokens
 from features.production import archive
 
 

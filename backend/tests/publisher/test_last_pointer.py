@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from features.folder_manager.naming_validator import get_base_name, parse_filename, strip_version
+from flux_naming.naming import get_base_name, parse_filename, strip_version
 from features.importer import importer_resolve as ir
 from features.publisher import last_pointer as lp
 from features.publisher.publish_layout import (
@@ -190,7 +190,8 @@ class LinkLast(unittest.TestCase):
             self.assertEqual(next_publish_version(dest, _BASE, ".abc"), 3)
 
     def test_importer_follows_link(self):
-        from features.folder_manager.tokens import build_default_tokens, save_tokens
+        from core.tokens_store import save_tokens
+        from flux_naming.tokens import build_default_tokens
         from features.publisher.publish_core import resolve_publish_path
         with tempfile.TemporaryDirectory() as tmp:
             proj = Path(tmp)

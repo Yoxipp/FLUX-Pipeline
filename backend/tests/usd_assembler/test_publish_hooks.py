@@ -11,9 +11,10 @@ from unittest import mock
 
 from pxr import Usd, UsdGeom, Vt
 
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.publisher.publish_core import publish_file
 from features.publisher.usd_publish_hooks import proxy_sibling
+from flux_naming import tokens as naming_tokens
 
 _NAME_REL = "assets/chara/UTAH"
 
@@ -38,7 +39,7 @@ class ProxyReachesTheAsset(unittest.TestCase):
         self.root = Path(self._tmp.name)
         self.project = self.root / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["UTAH"] = _NAME_REL
         tok.save_tokens(self.project, tokens)
 

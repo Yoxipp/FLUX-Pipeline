@@ -21,7 +21,7 @@ from flux_core import CommandBase, register
 
 # Only FLUX's own packages (01 §16; v1 guard decided by 2026-10-23): a team copy
 # of an action YAML cannot import os, subprocess or any other module.
-ALLOWED_PACKAGES = ("features", "core", "dcc")
+ALLOWED_PACKAGES = ("features", "core", "dcc", "flux_naming")
 
 
 def check_function_ref(ref: str) -> tuple:

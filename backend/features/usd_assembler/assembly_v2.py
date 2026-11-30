@@ -81,7 +81,8 @@ def ensure_asset(project_path: str | Path, name: str) -> Path:
         raise ValueError(
             f"{name} est deja un asset USD (component) : choisis un autre nom pour le decor")
     from core.constants import DEFAULT_CLASS_TOKENS
-    from features.folder_manager.tokens import add_token, get_path_for_token, load_tokens
+    from core.tokens_store import add_token, load_tokens
+    from flux_naming.tokens import get_path_for_token
     from features.publisher.publish_core import ensure_dir
 
     project = Path(project_path)
@@ -232,7 +233,7 @@ def read_instances(project_path: str | Path, name: str) -> list[dict]:
 # ── editing ──────────────────────────────────────────────────────────────────
 
 def _class_for(project_path: Path, component: str) -> str:
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     from .library import _class_of
 
@@ -457,7 +458,7 @@ def write_version(project_path: str | Path, name: str, instances: list[dict], *,
 
     *layout*: layout file to sublayer (default: the pinned layout, see pinned_layout).
     """
-    from features.folder_manager.naming_validator import format_version
+    from flux_naming.naming import format_version
     from features.publisher import last_pointer as lp
     from features.publisher.publish_layout import (
         discard_rendered_version, reserve_version, sequence_folder,

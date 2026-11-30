@@ -9,7 +9,8 @@ import unittest
 from pathlib import Path
 
 from core.constants import LEGACY_SHOT_ROOT_TOKENS
-from features.folder_manager.tokens import build_default_tokens, save_tokens
+from core.tokens_store import save_tokens
+from flux_naming.tokens import build_default_tokens
 from features.production import archive
 from features.production.reconcile import reconcile
 

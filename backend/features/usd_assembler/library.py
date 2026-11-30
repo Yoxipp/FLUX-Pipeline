@@ -154,7 +154,7 @@ def list_components(project_path: str | Path) -> list[dict]:
 
     A decor (ADR 0019: an asset whose USD is an assembly) is listed by
     list_assemblies, not here."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     from .assembly_v2 import current_entry as _assembly_entry
 
@@ -175,7 +175,7 @@ def list_components(project_path: str | Path) -> list[dict]:
 def creatable_components(project_path: str | Path, components: list[dict],
                          assemblies: list[dict]) -> list[str]:
     """Asset NAMEs a component can be created for: no component, not a decor."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     taken = {c["name"] for c in components} | {a["name"] for a in assemblies}
     return [n for n in sorted(load_tokens(Path(project_path)).get("NAME", {})) if n not in taken]
@@ -231,7 +231,7 @@ def list_assemblies(project_path: str | Path, subdir: str = DEFAULT_ASSEMBLY_SUB
 
     from .assembly_v2 import ASSEMBLY_EXT, assembly_versions, current_entry, layout_file
 
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     from .assembly_v2 import assembly_dir
 
@@ -318,7 +318,7 @@ def asset_usd(project_path: str | Path, name: str,
     """The assembled USD of ONE asset, for its "USD" task in the Production tab
     (2026-09-26): its component (departments, versions, state), or its assembly
     when it is a decor, and the assemblies it is used in."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     from .assembly_v2 import current_entry as _assembly_entry
 

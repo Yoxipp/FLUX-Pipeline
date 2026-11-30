@@ -7,8 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.folder_manager.relative_path import relative_path
+from flux_naming import tokens as naming_tokens
 
 
 class RelativePath(unittest.TestCase):
@@ -16,7 +17,7 @@ class RelativePath(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tok.save_tokens(self.project, tok.build_default_tokens())
+        tok.save_tokens(self.project, naming_tokens.build_default_tokens())
         tok.add_token(self.project, "SEQ", "SEQ0010", "shot/SEQ0010")
         tok.add_token(self.project, "SHOT", "SEQ0010/SHOT0020", "shot/SEQ0010/SHOT0020")
         tok.add_token(self.project, "NAME", "MECHANT", "assets/chara/MECHANT")

@@ -26,7 +26,7 @@ from pathlib import Path
 from core.constants import DEFAULT_CLASS_TOKENS
 from core.logger import get_logger
 from core.paths import ensure_dir, is_subpath, path_exists_safe
-from features.folder_manager.tokens import load_tokens
+from core.tokens_store import load_tokens
 
 log = get_logger(__name__)
 
@@ -185,7 +185,7 @@ def drop_tokens_under(project_path: Path, rel: str) -> list[str]:
     Live 2026-09-19: an archived shot kept its SHOT token, so anything walking the tokens
     (Publisher menus, a later Production save, shot listings) brought it back.
     Returns the removed ``SECTION/value`` keys."""
-    from features.folder_manager.tokens import save_tokens
+    from core.tokens_store import save_tokens
 
     root = _norm(rel)
     if not root:

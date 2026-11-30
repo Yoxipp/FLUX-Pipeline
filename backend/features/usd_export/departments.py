@@ -83,7 +83,7 @@ def publisher_table() -> dict[str, dict]:
 def contribution(base: str) -> dict | None:
     """{"kind": "asset" | "clip" | "shot", "department", "name", "instance", "type"} for a
     publish base name, or None when it does not parse as a FLUX name."""
-    from features.folder_manager.naming_validator import parse_filename
+    from flux_naming.naming import parse_filename
 
     parsed = parse_filename(f"{base}.usd")
     if not parsed:
@@ -119,7 +119,7 @@ def character_name(contrib: dict, project_path) -> str:
     part of ``DINGO_02`` that is a project NAME (names may hold underscores)."""
     raw = contrib.get("name") or ""
     try:
-        from features.folder_manager.tokens import load_tokens
+        from core.tokens_store import load_tokens
 
         names = set((load_tokens(project_path) or {}).get("NAME", {}))
     except Exception:

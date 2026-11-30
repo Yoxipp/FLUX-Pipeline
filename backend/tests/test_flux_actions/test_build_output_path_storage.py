@@ -19,7 +19,8 @@ from unittest import mock
 from flux_actions import PUBLISH_ACTION
 from flux_actions.commands.build_output_path import BuildOutputPath
 from flux_core import ActionQuery
-from features.folder_manager.tokens import build_default_tokens, save_tokens
+from core.tokens_store import save_tokens
+from flux_naming.tokens import build_default_tokens
 from core import repository_factory
 
 _FILE = "CHAR_RIG_HERO_ALL_LAST.ma"

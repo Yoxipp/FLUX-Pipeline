@@ -14,6 +14,7 @@ from unittest import mock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from flux_naming import tokens as naming_tokens
 
 PROJECT = "BRICKS"
 NAME_REL = "assets/chara/UTAH"
@@ -92,12 +93,12 @@ class BaselineProject:
         self._tmp.cleanup()
 
     def _populate(self) -> None:
-        from features.folder_manager import tokens as tok
+        from core import tokens_store as tok
         from features.production import production_store as store
         from features.usd_assembler import component_auto as ca
         from features.usd_export import publish_light_asset
 
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["UTAH"] = NAME_REL
         tokens["NAME"]["EMPTY"] = "assets/chara/EMPTY"
         tok.save_tokens(self.project, tokens)

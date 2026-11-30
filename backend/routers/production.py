@@ -26,8 +26,8 @@ from core.repository_factory import get_repository
 from features.accounts.alias_views import alias_etag, resolve_production_doc
 from features.activity.activity_reader import get_all_events
 from features.activity.activity_writer import log_event
-from features.folder_manager.tokens import load_tokens, remove_token
-from features.folder_manager.naming_validator import get_base_name
+from core.tokens_store import load_tokens, remove_token
+from flux_naming.naming import get_base_name
 from core.constants import DEFAULT_CLASS_TOKENS
 from features.production import archive as prod_archive
 from features.production import lock as prod_lock

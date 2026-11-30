@@ -171,7 +171,7 @@ def load_targets(project_path: str | Path, file: str | Path) -> dict:
             out["what"] = "layer"
     # 3. a shot department publish -> the shot stage.
     elif contrib and contrib["kind"] == "shot":
-        from features.folder_manager.naming_validator import parse_filename
+        from flux_naming.naming import parse_filename
 
         parsed = parse_filename(f"{base}.usd") or {}
         seq, shot_name = parsed.get("SEQ"), parsed.get("SHOT")

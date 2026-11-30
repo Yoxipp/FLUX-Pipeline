@@ -11,11 +11,12 @@ from unittest import mock
 
 from pxr import Gf, Sdf, Usd, UsdSkel
 
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.importer.anim_apply import anim_file, anim_info, build_anim_layer, list_anims
 from features.usd_assembler.component_auto import add_proposed
 from features.usd_export import publish_light_asset
 from tests.usd_export.test_shot_anim import _REL, _anim, _rig, _skinned_rig
+from flux_naming import tokens as naming_tokens
 
 
 class AnimApply(unittest.TestCase):
@@ -27,7 +28,7 @@ class AnimApply(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["DINGO"] = _REL
         tokens["SEQ"]["SEQ001"] = "shot/SEQ001"
         tok.save_tokens(self.project, tokens)

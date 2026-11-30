@@ -107,7 +107,7 @@ def publish_photoshop(
     """
     from core.paths import get_project_path
     from features.activity.activity_writer import log_publish
-    from features.folder_manager.naming_validator import format_version, get_base_name
+    from flux_naming.naming import format_version, get_base_name
     from features.publisher.modif_log import append_log
     from features.publisher.publish_core import resolve_publish_path
     from features.publisher.publish_layout import (

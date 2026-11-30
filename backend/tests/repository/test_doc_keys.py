@@ -151,7 +151,7 @@ class FactoryIntegrationTests(unittest.TestCase):
         p1, p2, p3, p4 = self._patches()
         with p1, p2, p3, p4:
             rf.reset_repository()
-            from features.folder_manager.tokens import load_tokens, save_tokens
+            from core.tokens_store import load_tokens, save_tokens
             self.assertTrue(save_tokens(project, {"CLASS": {"CH": "chara"}}))
             self.assertEqual(load_tokens(project)["CLASS"]["CH"], "chara")
             self.assertEqual(rf.get_repository().get("production", "PROJ"), {"old": True})

@@ -20,7 +20,7 @@ _USD_EXTS = (".usd", ".usda", ".usdc")
 
 def _shot_roots(project: Path) -> list[Path]:
     """Folders holding the shots: the SEQ token paths (``shot/SEQ001``...)."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     seqs = (load_tokens(project) or {}).get("SEQ", {}) or {}
     roots = {project / Path(str(rel).replace("\\", "/")) for rel in seqs.values()}
@@ -74,7 +74,7 @@ def list_shot_anims(project_path: str | Path) -> list[dict]:
     ``name`` is the character's NAME token (DINGO for DINGO_02), ``last`` the LAST
     pointer file ("" when only versions exist).
     """
-    from features.folder_manager.naming_validator import parse_filename
+    from flux_naming.naming import parse_filename
     from features.usd_export.departments import character_name, contribution, is_motion_only
 
     project = Path(project_path)
@@ -109,7 +109,7 @@ def list_asset_clips(project_path: str | Path) -> list[dict]:
     Returns [{"kind": "clip", "class", "name", "character", "clip", "base", "last",
     "versions"}], sorted by name / clip. ``character`` = ``name`` (the asset).
     """
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
     from features.usd_export.departments import contribution
 
     project = Path(project_path)

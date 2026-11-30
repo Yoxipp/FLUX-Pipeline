@@ -19,7 +19,7 @@ from typing import Any, Dict
 
 from flux_core import CommandBase, register
 
-from features.folder_manager.naming_validator import parse_filename
+from flux_naming.naming import parse_filename
 
 
 @register("select_dcc_publish")

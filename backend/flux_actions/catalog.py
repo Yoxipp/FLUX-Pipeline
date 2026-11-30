@@ -28,14 +28,14 @@ from typing import Any, Dict, List, Optional
 from flux_core.registry import all_commands
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-SCAN_PACKAGES = ("features", "core", "dcc")
+SCAN_PACKAGES = ("features", "core", "dcc", "flux_naming")
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
 
 # Functions put first in the palette ("utiles"): the pipeline helpers a brick needs most.
 USEFUL_FUNCTIONS = (
     "core.paths:get_project_path", "core.paths:get_projects_dir", "core.paths:get_flux_root",
-    "core.paths:is_subpath", "features.folder_manager.tokens:load_tokens",
-    "features.folder_manager.naming_validator:get_base_name",
+    "core.paths:is_subpath", "core.tokens_store:load_tokens",
+    "flux_naming.naming:get_base_name",
     "features.publisher.publish_core:resolve_publish_path", "features.publisher.publish_core:resolve_publish_filename",
     "features.publisher.publish_layout:flat_version_path", "features.publisher.modif_log:read_logs",
     "features.publisher.modif_log:get_logs_for_file", "features.publisher.modif_log:append_log",

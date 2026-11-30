@@ -49,7 +49,7 @@ class ProfileRoute(unittest.TestCase):
         self.assertEqual(by_key["step:GEO"]["plural"], "Modeling")
 
     def test_project_profile_adds_project_tokens(self) -> None:
-        from features.folder_manager import tokens as tok
+        from core import tokens_store as tok
 
         tok.add_token(self.env.project, "CLASS", "VEHICLE", "assets/vehicles")
         body, by_key = self._entries(project=PROJECT)

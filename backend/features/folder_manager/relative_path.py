@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from features.folder_manager.tokens import load_tokens
+from core.tokens_store import load_tokens
 
 ROOT = "$FLUX/DOSSIER_PROJETS"
 

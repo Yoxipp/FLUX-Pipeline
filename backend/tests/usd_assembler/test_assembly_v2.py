@@ -10,13 +10,14 @@ from pathlib import Path
 
 from pxr import Sdf, Usd, UsdGeom
 
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.usd_assembler import assembly_v2 as av
 from features.usd_assembler.component_auto import add_proposed
 from features.usd_assembler.library import build_library
 from features.usd_assembler.resolve.flux_resolver import FluxResolver
 from features.usd_assembler.usd_assembler_core import assemble
 from features.usd_export import LightAsset, MeshData, SkeletonData, publish_light_asset
+from flux_naming import tokens as naming_tokens
 
 _ID = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 
@@ -39,7 +40,7 @@ class AssemblyV2(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["UTAH"] = "assets/chara/UTAH"
         tokens["NAME"]["BARREL"] = "assets/props/BARREL"
         tok.save_tokens(self.project, tokens)
@@ -168,7 +169,7 @@ class AssemblyV2(unittest.TestCase):
     def test_a_decor_is_an_asset(self) -> None:
         # ADR 0019: a decor gets a CLASS SET + NAME token and lives in <NAME>/usd,
         # like a component, so Production and the Folder Manager see it.
-        from features.folder_manager import tokens as tok2
+        from core import tokens_store as tok2
 
         av.create_assembly(self.project, "TOWN")
         tokens = tok2.load_tokens(self.project)
@@ -190,7 +191,7 @@ class AssemblyV2(unittest.TestCase):
     def test_a_lowercase_decor_name_keeps_its_case(self) -> None:
         # The NAME token must match the decor name exactly (it is the USD prim name):
         # an upper-cased token would leave the decor in its legacy folder for ever.
-        from features.folder_manager import tokens as tok2
+        from core import tokens_store as tok2
 
         av.create_assembly(self.project, "town_b")
         self.assertEqual(tok2.load_tokens(self.project)["NAME"]["town_b"], "assets/sets/town_b")

@@ -17,6 +17,7 @@ root_packages =
     utils
     routers
     flux_core
+    flux_naming
     flux_actions
     flux_flows
 
@@ -59,3 +60,19 @@ ignore_imports =
     features.render.team_settings -> core.json_manager
     features.roles.project_roles -> core.json_manager
     features.settings.advanced -> core.json_manager
+
+# flux_naming is the pure naming lib (bricks step 2): stdlib only, so DCC plugins, bricks and
+# providers can import it without pulling FLUX. Nothing of FLUX may be imported from it.
+[importlinter:contract:flux-naming-is-pure]
+name = flux_naming imports nothing from FLUX
+type = forbidden
+source_modules =
+    flux_naming
+forbidden_modules =
+    core
+    features
+    utils
+    routers
+    flux_core
+    flux_actions
+    flux_flows

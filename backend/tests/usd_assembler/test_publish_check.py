@@ -11,11 +11,12 @@ from unittest import mock
 
 from pxr import Sdf, UsdGeom
 
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.folder_manager.project_config import ensure_project_config
 from features.publisher.usd_publish_hooks import after_usd_publish
 from features.usd_assembler.validate.publish_check import check_published_usd
 from features.usd_export import LightAsset, MeshData, SkeletonData, publish_light_asset
+from flux_naming import tokens as naming_tokens
 
 _ID = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 
@@ -38,7 +39,7 @@ class PublishCheck(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["UTAH"] = "assets/chara/UTAH"
         tok.save_tokens(self.project, tokens)
         ensure_project_config(self.project)          # fps 24, 1.0 m, Y up

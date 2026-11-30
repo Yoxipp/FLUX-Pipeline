@@ -89,7 +89,7 @@ def list_clips(project_path: str | Path) -> list[dict]:
     """Animation clips of the project: asset ANIM publishes (motion only).
 
     [{"base", "asset", "clip", "last", "joints", "range", "fps"}]."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
     from features.publisher.last_pointer import read_usd_root_info
     from features.usd_export.departments import contribution
 
@@ -127,7 +127,7 @@ def compatibility(project_path: str | Path, names: list[str] | None = None) -> d
 
     {"assets": {NAME: {"signature", "joint_count", "compatible": [NAME], "clips": [base]}},
      "clips": [clip dicts]}. A clip fits an asset whose skeleton holds all of its joints."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     project = Path(project_path)
     if names is None:
@@ -723,7 +723,7 @@ def _clip_root(path: Path) -> str:
 
 def ensure_crowd_token(project_path: str | Path) -> None:
     """The shot TYPE CROWD (A7) in the project tokens, added once (auto-heal)."""
-    from features.folder_manager.tokens import load_tokens, save_tokens
+    from core.tokens_store import load_tokens, save_tokens
 
     project = Path(project_path)
     tokens = load_tokens(project) or {}
@@ -747,7 +747,7 @@ def build_crowd(project_path: str | Path, seq: str, shot: str, group: str, point
     the agents): it is then written in <project>/shot/crowd_work. A publish needs one.
 
     Returns {"path", "agents", "warnings", "version" (publish only), "stage" (publish only)}."""
-    from features.folder_manager.naming_validator import format_version
+    from flux_naming.naming import format_version
 
     from . import shot_stage as ss
 

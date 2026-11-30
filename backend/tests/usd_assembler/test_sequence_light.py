@@ -10,8 +10,9 @@ from pathlib import Path
 
 from pxr import Sdf, Usd, UsdLux
 
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.usd_assembler import shot_light as sl
+from flux_naming import tokens as naming_tokens
 
 
 def _lights(path: Path, *, over_of: Path | None = None, intensity: float = 3.0) -> Path:
@@ -34,7 +35,7 @@ class SequenceLight(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["SEQ"]["SEQ001"] = "shot/SEQ001"
         tok.save_tokens(self.project, tokens)
         usd = self.project / "shot/SEQ001/usd"

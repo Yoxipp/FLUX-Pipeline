@@ -63,7 +63,7 @@ def _shot_items(project_path: str | Path) -> list[dict]:
 
 def _stage_shots(project: Path) -> list[tuple[str, str]]:
     """(SEQ, SHOT) of the SHOT tokens of the project."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     out = []
     for key in sorted(((load_tokens(project) or {}).get("SHOT") or {})):

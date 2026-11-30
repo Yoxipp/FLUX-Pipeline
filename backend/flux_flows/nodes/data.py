@@ -287,7 +287,7 @@ def _token_folders(project: Path, tokens, values) -> Tuple[Path, Path, str]:
            doc_en="Builds a project path from the tokens (class, name, type, sequence, shot...), like the "
                   "Publisher: publish folder, LAST file or entity folder. Read only.")
 def token_path(ctx, inputs, params):
-    from features.folder_manager import tokens as token_store
+    from core import tokens_store as token_store
 
     from flux_flows.nodes.flux import _project
 

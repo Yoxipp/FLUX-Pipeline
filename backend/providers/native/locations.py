@@ -3,7 +3,7 @@
 # Traits: "step" (required, key "step:GEO" or bare "GEO"), "instance" (default "null"),
 # "format" (extension without dot, optional: without it the first format found wins,
 # like publish_layout.find_last_file). The folder and base name are the ones a publish
-# of that entity would use: the FLUX filename is composed with naming_validator and
+# of that entity would use: the FLUX filename is composed with flux_naming.naming and
 # resolved by publish_core.resolve_publish_path, which only reads tokens.json.
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from flux_contracts import LAST, EntityRef, Location, Traits, Version, split_key
 
 from core.constants import DEFAULT_INSTANCE, DEFAULT_PADDING
 from core.paths import get_project_path
-from features.folder_manager import naming_validator as nv
+from flux_naming import naming as nv
 from features.production import production_store
 from features.publisher import last_pointer as lp
 from features.publisher import publish_layout as pl

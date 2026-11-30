@@ -13,9 +13,10 @@ from pathlib import Path
 
 from pxr import Sdf, Usd, UsdGeom, UsdSkel
 
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.usd_assembler import component_auto as ca
 from features.usd_export import AnimData, LightAsset, MeshData, SkeletonData, publish_light_asset
+from flux_naming import tokens as naming_tokens
 
 _ID = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 _NAME = "UTAH"
@@ -49,7 +50,7 @@ class ManualComponent(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"][_NAME] = _NAME_REL
         tok.save_tokens(self.project, tokens)
         self.usd_dir = self.project / _NAME_REL / "usd"

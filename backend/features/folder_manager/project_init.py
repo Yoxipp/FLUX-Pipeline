@@ -13,9 +13,10 @@ from pathlib import Path
 
 from core.logger import get_logger
 from core.paths import ensure_dir, get_projects_dir
-from features.folder_manager.naming_validator import format_token, validate_token
+from flux_naming.naming import format_token, validate_token
 from features.folder_manager.project_config import ensure_project_config
-from features.folder_manager.tokens import build_default_tokens, save_tokens
+from core.tokens_store import save_tokens
+from flux_naming.tokens import build_default_tokens
 
 log = get_logger(__name__)
 

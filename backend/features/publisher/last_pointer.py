@@ -28,7 +28,7 @@ from core.constants import ACTIVE_VERSION_LABEL, DEFAULT_PADDING, JSON_PROJECT
 from core.project_setup import setup_path
 from core.json_manager import write_json
 from core.logger import get_logger
-from features.folder_manager.naming_validator import format_version
+from flux_naming.naming import format_version
 from features.publisher import copy_limits
 
 log = get_logger(__name__)

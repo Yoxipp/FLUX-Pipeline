@@ -12,7 +12,8 @@ from unittest import mock
 
 from features.folder_manager import houdini_scene_template as hst
 from features.folder_manager import seq_shot_creator as ssc
-from features.folder_manager.tokens import build_default_tokens, save_tokens
+from core.tokens_store import save_tokens
+from flux_naming.tokens import build_default_tokens
 from features.production.sync import sync_production_to_disk
 
 _NO_HIP = {"ok": False, "error": "test"}

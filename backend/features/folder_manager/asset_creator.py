@@ -6,8 +6,9 @@ from pathlib import Path
 
 from core.logger import get_logger
 from core.paths import ensure_dir
-from features.folder_manager.naming_validator import format_token, validate_token
-from features.folder_manager.tokens import add_token, get_path_for_token, load_tokens, save_tokens
+from flux_naming.naming import format_token, validate_token
+from core.tokens_store import add_token, load_tokens, save_tokens
+from flux_naming.tokens import get_path_for_token
 
 log = get_logger(__name__)
 

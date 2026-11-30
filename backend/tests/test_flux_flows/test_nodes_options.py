@@ -301,7 +301,7 @@ class WriteTextFolderTest(_FsCase):
 class TokenPathTest(_FsCase):
     def setUp(self):
         super().setUp()
-        self.tokens = mock.patch("features.folder_manager.tokens.load_tokens", return_value=TOKENS)
+        self.tokens = mock.patch("core.tokens_store.load_tokens", return_value=TOKENS)
         self.tokens.start()
 
     def tearDown(self):
@@ -382,7 +382,7 @@ class TokenPathModeTest(_FsCase):
 
     def setUp(self):
         super().setUp()
-        self.tokens = mock.patch("features.folder_manager.tokens.load_tokens", return_value=TOKENS)
+        self.tokens = mock.patch("core.tokens_store.load_tokens", return_value=TOKENS)
         self.tokens.start()
 
     def tearDown(self):

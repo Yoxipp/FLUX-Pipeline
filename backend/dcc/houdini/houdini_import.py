@@ -3,7 +3,7 @@ FLUX — Houdini import helpers.
 Builds hou.* code strings and dispatches them to a running Houdini instance
 via HoudiniClient.run().  No hou import required on this side.
 
-Token path resolution stays in features/folder_manager/tokens.py — callers
+Token path resolution stays in flux_naming.tokens + core.tokens_store — callers
 are responsible for passing an already-resolved absolute file path.
 
 Supported import extensions:

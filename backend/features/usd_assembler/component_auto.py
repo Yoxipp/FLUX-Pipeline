@@ -63,7 +63,8 @@ def _plain(value):
 
 def component_dir(project_path: str | Path, name: str) -> Path | None:
     """``<project>/<NAME_path>/usd`` or None when *name* has no NAME token."""
-    from features.folder_manager.tokens import get_path_for_token, load_tokens
+    from core.tokens_store import load_tokens
+    from flux_naming.tokens import get_path_for_token
 
     project = Path(project_path)
     name_rel = get_path_for_token(load_tokens(project), "NAME", name)
@@ -82,7 +83,7 @@ def department_layer(task: str) -> tuple[str, int]:
 
 
 def available_departments(project_path: str | Path) -> list[str]:
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     return cr.asset_departments(load_tokens(Path(project_path)))
 
@@ -103,7 +104,7 @@ def _open_entry(entry: Path):
 
 def unreadable_versions(parent: Path, name: str) -> list[str]:
     """Versions whose entry file exists but cannot be read (skipped by _latest_entry)."""
-    from features.folder_manager.naming_validator import format_version
+    from flux_naming.naming import format_version
     from features.publisher.publish_layout import highest_sequence_version, sequence_folder
 
     out = []
@@ -723,7 +724,7 @@ def assign_rows(files: list[dict], assign: dict[str, dict], active: dict[str, bo
 def _compose(project_path: str | Path, name: str, recipe: dict, *, user: str = "",
              force: bool = False, note: str = "") -> dict | None:
     """Write a new component version from *recipe* (normalized). None when nothing changed."""
-    from features.folder_manager.naming_validator import format_version
+    from flux_naming.naming import format_version
     from features.publisher import last_pointer as lp
     from features.publisher.publish_layout import (
         discard_rendered_version, reserve_version, sequence_folder,
@@ -876,7 +877,7 @@ def refresh_from_publish(project_path: str | Path, base: str, *, user: str = "")
     """Hook for a publish of *base* (CLASS_TYPE_NAME_INSTANCE): re-compose the asset's
     component if it exists and uses that department. Never raises: a component failure
     must not fail the publish that triggered it."""
-    from features.folder_manager.naming_validator import parse_filename
+    from flux_naming.naming import parse_filename
 
     try:
         parsed = parse_filename(f"{base}{COMPONENT_EXT}")

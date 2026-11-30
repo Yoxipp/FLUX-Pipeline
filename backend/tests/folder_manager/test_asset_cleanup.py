@@ -10,9 +10,10 @@ import unittest
 from pathlib import Path
 
 from features.folder_manager import asset_cleanup as ac
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.publisher import last_pointer as lp
 from features.publisher.publish_core import resolve_publish_path
+from flux_naming import tokens as naming_tokens
 
 
 def _touch(p: Path, text: str = "x") -> Path:
@@ -27,7 +28,7 @@ class AssetCleanup(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["OGRE"] = "assets/chara/OGRE"
         tok.save_tokens(self.project, tokens)
         _touch(self.project / "project.json", json.dumps({"project_id": "old", "schema_version": 1, "usd": {}}))

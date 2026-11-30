@@ -8,11 +8,12 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.usd_assembler import assembly_v2 as av
 from features.usd_assembler.component_auto import add_proposed
 from features.usd_assembler.inspect import composition
 from features.usd_export import LightAsset, MeshData, SkeletonData, publish_light_asset
+from flux_naming import tokens as naming_tokens
 
 _ID = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 
@@ -35,7 +36,7 @@ class Composition(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["UTAH"] = "assets/chara/UTAH"
         tok.save_tokens(self.project, tokens)
         for instance in ("null", "B"):

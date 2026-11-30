@@ -182,7 +182,7 @@ class NativeMapping(_Project):
         self.assertIsNotNone(profile.get("step:ANIM"))
 
     def test_project_tokens_add_keys(self) -> None:
-        from features.folder_manager import tokens as tok
+        from core import tokens_store as tok
 
         tok.add_token(self.env.project, "CLASS", "VEHICLE", "assets/vehicles")
         tok.add_token(self.env.project, "TYPE", "UV", "uv")

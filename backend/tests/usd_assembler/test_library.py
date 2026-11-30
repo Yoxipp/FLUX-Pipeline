@@ -8,13 +8,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.usd_assembler import component_auto as ca
 from features.usd_assembler import assembly_v2 as av
 from features.usd_assembler.library import _tokens_of, build_library, relink_instance, token_keys
 from features.usd_assembler.resolve.flux_resolver import FluxResolver
 from features.usd_assembler.usd_assembler_core import assemble
 from features.usd_export import LightAsset, MeshData, SkeletonData, publish_light_asset
+from flux_naming import tokens as naming_tokens
 
 _ID = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 _NAME_REL = "assets/chara/UTAH"
@@ -34,7 +35,7 @@ class Library(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["UTAH"] = _NAME_REL
         tokens["NAME"]["EMPTY"] = "assets/chara/EMPTY"
         tok.save_tokens(self.project, tokens)
@@ -142,7 +143,7 @@ class TokenSorting(unittest.TestCase):
     tokens.json, never from a prim name / vNNN / LAST) for sorting and filtering."""
 
     def _tokens(self) -> dict:
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["BIOME"] = {"DESERT": "assets/props", "DUNE": "assets/props/dunes"}
         tokens["NAME"].update({"UTAH": "assets/chara/UTAH", "BOB": "assets/chara/BOB",
                                "ROCK": "assets/props/ROCK", "SAND": "assets/props/dunes/SAND",

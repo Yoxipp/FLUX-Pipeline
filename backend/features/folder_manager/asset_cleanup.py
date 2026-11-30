@@ -32,8 +32,9 @@ from pathlib import Path
 
 from core.constants import ACTIVE_VERSION_LABEL
 from core.logger import get_logger
-from features.folder_manager.naming_validator import get_base_name, parse_filename
-from features.folder_manager.tokens import get_path_for_token, load_tokens
+from flux_naming.naming import get_base_name, parse_filename
+from core.tokens_store import load_tokens
+from flux_naming.tokens import get_path_for_token
 from features.publisher import last_pointer as lp
 from core.project_setup import is_setup_rel
 

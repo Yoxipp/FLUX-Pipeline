@@ -52,7 +52,7 @@ def publish_shot_light(source: str | Path, project_path: str | Path, seq: str, s
     """
     from pxr import Sdf
 
-    from features.folder_manager.naming_validator import format_version
+    from flux_naming.naming import format_version
     from features.publisher import last_pointer as lp
     from features.publisher.publish_core import ensure_dir, resolve_publish_path
     from features.publisher.publish_layout import (
@@ -171,7 +171,7 @@ def list_sequences(project_path: str | Path) -> list[dict]:
 
     [{"seq", "root" (<SEQ>.usda or ""), "last" (published rig LAST or ""), "versions",
     "files" ({vNNN: rig file})}]."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
     from features.publisher.publish_layout import highest_sequence_version
 
     from . import shot_stage as ss
@@ -244,7 +244,7 @@ def publish_sequence_light(source: str | Path, project_path: str | Path, seq: st
     ValueError when the file is missing or holds no light definition."""
     from pxr import Sdf
 
-    from features.folder_manager.naming_validator import format_version
+    from flux_naming.naming import format_version
     from features.publisher import last_pointer as lp
     from features.publisher.publish_core import ensure_dir
     from features.publisher.publish_layout import (

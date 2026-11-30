@@ -36,7 +36,7 @@ _SKIP_DIRS = {"__pycache__", "tests", "dist", "build", ".venv", "venv"}
 @dataclass
 class Edge:
     src_module: str  # dotted, e.g. features.importer.importer_resolve
-    dst_module: str  # dotted target, e.g. features.folder_manager.tokens
+    dst_module: str  # dotted target, e.g. features.publisher.publish_core
     path: str  # posix path relative to backend/
     line: int
     names: list[str] = field(default_factory=list)  # names taken by `from x import a, b`

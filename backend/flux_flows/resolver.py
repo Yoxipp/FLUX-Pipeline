@@ -73,7 +73,7 @@ def _unknown(kind: str, name: str, available: Iterable[str]) -> NodeError:
 
 def context_from_name(filename: str) -> Dict[str, str]:
     """Naming keys (lower case) of a parsable FLUX file name, {} otherwise."""
-    from features.folder_manager.naming_validator import parse_filename
+    from flux_naming.naming import parse_filename
 
     try:
         parsed = parse_filename(str(filename).replace("\\", "/").rsplit("/", 1)[-1])

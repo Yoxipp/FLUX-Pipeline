@@ -1,11 +1,11 @@
-# naming_validator.py — token parsing, formatting and filename validation.
+# naming.py — token parsing, formatting and filename validation (pure, stdlib only).
 
 from __future__ import annotations
 
 import re
 import unicodedata
 
-from core.constants import (
+from .constants import (
     ACTIVE_VERSION_LABEL,
     DEFAULT_INSTANCE,
     SEQ_SHOT_PADDING,

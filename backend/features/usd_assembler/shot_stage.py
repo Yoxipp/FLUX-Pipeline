@@ -58,7 +58,7 @@ def entity(seq: str, shot: str) -> str:
 
 def shot_dir(project_path: str | Path, seq: str, shot: str) -> Path:
     """``<project>/<SHOT token path>`` (``shot/SEQ001/SHOT010``), else ``<SEQ path>/<SHOT>``."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     project = Path(project_path)
     tokens = load_tokens(project) or {}
@@ -71,7 +71,7 @@ def shot_dir(project_path: str | Path, seq: str, shot: str) -> Path:
 
 
 def seq_dir(project_path: str | Path, seq: str) -> Path:
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     project = Path(project_path)
     rel = ((load_tokens(project) or {}).get("SEQ") or {}).get(seq.upper())
@@ -249,7 +249,7 @@ def _dept_dir(project: Path, tokens: dict, task: str, seq: str, shot: str) -> Pa
 
 def department_files(project_path: str | Path, seq: str, shot: str, task: str) -> list[Path]:
     """LAST files of the shot publishes of TYPE *task* (``SEQ_SHOT_TYPE[_X]_LAST.usd*``)."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     project = Path(project_path)
     folder = _dept_dir(project, load_tokens(project) or {}, task, seq, shot)
@@ -362,7 +362,7 @@ def collect(project_path: str | Path, seq: str, shot: str, production: dict) -> 
     # Animated characters that are not (or not enough times) in the casting: added.
     auto_cast: list[tuple[str, str, int]] = []
     by_name = {c["name"]: c for c in cast}
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     from .library import _class_of
 
@@ -644,7 +644,7 @@ def write_stage(project_path: str | Path, seq: str, shot: str, *, production: di
     "auto_cast"}. *production* defaults to the project's production.json; animated
     characters missing from the casting are saved back into it (*save_casting*).
     """
-    from features.folder_manager.naming_validator import format_version
+    from flux_naming.naming import format_version
     from features.publisher import last_pointer as lp
     from features.publisher.publish_layout import (
         discard_rendered_version, reserve_version, sequence_folder,
@@ -728,7 +728,7 @@ def refresh_from_publish_folder(dest_folder: str | Path, base: str, ext: str, *,
     if str(ext).lower() not in USD_EXTS:
         return None
     try:
-        from features.folder_manager.naming_validator import parse_filename
+        from flux_naming.naming import parse_filename
 
         parsed = parse_filename(f"{base}.usd")
         if not parsed or not parsed.get("is_shot"):

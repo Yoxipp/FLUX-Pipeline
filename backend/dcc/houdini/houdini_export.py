@@ -172,7 +172,7 @@ def build_rop_output_path(
 
     Returns (output_path, version) or (None, None) on failure.
     """
-    from features.folder_manager.naming_validator import get_base_name
+    from flux_naming.naming import get_base_name
     from features.publisher.publish_core import resolve_publish_path
     from features.publisher.publish_layout import (
         flat_version_path, reserve_version, sequence_folder,
@@ -503,7 +503,7 @@ def publish_houdini_rop(
     from features.publisher.publish_layout import (
         discard_rendered_version, finalize_rendered_version,
     )
-    from features.folder_manager.naming_validator import get_base_name, format_version
+    from flux_naming.naming import get_base_name, format_version
 
     project_path = Path(project_path)
     ext = _norm_ext(extension)

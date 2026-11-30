@@ -8,7 +8,7 @@ from core.constants import JSON_MODIF_LOG
 from core.paths import is_subpath
 from core.project_setup import is_setup_rel
 from features.publisher.modif_log import get_logs_for_file, read_logs
-from features.folder_manager.naming_validator import get_base_name
+from flux_naming.naming import get_base_name
 from core.logger import get_logger
 
 log = get_logger(__name__)
@@ -49,7 +49,7 @@ def list_files(
                 continue
 
             if class_filter or type_filter or name_filter:
-                from features.folder_manager.naming_validator import parse_filename
+                from flux_naming.naming import parse_filename
                 parsed = parse_filename(name)
                 if parsed is None:
                     continue

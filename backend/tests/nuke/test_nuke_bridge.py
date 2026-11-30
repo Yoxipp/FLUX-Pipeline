@@ -94,7 +94,7 @@ class PublishFromNuke(unittest.TestCase):
              mock.patch("pathlib.Path.mkdir"), \
              mock.patch("features.publisher.publish_layout.finalize_rendered_version",
                         return_value=Path("/proj/dest/x_LAST.exr")) as fin, \
-             mock.patch("features.folder_manager.naming_validator.get_base_name",
+             mock.patch("flux_naming.naming.get_base_name",
                         return_value="X_REN_HERO_null"), \
              mock.patch("features.activity.activity_writer.log_publish"), \
              mock.patch("features.publisher.modif_log.append_log"), \

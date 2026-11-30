@@ -124,7 +124,7 @@ def work_dir(project_path: str | Path, seq: str, shot: str, task: str) -> Path:
     two shots never share a folder; a sequence task drops the shot level
     (``shot/{seq}/{shot}/lighting`` -> ``shot/SEQ/lighting``)."""
     from features.folder_manager.seq_shot_creator import shot_task_template
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     project = Path(project_path)
     seq = _check_name("Sequence", seq)

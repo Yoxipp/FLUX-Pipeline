@@ -15,8 +15,9 @@ from unittest import mock
 from pxr import Usd, UsdGeom
 
 from dcc.houdini.hda import flux_importer_hda, flux_importer_lop_hda
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.usd_assembler import component_auto as ca
+from flux_naming import tokens as naming_tokens
 
 
 class _Parm:
@@ -69,7 +70,7 @@ class ImporterComponent(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["UTAH"] = "assets/chara/UTAH"
         tokens["NAME"]["BOX"] = "assets/props/BOX"
         tok.save_tokens(self.project, tokens)

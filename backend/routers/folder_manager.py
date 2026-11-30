@@ -22,7 +22,8 @@ from features.folder_manager.project_init import create_project, list_projects, 
 from features.folder_manager.seq_shot_creator import (
     create_sequence, create_shot, list_sequences, list_shots,
 )
-from features.folder_manager.tokens import add_token, get_path_for_token, load_tokens
+from core.tokens_store import add_token, load_tokens
+from flux_naming.tokens import get_path_for_token
 from features.folder_manager import preset_manager
 
 log = get_logger(__name__)
@@ -293,7 +294,7 @@ async def suggest_tokens(
     if not project_path.exists():
         raise HTTPException(status_code=404, detail=f"Projet introuvable : {project}")
 
-    from features.folder_manager.naming_validator import parse_filename
+    from flux_naming.naming import parse_filename
 
     def _work() -> list[str]:
         tokens = load_tokens(project_path)

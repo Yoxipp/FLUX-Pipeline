@@ -13,6 +13,7 @@ from pathlib import Path
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdSkel, Vt
 
 from dcc.houdini.hda import flux_crowd_hda
+from flux_naming import tokens as naming_tokens
 
 
 class _Parm:
@@ -149,13 +150,13 @@ class CrowdShots(unittest.TestCase):
         import asyncio
         from unittest import mock
 
-        from features.folder_manager import tokens as tok
+        from core import tokens_store as tok
         from routers import dcc as dcc_router
 
         with tempfile.TemporaryDirectory() as d:
             project = Path(d) / "P"
             project.mkdir()
-            tokens = tok.build_default_tokens()
+            tokens = naming_tokens.build_default_tokens()
             tokens["SHOT"] = {"SEQ001/SHOT010": "seq/SEQ001/SHOT010", "SEQ002/SHOT020": "seq/SEQ002/SHOT020"}
             tok.save_tokens(project, tokens)
             with mock.patch("core.paths.get_project_path", return_value=project):
@@ -168,13 +169,13 @@ class CrowdShots(unittest.TestCase):
         import asyncio
         from unittest import mock
 
-        from features.folder_manager import tokens as tok
+        from core import tokens_store as tok
         from routers import dcc as dcc_router
 
         with tempfile.TemporaryDirectory() as d:
             project = Path(d) / "P"
             (project / "shot" / "SEQ010" / "SHOT0010").mkdir(parents=True)
-            tok.save_tokens(project, tok.build_default_tokens())
+            tok.save_tokens(project, naming_tokens.build_default_tokens())
             with mock.patch("core.paths.get_project_path", return_value=project):
                 res = asyncio.run(dcc_router.houdini_crowd_shots("P"))
             self.assertIn("SEQ010/SHOT0010", tok.load_tokens(project)["SHOT"])

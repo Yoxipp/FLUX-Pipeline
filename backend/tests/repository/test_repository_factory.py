@@ -14,6 +14,7 @@ from unittest import mock
 import core.repository_factory as rf
 from core.json_repository import JsonFileRepository
 from core.sqlite_repository import SqliteRepository
+from flux_naming import tokens as naming_tokens
 
 
 class FactorySelectionTests(unittest.TestCase):
@@ -68,10 +69,10 @@ class TokensStoreOnBothBackendsTests(unittest.TestCase):
         rf.reset_repository()
 
     def _tokens_roundtrip(self) -> None:
-        from features.folder_manager import tokens as tk
+        from core import tokens_store as tk
         with tempfile.TemporaryDirectory() as project_dir:
             project = Path(project_dir)
-            data = tk.build_default_tokens()
+            data = naming_tokens.build_default_tokens()
             data["NAME"]["HERO"] = "assets/chara/HERO"
             self.assertTrue(tk.save_tokens(project, data))
             loaded = tk.load_tokens(project)

@@ -781,7 +781,7 @@ def publish_look_asset(source: str | Path, project_path: str | Path, *,
     the root + look layer, a ``<base>_LAST.<fmt>`` pointer beside it, then the asset
     (component) is regenerated from its departments.
     """
-    from features.folder_manager.naming_validator import format_version
+    from flux_naming.naming import format_version
     from features.publisher import last_pointer as lp
     from features.publisher.publish_core import ensure_dir
     from features.publisher.publish_layout import (

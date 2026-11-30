@@ -135,7 +135,7 @@ def find_render_scene(project_path: Path, seq: str) -> Path | None:
 def project_sequences(project_path: Path) -> list[str]:
     """SEQ tokens of the project plus the sequences of its SHOT tokens (a new sequence has
     no shot yet but already has its render scene)."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
     from features.importer.library_import import _stage_shots
 
     project_path = Path(project_path)

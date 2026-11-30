@@ -135,7 +135,7 @@ def publish_udim_map(tiles: list[tuple[int, Path]], project_path: Path, project:
                      target_name: str, description: str, user: str, soft: str = "") -> Path | None:
     """Publish every tile of one map as ONE version. Returns the version folder."""
     from features.activity.activity_writer import log_publish
-    from features.folder_manager.naming_validator import format_version, get_base_name
+    from flux_naming.naming import format_version, get_base_name
     from features.publisher.modif_log import append_log
     from features.publisher.publish_core import resolve_publish_path
     from features.publisher.publish_layout import (

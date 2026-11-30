@@ -14,6 +14,7 @@ except ImportError:  # pragma: no cover
     Usd = None
 
 from features.importer import library_import
+from flux_naming import tokens as naming_tokens
 
 
 def _lib(tmp: Path) -> dict:
@@ -85,10 +86,10 @@ class LibraryImport(unittest.TestCase):
 
     def test_component_folder_is_not_a_task(self):
         # <NAME>/usd holds the generated asset (ADR 0018): it must not look like a TYPE.
-        from features.folder_manager import tokens as tok
+        from core import tokens_store as tok
         from features.importer.importer_resolve import path_to_tokens
 
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["HERO"] = "assets/chara/HERO"
         tok.save_tokens(self.tmp, tokens)
         rel = ["assets", "chara", "HERO", "usd", "HERO_v002", "HERO.usda"]

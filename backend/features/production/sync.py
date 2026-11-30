@@ -25,7 +25,7 @@ from core.constants import DEFAULT_CLASS_TOKENS, DEFAULT_SHOT_TYPE_TOKENS, DEFAU
 from core.logger import get_logger
 from core.paths import ensure_dir
 from features.folder_manager.seq_shot_creator import shot_task_template, update_sequence
-from features.folder_manager.tokens import add_token, load_tokens
+from core.tokens_store import add_token, load_tokens
 
 log = get_logger(__name__)
 

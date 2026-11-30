@@ -22,7 +22,8 @@ from pathlib import Path
 
 from core.paths import is_subpath
 from core.project_setup import resolve_project_rel
-from features.folder_manager.tokens import get_path_for_token, load_tokens
+from core.tokens_store import load_tokens
+from flux_naming.tokens import get_path_for_token
 from features.publisher.modif_log import append_log, read_logs
 
 # Extensions the embed zone understands. Kept broad on the video side; the

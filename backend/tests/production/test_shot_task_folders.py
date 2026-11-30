@@ -11,7 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 from features.folder_manager import seq_shot_creator as ssc
-from features.folder_manager.tokens import build_default_tokens, save_tokens
+from core.tokens_store import save_tokens
+from flux_naming.tokens import build_default_tokens
 from features.production import ref_media
 from features.production.sync import _shot_task_token, sync_production_to_disk
 

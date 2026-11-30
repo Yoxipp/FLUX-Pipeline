@@ -125,7 +125,7 @@ def _move_satellites(project_path: Path, kind: str, seq: str, shot: str, new: st
 def rename_on_disk(project_path: Path, kind: str, seq: str, shot: str, new: str) -> dict:
     """Disk half, after production.json holds the new name. Returns {"archived", "warnings"}."""
     from features.folder_manager.seq_shot_creator import create_shot, ensure_shot_base
-    from features.folder_manager.tokens import add_token
+    from core.tokens_store import add_token
 
     project_path = Path(project_path)
     seq, shot, new = seq.upper(), (shot or "").upper(), new.upper()

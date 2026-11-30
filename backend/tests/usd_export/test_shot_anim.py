@@ -13,9 +13,10 @@ from unittest import mock
 from pxr import Sdf, Usd, UsdSkel
 
 from features.usd_assembler.component_auto import add_proposed
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.usd_export import AnimData, LightAsset, MeshData, SkeletonData, publish_light_asset
 from features.usd_export.departments import character_name, contribution, is_motion_only
+from flux_naming import tokens as naming_tokens
 
 _ID = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 _JOINTS = ["Root", "Root/Hip"]
@@ -59,7 +60,7 @@ class Naming(unittest.TestCase):
 
     def test_the_character_name_is_the_longest_known_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            tokens = tok.build_default_tokens()
+            tokens = naming_tokens.build_default_tokens()
             tokens["NAME"].update({"DINGO": _REL, "HERO_A": "assets/chara/HERO_A"})
             tok.save_tokens(Path(tmp), tokens)
             for base, name in (("SEQ001_SHOT010_ANIM_DINGO_02", "DINGO"),
@@ -76,7 +77,7 @@ class ShotAnimPublish(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["DINGO"] = _REL
         tok.save_tokens(self.project, tokens)
         # The asset: geometry (GEO), then skeleton + skin weights (RIG, ADR 0034).

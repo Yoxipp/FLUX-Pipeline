@@ -325,7 +325,7 @@ def publish_record(path: Any, **meta: Any) -> Dict[str, Any]:
 
 # R1 retakes 3 and 10: one "infos" dict for PublishRequest and OnPublish, read by the
 # data.publish_infos node and by the OnPublish filters. Tokens come from the FLUX name
-# (features/folder_manager/naming_validator.parse_filename, read only): asset
+# (flux_naming.naming.parse_filename, read only): asset
 # CLASS_TYPE_NAME_INSTANCE, shot SEQ_SHOT_TYPE_VARIANTE. task = the TYPE token (department
 # of the asset, task of the shot). soft: given by the caller, else from the extension.
 PUBLISH_INFO_KEYS = ("mode", "project", "soft", "user", "task", "class", "asset", "seq", "shot", "instance",
@@ -335,7 +335,7 @@ PUBLISH_INFO_KEYS = ("mode", "project", "soft", "user", "task", "class", "asset"
 def publish_infos(file_name: Any, *, soft: str = "", project: str = "", user: str = "", path: Any = "",
                   version: Any = None) -> Dict[str, Any]:
     """The infos of a publish (asked or done). Unknown fields are "" (version None)."""
-    from features.folder_manager.naming_validator import parse_filename
+    from flux_naming.naming import parse_filename
 
     name = Path(str(file_name or path or "")).name
     record = publish_record(path or name) if (path or name) else {}
@@ -528,7 +528,7 @@ def resolve_path(ctx, inputs, params):
            doc_fr="Donne le nom, le dossier et les tokens d'un projet.",
            doc_en="Gives the name, folder and tokens of a project.")
 def project_info(ctx, inputs, params):
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     name, path = _project(ctx, inputs.get("project"))
     return {"name": name, "path": str(path), "tokens": load_tokens(path)}

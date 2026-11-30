@@ -17,7 +17,8 @@ import re
 from pathlib import Path
 
 from core.logger import get_logger
-from features.folder_manager.tokens import get_path_for_token, load_tokens
+from core.tokens_store import load_tokens
+from flux_naming.tokens import get_path_for_token
 from features.publisher.version_resolver import get_last_file, get_next_version
 
 from ..structure.naming import sanitize_token
@@ -271,7 +272,7 @@ class FluxResolver:
         instance that differ by their VARIANTE are two different things (ADR 0019), so
         each one is listed separately (layered version folders and plain files alike).
         """
-        from features.folder_manager.naming_validator import parse_filename
+        from flux_naming.naming import parse_filename
         from features.publisher import last_pointer as lp
 
         try:
@@ -315,7 +316,7 @@ class FluxResolver:
         DCC loads: the ``<base>_LAST<ext>`` copy (follows new publishes), or the version a
         ``.link`` LAST points at. A component links them as files (ADR 0023 point 3:
         no format blocked)."""
-        from features.folder_manager.naming_validator import parse_filename
+        from flux_naming.naming import parse_filename
         from features.publisher import last_pointer as lp
 
         try:

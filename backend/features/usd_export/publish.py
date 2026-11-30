@@ -17,7 +17,7 @@ from pathlib import Path
 
 from core.constants import ACTIVE_VERSION_LABEL
 from core.logger import get_logger
-from features.folder_manager.naming_validator import format_version
+from flux_naming.naming import format_version
 from features.publisher import last_pointer as lp
 from features.publisher.publish_core import ensure_dir
 from features.publisher.publish_layout import (
@@ -75,7 +75,7 @@ def _rig_candidates(project_path, name: str, base: str | None) -> list[Path]:
     """Layers that may hold the skeleton of asset *name*, best first: its component
     (when created, ADR 0023), then the LAST of its RIG publish (same CLASS as an asset
     clip, every asset CLASS for a shot anim; the clip's INSTANCE, then "null")."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
     from features.publisher import last_pointer as lp
     from features.publisher.publish_core import resolve_publish_path
     from features.usd_assembler.component_auto import component_dir

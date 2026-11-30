@@ -9,8 +9,9 @@ from pathlib import Path
 from unittest import mock
 
 from features.folder_manager import seq_shot_creator as ssc
-from features.folder_manager import tokens as tok
-from features.folder_manager.naming_validator import format_seq, format_shot, parse_filename
+from core import tokens_store as tok
+from flux_naming.naming import format_seq, format_shot, parse_filename
+from flux_naming import tokens as naming_tokens
 
 
 class SeqShotLabels(unittest.TestCase):
@@ -18,7 +19,7 @@ class SeqShotLabels(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tok.save_tokens(self.project, tok.build_default_tokens())
+        tok.save_tokens(self.project, naming_tokens.build_default_tokens())
         for target in (mock.patch.object(ssc, "create_sequence_render_scene_async"),
                        mock.patch("features.usd_assembler.shot_stage.write_stage")):
             target.start()

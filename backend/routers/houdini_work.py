@@ -104,7 +104,7 @@ async def _run(fn):
 async def work_tasks(project: str, category: str = "") -> dict:
     """Departments a FLUX Work can open in this project; *category* (Sop / Lop) keeps
     the ones whose content lives in that network."""
-    from features.folder_manager.tokens import load_tokens
+    from core.tokens_store import load_tokens
 
     known = (load_tokens(_project_path(project)) or {}).get("TYPE_SHOT") or {}
     tasks = [t for t in WORK_TASKS if t in known]

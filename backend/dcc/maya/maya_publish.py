@@ -98,7 +98,7 @@ def publish(
 
     # 3. Validate naming
     try:
-        from features.folder_manager.naming_validator import validate_filename
+        from flux_naming.naming import validate_filename
         err = validate_filename(filename)
         if err:
             _show_error(f"Invalid filename: {filename}\n\n{err}")

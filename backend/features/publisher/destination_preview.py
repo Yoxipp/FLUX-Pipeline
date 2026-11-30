@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from core.constants import ACTIVE_VERSION_LABEL
-from features.folder_manager.naming_validator import format_version
+from flux_naming.naming import format_version
 from features.publisher import publish_layout as pl
 from features.publisher.publish_core import resolve_publish_path
 

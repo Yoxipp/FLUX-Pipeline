@@ -25,7 +25,7 @@ from pathlib import Path
 from core.constants import ACTIVE_VERSION_LABEL, DEFAULT_PADDING
 from core.logger import get_logger
 from core.paths import ensure_dir
-from features.folder_manager.naming_validator import format_version, get_base_name
+from flux_naming.naming import format_version, get_base_name
 from features.publisher import last_pointer as lp
 
 log = get_logger(__name__)

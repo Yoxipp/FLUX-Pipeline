@@ -11,9 +11,10 @@ from unittest import mock
 from pxr import Sdf, Usd, UsdGeom, UsdShade
 
 from features.usd_assembler.component_auto import add_proposed
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.usd_export import LightAsset, MeshData, SkeletonData, publish_light_asset
 from features.usd_export.look_export import assign_info, author_look_layer, publish_look_asset
+from flux_naming import tokens as naming_tokens
 
 
 def _source_export(folder: Path, *, with_tx: bool = True) -> Path:
@@ -466,7 +467,7 @@ class LookPublish(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tokens = tok.build_default_tokens()
+        tokens = naming_tokens.build_default_tokens()
         tokens["NAME"]["DAVID"] = self._REL
         tok.save_tokens(self.project, tokens)
 

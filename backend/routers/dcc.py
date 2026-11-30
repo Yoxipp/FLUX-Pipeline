@@ -900,7 +900,7 @@ async def _houdini_flow_publish(req: HoudiniPublishRequest, user: str) -> tuple[
     """Publish through the flow publish_houdini (P8), same contract as _maya_flow_publish:
     (v1 response, "") when published, (None, warning) on a failure before the core, 409 on a
     refusal, 503 on a failure after the core (never a second publish)."""
-    from features.folder_manager.naming_validator import format_version
+    from flux_naming.naming import format_version
     from flux_flows.publish_runner import run_publish
 
     values = {
@@ -1037,7 +1037,7 @@ async def houdini_export_usd(req: HoudiniLightExportRequest) -> dict:
     dest_dir = None
     base_name = None
     if req.filename:
-        from features.folder_manager.naming_validator import get_base_name
+        from flux_naming.naming import get_base_name
         from features.publisher.publish_core import resolve_publish_path
 
         full = f"{req.filename}.{req.fmt}"
@@ -1066,7 +1066,7 @@ async def houdini_export_usd(req: HoudiniLightExportRequest) -> dict:
 
 def _resolve_look_target(project_path, filename: str, fmt: str) -> tuple[str, str]:
     """(publish folder, base name) for a look publish, or 400 when tokens cannot place it."""
-    from features.folder_manager.naming_validator import get_base_name
+    from flux_naming.naming import get_base_name
     from features.publisher.publish_core import resolve_publish_path
 
     full = f"{filename}.{fmt.lstrip('.')}"
@@ -1497,7 +1497,7 @@ async def maya_export_usd(req: MayaLightExportRequest) -> dict:
         dest_dir = None
         base_name = None
         if req.filename:
-            from features.folder_manager.naming_validator import get_base_name
+            from flux_naming.naming import get_base_name
             from features.publisher.publish_core import resolve_publish_path
 
             full = f"{req.filename}.{req.fmt}"
@@ -1619,7 +1619,7 @@ async def _maya_flow_publish(req: MayaPublishRequest, ext: str, user: str,
     """Publish through the flow publish_maya (P8). (v1 response, "") when the flow published,
     (None, warning) when it failed before its core (the route publishes by v1). A refusal is
     a 409 with the team's message, a failure after the core a 503: never a second publish."""
-    from features.folder_manager.naming_validator import format_version
+    from flux_naming.naming import format_version
     from flux_flows.publish_runner import run_publish
 
     target_port = await _maya_target(req.port)
@@ -1662,7 +1662,7 @@ async def maya_publish(req: MayaPublishRequest) -> dict:
     from core import config
     from core.paths import get_project_path
     from dcc.maya.maya_connection import send_command_direct
-    from features.folder_manager.naming_validator import format_version, get_base_name
+    from flux_naming.naming import format_version, get_base_name
     from features.publisher.publish_core import publish_file, resolve_publish_path
     from features.publisher.publish_layout import next_publish_version
 
@@ -1882,7 +1882,7 @@ async def zbrush_publish(req: ZBrushPublishRequest) -> dict:
             "description": req.description or "",
         }, user, lambda msg: f"Publish ZBrush (flow) échoué : {msg}")
         if got is not None:
-            from features.folder_manager.naming_validator import format_version
+            from flux_naming.naming import format_version
 
             path, version = str(got.get("path") or ""), got.get("version")
             if req.keep_local and req.local_dir and path:
@@ -2059,7 +2059,7 @@ async def nuke_publish_write(req: NukePublishRequest) -> dict:
     requested options, render it into the FLUX layout (Write outputs direct-to-dest)."""
     from core import config
     from dcc.nuke.nuke_publish import publish_from_nuke
-    from features.folder_manager.naming_validator import format_version
+    from flux_naming.naming import format_version
     from flux_flows.switch import flows_publish_enabled
 
     user = req.user or config.get_current_user() or "unknown"

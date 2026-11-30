@@ -14,7 +14,7 @@ from flux_contracts import Profile, ProfileEntry, make_key
 
 from core.constants import DEFAULT_CLASS_TOKENS, DEFAULT_SHOT_TYPE_TOKENS, DEFAULT_TYPE_TOKENS
 from core.paths import get_project_path
-from features.folder_manager.tokens import load_tokens
+from core.tokens_store import load_tokens
 
 # Unknown keys sort after the known ones, by key.
 _UNKNOWN_ORDER = 1000

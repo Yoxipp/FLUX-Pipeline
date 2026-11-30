@@ -9,10 +9,11 @@ from pathlib import Path
 
 from pxr import Sdf, Usd, UsdGeom, UsdLux
 
-from features.folder_manager import tokens as tok
+from core import tokens_store as tok
 from features.usd_export import LightAsset, MeshData, SkeletonData, publish_light_asset
 from features.usd_export.contract import CameraData, LightData, light_asset_from_dict
 from features.usd_export.departments import contribution, restrict_light_asset
+from flux_naming import tokens as naming_tokens
 
 
 def _m(tx: float) -> tuple:
@@ -63,7 +64,7 @@ class Publish(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
-        tok.save_tokens(self.project, tok.build_default_tokens())
+        tok.save_tokens(self.project, naming_tokens.build_default_tokens())
 
     def _publish(self, task: str) -> dict:
         dest = self.project / "shot" / "SEQ001" / "SHOT010" / task.lower()

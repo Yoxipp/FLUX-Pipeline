@@ -17,10 +17,7 @@ from __future__ import annotations
 import re
 
 from core.logger import get_logger
-from features.folder_manager.naming_validator import (
-    ACTIVE_VERSION_LABEL,
-    parse_filename as legacy_parse_filename,
-)
+from flux_naming.naming import ACTIVE_VERSION_LABEL, parse_filename as legacy_parse_filename
 from features.production import production_store as store
 from features.production.archive import is_archived
 

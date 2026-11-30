@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from features.folder_manager.naming_validator import get_base_name
+from flux_naming.naming import get_base_name
 from features.publisher.modif_log import read_logs
 
 _VERSION_DIR = re.compile(r"^(?P<base>.+)_(?P<ver>v\d{3,})$")
