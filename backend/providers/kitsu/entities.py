@@ -111,16 +111,17 @@ class KitsuEntities:
         types = _by_id(self.client.get_list("data/task-types"))
         statuses = _by_id(self.client.get_list("data/task-status"))
         persons = _by_id(self.client.get_list("data/persons"))
-        tasks = [self._task(ref, t, types, statuses, persons)
-                 for t in self.client.get_list(f"data/{collection}/{raw['id']}/tasks")]
+        # relations=true: without it Zou leaves the assignees out of task rows.
+        rows = self.client.get_list(f"data/{collection}/{raw['id']}/tasks?relations=true")
+        tasks = [self._task(ref, t, types, statuses, persons) for t in rows]
         tasks = [t for t in tasks if t is not None]
         return sorted(tasks, key=lambda t: (t.order, t.name))
 
     def list_project_tasks(
         self, project: str, assignee: str | None = None, kind: str | None = None
     ) -> list[Task]:
-        """One Kitsu read for the whole project (``data/tasks?project_id=``, UNVERIFIED),
-        each task attached to its asset or shot by ``entity_id``. Tasks of other entities
+        """One Kitsu read for the whole project (``data/tasks?project_id=``, checked on a
+        local Zou 2026-11-30), each task attached to its asset or shot by ``entity_id``. Tasks of other entities
         (sequences, edits...) are left out, as ``list_tasks`` leaves them out."""
         pid = self._project_id(project)
         if pid is None:
@@ -131,7 +132,7 @@ class KitsuEntities:
         statuses = _by_id(self.client.get_list("data/task-status"))
         persons = _by_id(self.client.get_list("data/persons"))
         found: list[Task] = []
-        for raw in self.client.get_list(f"data/tasks?project_id={pid}"):
+        for raw in self.client.get_list(f"data/tasks?project_id={pid}&relations=true"):
             ref = owners.get(str(raw.get("entity_id") or ""))
             task = self._task(ref, raw, types, statuses, persons) if ref else None
             if task is not None and (assignee is None or assignee_matches(task, assignee)):

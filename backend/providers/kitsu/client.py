@@ -1,20 +1,19 @@
 # Kitsu (Zou) REST client: read only, stdlib only (ADR 0096 decision 9: no gazu dependency).
 #
-# Endpoints used (paths checked against the gazu source, cgwire/gazu master, 2026-11-29;
-# not yet run against a live Zou):
+# Endpoints used, all checked against a local Zou (cgwire/cgwire Docker image,
+# 2026-11-30; payloads recorded in tests/providers_kitsu/zou_live.json):
 #   GET  /api/data/projects                       projects
 #   GET  /api/data/asset-types                    asset types (FLUX classes)
-#   GET  /api/data/task-types                     task types (FLUX steps)
+#   GET  /api/data/task-types                     task types (FLUX steps; the default
+#        types have an empty short_name, so their key comes from the name)
 #   GET  /api/data/task-status                    task statuses
 #   GET  /api/data/persons                        people (assignees)
-#   GET  /api/data/projects/{id}/assets|sequences|shots
-#   GET  /api/data/projects/{id}/episodes          (UNVERIFIED: path by analogy with
-#        sequences, not in the fetched gazu files; a 404 reads as "no episodes")
-#   GET  /api/data/assets/{id}/tasks, /api/data/shots/{id}/tasks
-#   GET  /api/data/tasks?project_id={id}          (UNVERIFIED: zou generic collection
-#        filter; one read for the project-wide task list)
-#   POST /api/auth/login {email, password} -> access_token   (UNVERIFIED: not in the
-#        fetched gazu files; prefer passing a token)
+#   GET  /api/data/projects/{id}/assets|episodes|sequences|shots   (episodes of a
+#        non-tvshow project is an empty list)
+#   GET  /api/data/assets/{id}/tasks?relations=true, /api/data/shots/{id}/tasks?...
+#   GET  /api/data/tasks?project_id={id}&relations=true   one read for the project
+#        (without relations=true Zou leaves ``assignees`` out of task rows)
+#   POST /api/auth/login {email, password} -> access_token
 # The transport is injectable so tests replay fixture payloads instead of calling Zou.
 # Caching is the adapter's job (BRICKS_FRAMING risks): every GET is kept ``ttl`` seconds.
 

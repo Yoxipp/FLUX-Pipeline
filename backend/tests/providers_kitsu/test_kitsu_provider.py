@@ -1,6 +1,7 @@
 # Bricks milestone 1, step 7: the Kitsu provider passes the same flux_contracts suites as
-# the native one, on hand-written Zou payloads (zou_demo.json) replayed by a fake
-# transport. Not proof against a live Kitsu: that check waits for the local Docker Zou.
+# the native one, on Zou payloads replayed by a fake transport: hand-written ones
+# (zou_demo.json) and ones recorded from the local Docker Kitsu (zou_live.json,
+# record_live_zou.py). A recording, not a live call: re-record after a Zou upgrade.
 
 from __future__ import annotations
 
@@ -30,8 +31,9 @@ SHOT = EntityRef(PROJECT, "entity:shot", "SH010", SEQ)
 class FakeZou:
     """Replays PAYLOADS; unknown paths are 404, like Zou on an unknown id."""
 
-    def __init__(self, token: str = "tok") -> None:
+    def __init__(self, token: str = "tok", payloads: dict | None = None) -> None:
         self.token = token
+        self.payloads = PAYLOADS if payloads is None else payloads
         self.calls: list[tuple[str, str]] = []
 
     def __call__(self, method, url, headers, body):
@@ -42,15 +44,72 @@ class FakeZou:
             return (200, {"access_token": self.token}) if ok else (401, None)
         if headers.get("Authorization") != f"Bearer {self.token}":
             return 401, None
-        if path in PAYLOADS:
-            return 200, PAYLOADS[path]
+        if path in self.payloads:
+            return 200, self.payloads[path]
         return 404, None
 
 
-def _client(**kwargs) -> tuple[KitsuClient, FakeZou]:
-    fake = FakeZou()
+def _client(payloads: dict | None = None, **kwargs) -> tuple[KitsuClient, FakeZou]:
+    fake = FakeZou(payloads=payloads)
     kwargs.setdefault("token", "tok")
     return KitsuClient("http://kitsu.test", transport=fake, **kwargs), fake
+
+
+# Real Zou payloads recorded by record_live_zou.py from the local Docker Kitsu, same demo
+# names as zou_demo.json: the contract suites run on them too.
+LIVE = json.loads((Path(__file__).with_name("zou_live.json")).read_text(encoding="utf-8"))
+
+
+class KitsuLiveEntitiesContract(EntitiesContractTests, unittest.TestCase):
+    def setUp(self) -> None:
+        self.entities = KitsuEntities(_client(LIVE)[0])
+        self.project = PROJECT
+        self.asset_ref = ASSET
+        self.shot_ref = SHOT
+        self.missing_ref = EntityRef(PROJECT, "entity:asset", "NOBODY")
+
+
+class KitsuLiveProfileContract(ProfileProviderContractTests, unittest.TestCase):
+    def setUp(self) -> None:
+        self.profile_provider = KitsuProfile(_client(LIVE)[0])
+        self.project = PROJECT
+
+
+class KitsuLiveMapping(unittest.TestCase):
+    """What the live recording showed that the hand-written payloads had wrong."""
+
+    def setUp(self) -> None:
+        self.entities = KitsuEntities(_client(LIVE)[0])
+
+    def test_asset_tasks_keep_assignees(self) -> None:
+        # Zou only sends assignees with relations=true; the default task types have an
+        # empty short_name, so the step key comes from the name.
+        tasks = self.entities.list_tasks(ASSET)
+        self.assertEqual(
+            [(t.name, t.steps, t.status, t.assignees) for t in tasks],
+            [("Modeling", ("step:MODELING",), "status:WIP", ("ada", "Bob Animator")),
+             ("Modeling/proxy", ("step:MODELING",), "status:DONE", ("Bob Animator",)),
+             ("Rigging", ("step:RIGGING",), "status:TODO", ())])
+
+    def test_project_tasks(self) -> None:
+        found = self.entities.list_project_tasks(PROJECT, assignee="bob animator")
+        self.assertEqual([(t.entity, t.name) for t in found],
+                         [(ASSET, "Modeling"), (ASSET, "Modeling/proxy"), (SHOT, "Animation")])
+        # The Previz task sits on a sequence: left out.
+        self.assertEqual([t.name for t in self.entities.list_project_tasks(PROJECT, "ada")],
+                         ["Modeling"])
+
+    def test_series_episodes(self) -> None:
+        ep1 = EntityRef("Series", "entity:episode", "EP01")
+        names = [e.ref.name for e in self.entities.list_entities("Series", "entity:episode")]
+        self.assertIn("EP01", names)
+        self.assertIn("EP02", names)
+        seq = self.entities.get_entity(EntityRef("Series", "entity:sequence", "SQ010", ep1))
+        self.assertEqual(seq.ref.parent, ep1)
+
+    def test_film_has_no_episodes(self) -> None:
+        self.assertEqual(self.entities.list_entities(PROJECT, kind="entity:episode"), [])
+        self.assertIsNone(self.entities.get_entity(SEQ).ref.parent)
 
 
 class KitsuEntitiesContract(EntitiesContractTests, unittest.TestCase):
@@ -102,7 +161,7 @@ class KitsuMapping(unittest.TestCase):
         self.assertEqual([t.name for t in self.entities.list_project_tasks(
             PROJECT, kind="entity:shot")], ["Animation"])
         reads = [u for _, u in self.fake.calls if "/tasks" in u]
-        self.assertEqual(reads, [f"{API}/data/tasks?project_id=p1"])
+        self.assertEqual(reads, [f"{API}/data/tasks?project_id=p1&relations=true"])
 
     def test_shots_keep_their_sequence(self) -> None:
         # Two shots named SH010 in two sequences: the parent tells them apart.

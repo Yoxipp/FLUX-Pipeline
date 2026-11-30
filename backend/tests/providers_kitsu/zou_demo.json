@@ -1,5 +1,5 @@
 {
-  "_comment": "Hand-written Zou payloads (shape from the gazu source, 2026-11-29), NOT recorded from a live Kitsu. Replace by a recording once the local Docker Kitsu runs.",
+  "_comment": "Hand-written Zou payloads (shape from the gazu source, 2026-11-29), NOT recorded from a live Kitsu; short ids keep the mapping tests readable. The real shapes are in zou_live.json (record_live_zou.py).",
   "data/projects": [
     {"id": "p1", "name": "Demo", "project_status_id": "ps1"},
     {"id": "p2", "name": "Other", "project_status_id": "ps1"},
@@ -36,12 +36,12 @@
     {"id": "sh2", "name": "SH020", "project_id": "p1", "parent_id": "s1", "nb_frames": 24, "data": {}},
     {"id": "sh3", "name": "SH010", "project_id": "p1", "parent_id": "s2", "nb_frames": 12, "data": {}}
   ],
-  "data/assets/a1/tasks": [
+  "data/assets/a1/tasks?relations=true": [
     {"id": "t2", "name": "main", "entity_id": "a1", "task_type_id": "tt2", "task_status_id": "ts1", "assignees": []},
     {"id": "t1", "name": "main", "entity_id": "a1", "task_type_id": "tt1", "task_status_id": "ts2", "assignees": ["u1", "u2"]},
     {"id": "t3", "name": "proxy", "entity_id": "a1", "task_type_id": "tt1", "task_status_id": "ts3", "assignees": ["u2"]}
   ],
-  "data/assets/a2/tasks": [],
+  "data/assets/a2/tasks?relations=true": [],
   "data/projects/p3/episodes": [
     {"id": "e1", "name": "EP01", "project_id": "p3"},
     {"id": "e2", "name": "EP02", "project_id": "p3"}
@@ -54,10 +54,10 @@
     {"id": "sh31", "name": "SH010", "project_id": "p3", "parent_id": "s31", "nb_frames": 10, "data": {}},
     {"id": "sh32", "name": "SH010", "project_id": "p3", "parent_id": "s32", "nb_frames": 20, "data": {}}
   ],
-  "data/shots/sh1/tasks": [
+  "data/shots/sh1/tasks?relations=true": [
     {"id": "t4", "name": "main", "entity_id": "sh1", "task_type_id": "tt3", "task_status_id": "ts2", "assignees": ["u2"]}
   ],
-  "data/tasks?project_id=p1": [
+  "data/tasks?project_id=p1&relations=true": [
     {"id": "t2", "name": "main", "project_id": "p1", "entity_id": "a1", "task_type_id": "tt2", "task_status_id": "ts1", "assignees": []},
     {"id": "t1", "name": "main", "project_id": "p1", "entity_id": "a1", "task_type_id": "tt1", "task_status_id": "ts2", "assignees": ["u1", "u2"]},
     {"id": "t3", "name": "proxy", "project_id": "p1", "entity_id": "a1", "task_type_id": "tt1", "task_status_id": "ts3", "assignees": ["u2"]},
