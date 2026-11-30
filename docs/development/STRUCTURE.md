@@ -62,6 +62,7 @@ FLUX_Pipeline/
 │                             build_hdas.py, rebuild_importer_hda.py
 │
 ├── tools/                    scripts hors application (cross_platform/ : audit des chemins Windows/Linux,
+│                             module_map/ : mesure des imports entre features de backend/features,
 │                             publish/ : publication + hook pre-push, voir publish/CONTEXT.md)
 │
 ├── docs/                     index : docs/README.md
