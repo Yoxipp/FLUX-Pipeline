@@ -7,6 +7,11 @@
 #   GET /entities/{project}?kind=&parent=            list (kind: asset|episode|sequence|shot)
 #   GET /entities/{project}/{kind}/{name}?parent=    one entity, 404 when absent
 #   GET /entities/{project}/{kind}/{name}/tasks      its tasks (a shot: own + inherited)
+#   GET /entities/{project}/tasks?assignee=&kind=    every task of the project in one read
+#   GET /entities/{project}/persons                  people who can be assigned (Persons contract)
+# ?assignee= is first resolved through the project's persons (key, email, email login, full
+# name: flux_contracts.resolve_person), so a FLUX login finds its tasks when the pipe names
+# people otherwise; an unresolved value filters on the raw name as before.
 # A shot is addressed with ?parent=<sequence> (<episode>/<sequence> in a series), a
 # sequence of an episode with ?parent=<episode> (see providers/wire.py).
 # The project is checked through the provider (its list_projects), not on the FLUX disk,
@@ -18,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from providers import registry, wire
 
-from flux_contracts import Entities  # noqa: E402,I001
+from flux_contracts import Entities, Persons, resolve_person  # noqa: E402,I001
 
 router = APIRouter(route_class=registry.ProviderRoute)
 
@@ -58,17 +63,33 @@ def list_entities(
 def list_project_tasks(
     project: str, assignee: str | None = None, kind: str | None = None,
     provider: Entities = Depends(registry.entities),
+    people: Persons = Depends(registry.persons),
 ) -> dict:
     """Every task of *project* in one read, narrowed to an entity *kind* (bare, as in the
-    other routes) and to an *assignee* (case and spacing ignored)."""
+    other routes) and to an *assignee* (case and spacing ignored), resolved through the
+    project's persons first. ``person`` is the resolved person key, or null."""
     check_project(provider, project)
     try:
         key = wire.kind_key(kind) if kind else None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    tasks = provider.list_project_tasks(project, assignee=assignee, kind=key)
+    person = resolve_person(people.list_persons(project), assignee) if assignee else None
+    who = person.key if person is not None else assignee
+    tasks = provider.list_project_tasks(project, assignee=who, kind=key)
     return {"project": project, "kind": key, "assignee": assignee,
+            "person": person.key if person is not None else None,
             "tasks": [wire.task_json(t) for t in tasks]}
+
+
+@router.get("/{project}/persons")
+def list_persons(
+    project: str,
+    provider: Entities = Depends(registry.entities),
+    people: Persons = Depends(registry.persons),
+) -> dict:
+    """People who can be assigned on *project*; ``key`` is the name used in task assignees."""
+    check_project(provider, project)
+    return {"project": project, "persons": [wire.person_json(p) for p in people.list_persons(project)]}
 
 
 @router.get("/{project}/{kind}/{name}")

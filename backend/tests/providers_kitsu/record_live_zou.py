@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE.parents[1]))  # backend/
 
 import providers  # noqa: E402,F401  (flux_contracts on sys.path)
 from flux_contracts import EntityRef  # noqa: E402
-from providers.kitsu import KitsuClient, KitsuEntities, KitsuProfile  # noqa: E402
+from providers.kitsu import KitsuClient, KitsuEntities, KitsuPersons, KitsuProfile  # noqa: E402
 from providers.kitsu.client import KitsuError, urllib_transport  # noqa: E402
 
 OUT = HERE / "zou_live.json"
@@ -157,6 +157,7 @@ def record(url: str, email: str, password: str) -> dict[str, Any]:
     entities.list_entities("Series", "entity:sequence")
     entities.list_entities("Series", "entity:shot")
     profile.get_profile("Demo")
+    KitsuPersons(client).list_persons("Demo")
     return {k: v for k, v in seen.items() if v is not None}
 
 

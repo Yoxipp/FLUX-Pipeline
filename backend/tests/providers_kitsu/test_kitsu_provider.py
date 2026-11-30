@@ -10,12 +10,17 @@ import unittest
 from pathlib import Path
 
 import providers  # noqa: F401  (flux_contracts on sys.path)
-from flux_contracts import EntityRef
-from flux_contracts.testing import EntitiesContractTests, ProfileProviderContractTests
+from flux_contracts import EntityRef, resolve_person
+from flux_contracts.testing import (
+    EntitiesContractTests,
+    PersonsContractTests,
+    ProfileProviderContractTests,
+)
 from providers.kitsu import (
     KitsuClient,
     KitsuEntities,
     KitsuError,
+    KitsuPersons,
     KitsuProfile,
     KitsuVocab,
 )
@@ -73,6 +78,62 @@ class KitsuLiveProfileContract(ProfileProviderContractTests, unittest.TestCase):
     def setUp(self) -> None:
         self.profile_provider = KitsuProfile(_client(LIVE)[0])
         self.project = PROJECT
+
+
+class KitsuLivePersonsContract(PersonsContractTests, unittest.TestCase):
+    def setUp(self) -> None:
+        self.persons = KitsuPersons(_client(LIVE)[0])
+        self.project = PROJECT
+
+
+class KitsuPersonsContract(PersonsContractTests, unittest.TestCase):
+    def setUp(self) -> None:
+        self.persons = KitsuPersons(_client()[0])
+        self.project = PROJECT
+
+
+class KitsuLivePersons(unittest.TestCase):
+    def setUp(self) -> None:
+        client = _client(LIVE)[0]
+        self.persons = KitsuPersons(client)
+        self.entities = KitsuEntities(client)
+
+    def test_person_fields(self) -> None:
+        people = {p.key: p for p in self.persons.list_persons(PROJECT)}
+        self.assertEqual((people["ada"].full_name, people["ada"].email),
+                         ("Ada Rigger", "ada@example.com"))
+        # No desktop_login: the key is the full name, as in the task assignees.
+        self.assertEqual(people["Bob Animator"].email, "bob@example.com")
+        self.assertEqual(people["Bob Animator"].departments, ())
+
+    def test_every_assignee_is_a_person_key(self) -> None:
+        keys = {p.key for p in self.persons.list_persons(PROJECT)}
+        assignees = {a for t in self.entities.list_project_tasks(PROJECT) for a in t.assignees}
+        self.assertTrue(assignees)
+        self.assertLessEqual(assignees, keys)
+
+    def test_flux_login_finds_kitsu_tasks(self) -> None:
+        # FLUX login "BOB" is no assignee name on Kitsu ("Bob Animator", no desktop_login);
+        # it resolves through the email login (bob@example.com).
+        people = self.persons.list_persons(PROJECT)
+        bob = resolve_person(people, "BOB")
+        self.assertEqual(bob.key, "Bob Animator")
+        self.assertEqual(self.entities.list_project_tasks(PROJECT, assignee="BOB"), [])
+        self.assertTrue(self.entities.list_project_tasks(PROJECT, assignee=bob.key))
+
+    def test_departments_labels(self) -> None:
+        payloads = dict(LIVE)
+        payloads["data/persons"] = [dict(LIVE["data/persons"][1], departments=["d1", "zz"])]
+        payloads["data/departments"] = [{"id": "d1", "name": "Rigging"}]
+        person = KitsuPersons(_client(payloads)[0]).list_persons(PROJECT)[0]
+        self.assertEqual(person.departments, ("Rigging",))
+
+    def test_bots_left_out(self) -> None:
+        payloads = dict(LIVE)
+        payloads["data/persons"] = LIVE["data/persons"] + [
+            {"id": "b1", "first_name": "Bot", "last_name": "", "is_bot": True}]
+        keys = [p.key for p in KitsuPersons(_client(payloads)[0]).list_persons(PROJECT)]
+        self.assertNotIn("Bot", keys)
 
 
 class KitsuLiveMapping(unittest.TestCase):
@@ -281,7 +342,28 @@ class KitsuRouteInjection(unittest.TestCase):
         app.include_router(profile.router, prefix="/profile")
         app.dependency_overrides[registry.entities] = lambda: KitsuEntities(client)
         app.dependency_overrides[registry.profile] = lambda: KitsuProfile(client)
+        app.dependency_overrides[registry.persons] = lambda: KitsuPersons(client)
         self.http = TestClient(app)
+
+    def test_persons_route(self) -> None:
+        resp = self.http.get(f"/entities/{KITSU_ONLY}/persons")
+        self.assertEqual(resp.status_code, 200, resp.text)
+        people = {p["key"]: p for p in resp.json()["persons"]}
+        self.assertEqual(people["ada"]["display_name"], "Ada Rigger")
+        self.assertEqual(people["Bob Animator"]["departments"], [])
+        self.assertEqual(self.http.get("/entities/NOPE/persons").status_code, 404)
+
+    def test_my_tasks_resolve_through_persons(self) -> None:
+        # The ?assignee= value is resolved to a person key before filtering.
+        base = f"/entities/{KITSU_ONLY}/tasks"
+        direct = self.http.get(base, params={"assignee": "Bob Animator"}).json()
+        self.assertTrue(direct["tasks"])
+        self.assertEqual(direct["person"], "Bob Animator")
+        ada = self.http.get(base, params={"assignee": "ADA"}).json()
+        self.assertEqual(ada["person"], "ada")
+        self.assertTrue(all("ada" in t["assignees"] for t in ada["tasks"]))
+        nobody = self.http.get(base, params={"assignee": "carol"}).json()
+        self.assertEqual((nobody["person"], nobody["tasks"]), (None, []))
 
     def test_entities_route(self) -> None:
         resp = self.http.get(f"/entities/{KITSU_ONLY}")

@@ -19,6 +19,7 @@ from flux_contracts import (  # noqa: E402
     Entity,
     EntityRef,
     Location,
+    Person,
     Profile,
     ProfileEntry,
     Project,
@@ -30,6 +31,7 @@ from flux_contracts import (  # noqa: E402
 from flux_contracts.testing import (  # noqa: E402
     EntitiesContractTests,
     LocationsContractTests,
+    PersonsContractTests,
     ProfileProviderContractTests,
 )
 
@@ -88,6 +90,20 @@ class MemoryProfile:
         if project:
             entries.append(ProfileEntry("class:char", "Chara"))
         return Profile.from_entries(entries)
+
+
+class MemoryPersons:
+    _people = [Person("Ada Rigger", "Ada Rigger", "ada@example.com", ("Rigging",)),
+               Person("bob", "Bob Animator", "bob@example.com")]
+
+    def list_persons(self, project):
+        return list(self._people) if project == P else []
+
+
+class MemoryPersonsContract(PersonsContractTests, unittest.TestCase):
+    def setUp(self) -> None:
+        self.persons = MemoryPersons()
+        self.project = P
 
 
 class MemoryEntitiesContract(EntitiesContractTests, unittest.TestCase):

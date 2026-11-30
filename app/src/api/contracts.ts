@@ -8,7 +8,8 @@
 import { apiCall } from './client'
 import {
   entityPath, query,
-  type Entity, type EntityKind, type EntityList, type EntityRef, type Location, type ProjectTaskList,
+  type Entity, type EntityKind, type EntityList, type EntityRef, type Location, type PersonList,
+  type ProjectTaskList,
   type TaskList,
   type TraitsQuery, type VersionList,
 } from '../lib/contracts'
@@ -31,9 +32,14 @@ export const contracts = {
     return apiCall<TaskList>('GET', `/entities/${p(ref.project)}${path}/tasks${qs}`, undefined, TIMEOUT)
   },
 
-  /** Every task of *project* in one read; *assignee* matches case and spacing insensitive. */
+  /** Every task of *project* in one read; *assignee* is resolved through the persons
+   *  (key, email, email login, full name), then matched case and spacing insensitive. */
   listProjectTasks: (project: string, opts: { kind?: EntityKind; assignee?: string } = {}) =>
     apiCall<ProjectTaskList>('GET', `/entities/${p(project)}/tasks${query({ kind: opts.kind, assignee: opts.assignee })}`, undefined, TIMEOUT),
+
+  /** People who can be assigned on *project* (persons of the pipe serving its entities). */
+  listPersons: (project: string) =>
+    apiCall<PersonList>('GET', `/entities/${p(project)}/persons`, undefined, TIMEOUT),
 
   /** Published path of a version (default last); 404 when nothing is published. */
   resolveLocation: (ref: EntityRef, traits: TraitsQuery, version: string = 'last') =>

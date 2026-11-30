@@ -12,10 +12,11 @@ from flux_contracts import LAST, EntityRef, Traits, Version
 from flux_contracts.testing import (
     EntitiesContractTests,
     LocationsContractTests,
+    PersonsContractTests,
     ProfileProviderContractTests,
 )
 
-from providers.native import NativeEntities, NativeLocations, NativeProfile
+from providers.native import NativeEntities, NativeLocations, NativePersons, NativeProfile
 from tests.bricks_baseline._fixture import PROJECT, BaselineProject
 
 ASSET = EntityRef(PROJECT, "entity:asset", "UTAH")
@@ -54,6 +55,39 @@ class NativeProfileContract(ProfileProviderContractTests, _Project):
     def setUp(self) -> None:
         super().setUp()
         self.profile_provider = NativeProfile()
+
+
+def _add_artist(name: str, first: str = "", last: str = "") -> None:
+    from utils import user_utils
+
+    user_utils.create_user_dir(name)
+    if first or last:
+        assert user_utils.write_user_data(name, {"first_name": first, "last_name": last})
+
+
+class NativePersonsContract(PersonsContractTests, _Project):
+    def setUp(self) -> None:
+        super().setUp()
+        _add_artist("ALICE", "Alice", "Doe")
+        _add_artist("BOB")
+        self.persons = NativePersons()
+
+    def test_artist_fields(self) -> None:
+        people = {p.key: p for p in self.persons.list_persons(PROJECT)}
+        self.assertEqual(set(people), {"ALICE", "BOB"})
+        self.assertEqual(people["ALICE"].display_name, "Alice Doe")
+        self.assertEqual(people["BOB"].display_name, "BOB")
+
+    def test_every_assignee_is_a_person_key(self) -> None:
+        from features.production import production_store as store
+
+        data = store.load_production(PROJECT)
+        data["assets"][0]["task_details"] = {"MODEL": {"assignee": "ALICE, BOB"}}
+        self.assertTrue(store.save_production(PROJECT, data))
+        keys = {p.key for p in self.persons.list_persons(PROJECT)}
+        assignees = {a for t in NativeEntities().list_project_tasks(PROJECT) for a in t.assignees}
+        self.assertEqual(assignees, {"ALICE", "BOB"})
+        self.assertLessEqual(assignees, keys)
 
 
 class NativeMapping(_Project):

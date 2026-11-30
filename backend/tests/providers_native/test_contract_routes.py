@@ -74,6 +74,20 @@ class EntitiesRoutes(_Routes):
         self.get(f"/entities/{PROJECT}/tasks", status=400, kind="camera")
         self.get("/entities/NOPE/tasks", status=404)
 
+    def test_persons(self) -> None:
+        from utils import user_utils
+
+        user_utils.create_user_dir("ALICE")
+        user_utils.write_user_data("ALICE", {"first_name": "Alice", "last_name": "Doe"})
+        body = self.get(f"/entities/{PROJECT}/persons")
+        self.assertEqual(body["persons"], [{"key": "ALICE", "full_name": "Alice Doe",
+                                            "display_name": "Alice Doe", "email": "",
+                                            "departments": [], "id": "ALICE"}])
+        self.get("/entities/NOPE/persons", status=404)
+        # ?assignee= resolves through the persons: a full name finds the login's tasks.
+        tasks = self.get(f"/entities/{PROJECT}/tasks", assignee="alice doe")
+        self.assertEqual(tasks["person"], "ALICE")
+
     def test_bad_kind_and_unknown_project(self) -> None:
         self.get(f"/entities/{PROJECT}", status=400, kind="camera")
         self.get(f"/entities/{PROJECT}/camera/X", status=400)

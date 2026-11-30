@@ -11,7 +11,9 @@ from __future__ import annotations
 # providers first: it puts the flux_contracts brick on sys.path in dev.
 import providers  # noqa: F401
 
-from flux_contracts import Entity, EntityRef, Location, Task, Version, make_key  # noqa: E402,I001
+from flux_contracts import (  # noqa: E402,I001
+    Entity, EntityRef, Location, Person, Task, Version, make_key,
+)
 
 ENTITY_KINDS = ("asset", "episode", "sequence", "shot")
 _EPISODE, _SEQUENCE, _SHOT = (make_key("entity", k) for k in ("episode", "sequence", "shot"))
@@ -71,6 +73,11 @@ def task_json(task: Task) -> dict:
             "id": task.id, "order": task.order, "status": task.status,
             "assignees": list(task.assignees),
             "attributes": dict(task.attributes)}
+
+
+def person_json(person: Person) -> dict:
+    return {"key": person.key, "full_name": person.full_name, "display_name": person.display_name,
+            "email": person.email, "departments": list(person.departments), "id": person.id}
 
 
 def version_json(version: Version, padding: int = 3) -> dict:

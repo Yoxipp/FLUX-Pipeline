@@ -52,7 +52,11 @@ export interface Location {
 export interface EntityList { project: string; kind: string | null; entities: Entity[] }
 export interface TaskList { entity: EntityRef; tasks: Task[] }
 /** GET /entities/{p}/tasks: every task of a project, narrowed by kind and assignee. */
-export interface ProjectTaskList { project: string; kind: string | null; assignee: string | null; tasks: Task[] }
+/** ``person``: the person key ``assignee`` resolved to (key, email, email login, full name), or null. */
+export interface ProjectTaskList { project: string; kind: string | null; assignee: string | null; person: string | null; tasks: Task[] }
+/** ``key`` is the name the same pipe writes in ``Task.assignees``. */
+export interface Person { key: string; full_name: string; display_name: string; email: string; departments: string[]; id: string }
+export interface PersonList { project: string; persons: Person[] }
 export interface VersionList { ref: EntityRef; traits: Record<string, string>; versions: Version[] }
 
 /** Traits of a location query. ``step`` is required by the routes. */

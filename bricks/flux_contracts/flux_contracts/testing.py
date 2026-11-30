@@ -16,6 +16,7 @@ from __future__ import annotations
 from .entities import Entities, Entity, EntityRef, Project, Task, assignee_matches
 from .keys import split_key
 from .locations import LAST, Location, Locations, Traits, Version
+from .persons import Person, Persons, resolve_person
 from .profile import Profile, ProfileProvider
 
 REQUIRED_ENTITY_KINDS = ("entity:asset", "entity:sequence", "entity:shot")
@@ -159,6 +160,31 @@ class LocationsContractTests:
         beyond = Version(max(v.number for v in versions) + 1)
         self.assertIsNone(self.locations.resolve(self.published_ref, self.published_traits,
                                                  beyond))
+
+
+class PersonsContractTests:
+    """Needs: ``persons`` (a Persons provider); ``project`` (str, with >= 1 person)."""
+
+    persons: Persons
+    project: str
+
+    def test_persons_protocol(self) -> None:
+        self.assertIsInstance(self.persons, Persons)
+
+    def test_list_persons(self) -> None:
+        people = self.persons.list_persons(self.project)
+        self.assertTrue(people)
+        self.assertTrue(all(isinstance(p, Person) for p in people))
+        keys = [p.key.casefold() for p in people]
+        self.assertEqual(len(keys), len(set(keys)), "two persons share a key")
+
+    def test_each_key_resolves_to_its_person(self) -> None:
+        people = self.persons.list_persons(self.project)
+        for person in people:
+            self.assertEqual(resolve_person(people, f" {person.key.upper()} "), person)
+
+    def test_persons_unknown_project(self) -> None:
+        self.assertEqual(self.persons.list_persons("__no_such_project__"), [])
 
 
 class ProfileProviderContractTests:

@@ -18,6 +18,7 @@ from flux_contracts import (  # noqa: E402
     EntityRef,
     Location,
     Locations,
+    Person,
     Profile,
     ProfileEntry,
     ProfileProvider,
@@ -27,6 +28,7 @@ from flux_contracts import (  # noqa: E402
     Version,
     assignee_matches,
     make_key,
+    resolve_person,
     split_key,
 )
 
@@ -222,6 +224,40 @@ class LocationsShapeTest(unittest.TestCase):
     def test_location_needs_a_path(self):
         with self.assertRaises(ValueError):
             Location(EntityRef("BRICKS", ASSET, "UTAH"), Traits(), "")
+
+
+class PersonsShapeTest(unittest.TestCase):
+    ADA = Person("ada", "Ada Rigger", "ada.r@studio.test", ["Rigging"])
+    BOB = Person("Bob Animator", "Bob Animator", "bob@studio.test")
+
+    def test_person_shape(self):
+        self.assertEqual(self.ADA.departments, ("Rigging",))
+        self.assertEqual(self.ADA.display_name, "Ada Rigger")
+        self.assertEqual(Person("ada").display_name, "ada")
+        for bad in ("", " ada"):
+            with self.assertRaises(ValueError):
+                Person(bad)
+        with self.assertRaises(TypeError):
+            Person("ada", departments="Rigging")
+
+    def test_resolve_order(self):
+        people = [self.ADA, self.BOB]
+        self.assertIs(resolve_person(people, " ADA "), self.ADA)
+        self.assertIs(resolve_person(people, "ada.r@studio.test"), self.ADA)
+        self.assertIs(resolve_person(people, "ADA.R"), self.ADA)
+        self.assertIs(resolve_person(people, "bob"), self.BOB)
+        self.assertIs(resolve_person(people, "ada  rigger"), self.ADA)
+        self.assertIsNone(resolve_person(people, "carol"))
+        self.assertIsNone(resolve_person(people, "  "))
+
+    def test_key_wins_over_other_fields(self):
+        # "bob" is Carl's key and Bob's email login: the key level answers first.
+        carl = Person("bob", "Carl")
+        self.assertIs(resolve_person([self.BOB, carl], "bob"), carl)
+
+    def test_ambiguous_level_is_none(self):
+        twins = [Person("a1", "Sam Doe"), Person("a2", "Sam Doe")]
+        self.assertIsNone(resolve_person(twins, "sam doe"))
 
 
 class ProtocolConformanceTest(unittest.TestCase):

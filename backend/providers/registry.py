@@ -22,15 +22,17 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 # providers first: it puts the flux_contracts brick on sys.path in dev.
-from providers.kitsu import KitsuClient, KitsuEntities, KitsuError, KitsuProfile, KitsuVocab
+from providers.kitsu import (KitsuClient, KitsuEntities, KitsuError, KitsuPersons, KitsuProfile,
+                             KitsuVocab)
 from providers.manifest import MANIFEST_NAME, NATIVE, Manifest, ManifestError, load_manifest
-from providers.native import NativeEntities, NativeLocations, NativeProfile
+from providers.native import NativeEntities, NativeLocations, NativePersons, NativeProfile
 
-from flux_contracts import Entities, Locations, ProfileProvider  # noqa: E402,I001
+from flux_contracts import Entities, Locations, Persons, ProfileProvider  # noqa: E402,I001
 
 _ENTITIES: Entities = NativeEntities()
 _LOCATIONS: Locations = NativeLocations()
 _PROFILE: ProfileProvider = NativeProfile()
+_PERSONS: Persons = NativePersons()
 
 
 @dataclass(frozen=True)
@@ -38,9 +40,10 @@ class _Bundle:
     entities: Entities
     locations: Locations
     profile: ProfileProvider
+    persons: Persons
 
 
-_NATIVE_BUNDLE = _Bundle(_ENTITIES, _LOCATIONS, _PROFILE)
+_NATIVE_BUNDLE = _Bundle(_ENTITIES, _LOCATIONS, _PROFILE, _PERSONS)
 
 # project -> (manifest mtime_ns, token_env, token, bundle or the ManifestError to raise again)
 _cache: dict[str, tuple] = {}
@@ -58,16 +61,18 @@ def manifest_path(project: str) -> Path | None:
 def _build(manifest: Manifest) -> _Bundle:
     if manifest is NATIVE or all(v == "native" for v in manifest.providers.values()):
         return _NATIVE_BUNDLE
-    entities, profile = _ENTITIES, _PROFILE
+    entities, profile, persons = _ENTITIES, _PROFILE, _PERSONS
     settings = manifest.kitsu
     if settings is not None:
         client = KitsuClient(settings.url, token=settings.token())
         vocab = KitsuVocab(settings.class_map, settings.step_map, settings.status_map)
         if manifest.provider("entities") == "kitsu":
             entities = KitsuEntities(client, vocab)
+            # Persons follow the entities source: the people named in its Task.assignees.
+            persons = KitsuPersons(client)
         if manifest.provider("profile") == "kitsu":
             profile = KitsuProfile(client, vocab)
-    return _Bundle(entities, _LOCATIONS, profile)
+    return _Bundle(entities, _LOCATIONS, profile, persons)
 
 
 def bundle_for(project: str | None) -> _Bundle:
@@ -121,6 +126,11 @@ def entities(project: str | None = None) -> Entities:
 def locations(project: str | None = None) -> Locations:
     """Locations provider of *project* (FastAPI dependency)."""
     return _bundle_or_503(project).locations
+
+
+def persons(project: str | None = None) -> Persons:
+    """Persons provider of *project* (FastAPI dependency): same source as its entities."""
+    return _bundle_or_503(project).persons
 
 
 def profile(project: str | None = None) -> ProfileProvider:
