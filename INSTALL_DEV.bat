@@ -122,7 +122,8 @@ if errorlevel 1 (
 docker container inspect !KITSU_NAME! >nul 2>&1
 if errorlevel 1 (
     echo [kitsu] creation du conteneur !KITSU_NAME! sur le port !KITSU_PORT! ...
-    docker run -d --name !KITSU_NAME! -p !KITSU_PORT!:80 !KITSU_IMAGE!
+    REM MAIL_CHECK_DELIVERABILITY=False : sans lui Zou refuse les emails de test, domaine example.com
+    docker run -d --name !KITSU_NAME! -e MAIL_CHECK_DELIVERABILITY=False -p !KITSU_PORT!:80 !KITSU_IMAGE!
     if errorlevel 1 (
         echo [ERREUR] docker run a echoue ^(port !KITSU_PORT! deja pris ?^).
         set "KITSU_OK=0"
