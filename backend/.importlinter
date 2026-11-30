@@ -32,3 +32,30 @@ forbidden_modules =
 # legitimate path (repository_factory -> json_repository -> json_manager); what the
 # rule forbids is a store importing json_manager itself.
 allow_indirect_imports = true
+# Known exceptions (maintainer decision 2026-11-30). None of these is a metadata store: each
+# reads/writes a config FILE on disk with json_manager's atomic write and locks, and must stay a
+# file in every repository backend (moving it into MetadataRepository would put it in SQLite,
+# ADR 0004 data-location risk). Any NEW direct import still breaks the contract.
+#   accounts.alias_views        ETag helpers (sig_token/stat_sig), same caching concern as routers/
+#   accounts.aliases            studio aliases table file (cached read + append lock)
+#   dispatcher.config           dispatcher config file, read only
+#   folder_manager.project_config  project_config.json in the project folder
+#   notify.store                notify collab / bot-alive files in the project setup folder
+#   publisher.last_pointer      LAST pointer + sidecar JSON next to the published bytes
+#   render.exit_codes           render exit-code table file
+#   render.studio_env           studio render env file
+#   render.team_settings        team render settings file
+#   roles.project_roles         project roles file (append lock)
+#   settings.advanced           writes project_config.json (advanced settings)
+ignore_imports =
+    features.accounts.alias_views -> core.json_manager
+    features.accounts.aliases -> core.json_manager
+    features.dispatcher.config -> core.json_manager
+    features.folder_manager.project_config -> core.json_manager
+    features.notify.store -> core.json_manager
+    features.publisher.last_pointer -> core.json_manager
+    features.render.exit_codes -> core.json_manager
+    features.render.studio_env -> core.json_manager
+    features.render.team_settings -> core.json_manager
+    features.roles.project_roles -> core.json_manager
+    features.settings.advanced -> core.json_manager
