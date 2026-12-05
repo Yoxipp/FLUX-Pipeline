@@ -103,7 +103,7 @@ export function MyTasks({ project, username, prod }: { project: string | null | 
             <div key={t.id} className="row" role="button" tabIndex={0}
               style={{ padding: '7px 14px', gap: 10, cursor: 'pointer', opacity: t.status === 'APPROVED' ? 0.55 : 1 }}
               title={`${t.label} · ${t.task.name}${t.subtask ? ` · ${t.subtask}` : ''} · ${profile.label('status', status)} · ${tr('priorité', 'priority')} ${prioLabel[t.priority].toLowerCase()}`}
-              onClick={() => navigate('/production', { state: { openFavorite: { project, class: t.seq, name: t.entity.name, task: t.task.name, subtask: t.subtask || undefined } } })}
+              onClick={() => navigate('/production', { state: { openFavorite: { project, type: t.seq, name: t.entity.name, step: t.task.name, task: t.subtask || undefined } } })}
               onKeyDown={e => { if (e.key === 'Enter') (e.currentTarget as HTMLElement).click() }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
                 {t.priority === 'high' ? <span className="tracking-priority-high" aria-label={tr('Priorité haute', 'High priority')}>!</span> : <span style={{ width: 11 }} />}

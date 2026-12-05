@@ -63,7 +63,7 @@ def _fake_hou(shown):
     return hou, state
 
 
-SHOT = {"seq": "SEQ010", "shot": "SH020", "last": "C:\\p\\SEQ010_SH020_LAST.usda",
+SHOT = {"seq": "010", "shot": "0020", "last": "C:\\p\\last\\proj_sq010_sh0020_stage_last.usda",
         "files": {}, "range": [1001, 1080], "fps": 24.0}
 
 
@@ -74,11 +74,11 @@ class RefreshFromFlux(unittest.TestCase):
         self.reloaded: list = []
         self.ns["_get"] = lambda path, **kw: {"shots": [SHOT]}
         self.ns["_reload"] = lambda node: self.reloaded.append(node)
-        self.node = _Node(project="PROJ", seq="SEQ010", shot="SH020", version="LAST",
+        self.node = _Node(project="proj", seq="010", shot="0020", version="last",
                           frame_rangex=1001, frame_rangey=1050, fps=24.0, follow_range=1,
                           resolved_path="old", status_msg="")
 
-    def _run(self, shown, changed=(("SEQ010", "SH020"),), project="PROJ"):
+    def _run(self, shown, changed=(("010", "0020"),), project="proj"):
         hou, state = _fake_hou(shown)
         with mock.patch.dict(sys.modules, {"hou": hou}):
             res = self.ns["refresh_from_flux"](self.node, project, [list(c) for c in changed])
@@ -88,7 +88,7 @@ class RefreshFromFlux(unittest.TestCase):
         res, state = self._run(shown=(1001, 1050))
         self.assertEqual(res, "timeline")
         self.assertEqual((self.node.evalParm("frame_rangex"), self.node.evalParm("frame_rangey")), (1001, 1080))
-        self.assertEqual(self.node.evalParm("resolved_path"), "C:/p/SEQ010_SH020_LAST.usda")
+        self.assertEqual(self.node.evalParm("resolved_path"), "C:/p/last/proj_sq010_sh0020_stage_last.usda")
         self.assertEqual(self.reloaded, [self.node])
         self.assertEqual(state["range"], (1001, 1080))
         self.assertIn("1001-1080", self.node.evalParm("status_msg"))
@@ -107,12 +107,13 @@ class RefreshFromFlux(unittest.TestCase):
         self.assertEqual(self.node.evalParm("frame_rangey"), 1050)
 
     def test_other_shot_or_project_is_not_concerned(self) -> None:
-        self.assertIsNone(self._run(shown=(1001, 1050), changed=(("SEQ010", "SH030"),))[0])
-        self.assertIsNone(self._run(shown=(1001, 1050), project="OTHER")[0])
+        self.assertIsNone(self._run(shown=(1001, 1050), changed=(("010", "0030"),))[0])
+        self.assertIsNone(self._run(shown=(1001, 1050), project="other")[0])
         self.assertEqual(self.reloaded, [])
 
-    def test_case_of_the_shot_name_does_not_matter(self) -> None:
-        self.assertEqual(self._run(shown=(1, 2), changed=(("seq010", "sh020"),))[0], "updated")
+    def test_case_of_the_shot_name_matters(self) -> None:
+        # D61: token values keep their case, "SH020" is another shot than "0020".
+        self.assertIsNone(self._run(shown=(1, 2), changed=(("SEQ010", "SH020"),))[0])
 
     def test_flux_offline_keeps_the_stage(self) -> None:
         self.ns["_get"] = lambda path, **kw: {"ok": False, "_offline": True}
@@ -123,9 +124,9 @@ class RefreshFromFlux(unittest.TestCase):
 
 class Notifier(unittest.TestCase):
     def test_code_compiles_and_carries_the_shots(self) -> None:
-        code = shot_sync.build_refresh_code("PROJ", [("SEQ010", "SH020")])
+        code = shot_sync.build_refresh_code("proj", [("010", "0020")])
         compile(code, "<refresh>", "exec")
-        self.assertIn("[['SEQ010', 'SH020']]", code)
+        self.assertIn("[['010', '0020']]", code)
         self.assertIn("refresh_from_flux", code)
         # A render Work loaded on the sequence follows too (new shots -> blocks).
         self.assertIn("follow_timeline_from_flux", code)
@@ -151,7 +152,7 @@ class Notifier(unittest.TestCase):
                     raise OSError("refused")
                 return {"ok": True, "result": [["/stage/flux_shot1", "updated"]]}
 
-        out = shot_sync.notify_shot_stages("PROJ", [("SEQ010", "SH020")],
+        out = shot_sync.notify_shot_stages("proj", [("010", "0020")],
                                            ports=lambda: [48884, 48885], client_factory=_Client)
         self.assertEqual([c[0] for c in calls], [48884, 48885])
         self.assertTrue(out[48884]["ok"])
@@ -160,9 +161,9 @@ class Notifier(unittest.TestCase):
 
     def test_no_changed_shot_scans_nothing(self) -> None:
         scanned = []
-        out = shot_sync.notify_shot_stages("PROJ", [], ports=lambda: scanned.append(1) or [])
+        out = shot_sync.notify_shot_stages("proj", [], ports=lambda: scanned.append(1) or [])
         self.assertEqual((out, scanned), ({}, []))
-        self.assertIsNone(shot_sync.notify_shot_stages_async("PROJ", []))
+        self.assertIsNone(shot_sync.notify_shot_stages_async("proj", []))
 
 
 if __name__ == "__main__":

@@ -8,7 +8,6 @@ import { apiCall } from '../api/client'
 import { Btn, SecTitle } from '../components/shared/ui'
 import { useProject } from '../ProjectContext'
 import { toast } from 'sonner'
-import { CleanupPanel } from './disk/CleanupPanel'
 import { HoudiniBackupsPanel } from './disk/HoudiniBackupsPanel'
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -173,7 +172,6 @@ export function DiskUsage() {
         </div>
       )}
 
-      <CleanupPanel activeProject={activeProject || null} />
       <HoudiniBackupsPanel activeProject={activeProject || null} />
 
       <SecTitle>Fichiers les plus lourds</SecTitle>

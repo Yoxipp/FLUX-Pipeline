@@ -13,32 +13,34 @@ const entry = (key, label, extra = {}) => {
   return { key, domain, value, label, plural: '', icon: '', color: '', order: 0, ...extra }
 }
 const profile = profileView([
-  entry('class:CHAR', 'Chara', { color: 'var(--prod-chara)', order: 0 }),
-  entry('class:FXRIG', 'FX Rig', { plural: 'FX Rigs', color: 'var(--prod-fx)', order: 3 }),
-  entry('class:SET', 'Set', { order: 4 }),
+  entry('type:char', 'Chara', { color: 'var(--prod-chara)', order: 0 }),
+  entry('type:fxrig', 'FX Rig', { plural: 'FX Rigs', color: 'var(--prod-fx)', order: 3 }),
+  entry('type:set', 'Set', { order: 4 }),
   entry('status:WIP', 'En cours'),
   entry('entity:shot', 'Shot', { plural: 'Shots' }),
 ])
 
 test('labels, plurals and colors come from the entries', () => {
   assert.equal(profile.label('status', 'WIP'), 'En cours')
-  assert.equal(profile.plural('class', 'FXRIG'), 'FX Rigs')
-  assert.equal(profile.plural('class', 'CHAR'), 'Chara')   // no plural: label
-  assert.equal(profile.color('class', 'CHAR'), 'var(--prod-chara)')
-  assert.equal(profile.color('class', 'SET'), FALLBACK_COLOR)   // empty color: fallback
+  assert.equal(profile.plural('type', 'fxrig'), 'FX Rigs')
+  assert.equal(profile.plural('type', 'char'), 'Chara')   // no plural: label
+  assert.equal(profile.color('type', 'char'), 'var(--prod-chara)')
+  assert.equal(profile.color('type', 'set'), FALLBACK_COLOR)   // empty color: fallback
 })
-test('token domains match case insensitively, entity kinds are lower case', () => {
-  assert.equal(profile.label('class', 'fxrig'), 'FX Rig')
+test('token values match as they are (D61), statuses in upper case, entity kinds in lower case', () => {
+  assert.equal(profile.label('type', 'fxrig'), 'FX Rig')
+  assert.equal(profile.label('type', 'FXRIG'), 'FXRIG')
+  assert.equal(profile.label('status', 'wip'), 'En cours')
   assert.equal(profile.plural('entity', 'SHOT'), 'Shots')
 })
 test('unknown keys show their value, sort last, then by value', () => {
-  assert.equal(profile.label('class', 'VEHICLE'), 'VEHICLE')
-  assert.equal(profile.order('class', 'VEHICLE'), UNKNOWN_ORDER)
-  assert.deepEqual(['VEHICLE', 'SET', 'BOAT', 'CHAR'].sort(profile.compare('class')), ['CHAR', 'SET', 'BOAT', 'VEHICLE'])
+  assert.equal(profile.label('type', 'vehicle'), 'vehicle')
+  assert.equal(profile.order('type', 'vehicle'), UNKNOWN_ORDER)
+  assert.deepEqual(['vehicle', 'set', 'boat', 'char'].sort(profile.compare('type')), ['char', 'set', 'boat', 'vehicle'])
 })
 test('the empty profile is the fallback', () => {
   assert.equal(EMPTY_PROFILE.loaded, false)
   assert.equal(profile.loaded, true)
   assert.equal(EMPTY_PROFILE.label('status', 'WIP'), 'WIP')
-  assert.equal(EMPTY_PROFILE.color('class', 'CHAR'), FALLBACK_COLOR)
+  assert.equal(EMPTY_PROFILE.color('type', 'char'), FALLBACK_COLOR)
 })

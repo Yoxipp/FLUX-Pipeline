@@ -65,7 +65,7 @@ def _build(manifest: Manifest) -> _Bundle:
     settings = manifest.kitsu
     if settings is not None:
         client = KitsuClient(settings.url, token=settings.token())
-        vocab = KitsuVocab(settings.class_map, settings.step_map, settings.status_map)
+        vocab = KitsuVocab(settings.type_map, settings.step_map, settings.status_map)
         if manifest.provider("entities") == "kitsu":
             entities = KitsuEntities(client, vocab)
             # Persons follow the entities source: the people named in its Task.assignees.

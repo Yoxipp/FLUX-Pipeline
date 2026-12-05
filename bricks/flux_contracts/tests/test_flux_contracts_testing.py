@@ -44,7 +44,7 @@ GEO = Traits({"step": "step:geo"})
 
 class MemoryEntities:
     def __init__(self) -> None:
-        self._entities = [Entity(ASSET, "1", "class:char"), Entity(SEQ, "2"), Entity(SHOT, "3")]
+        self._entities = [Entity(ASSET, "1", "type:char"), Entity(SEQ, "2"), Entity(SHOT, "3")]
         self._tasks = {ASSET: [Task(ASSET, "MODEL", ("step:geo",), assignees=("Ada Rigger",))]}
 
     def list_projects(self):
@@ -88,7 +88,7 @@ class MemoryProfile:
         entries = [ProfileEntry(k, k.split(":")[1].title())
                    for k in ("entity:asset", "entity:sequence", "entity:shot")]
         if project:
-            entries.append(ProfileEntry("class:char", "Chara"))
+            entries.append(ProfileEntry("type:char", "Chara"))
         return Profile.from_entries(entries)
 
 

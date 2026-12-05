@@ -98,10 +98,10 @@ un filtre plus complexe, relie `infos` a PublishInfos puis a un If. Le reglage a
 
 * Sorties : `then`, `publish` (le publish, lisible avec PublishFields), `project`, `infos` (a eclater avec
   PublishInfos).
-* Reglages : `mode` (any, asset, shot), `task`, `class`, `asset`, `seq`, `shot`, `project`, `soft`, `type`, `name`
-  (motifs, vide = tous ; `type: capture` = images et videos).
+* Reglages : `mode` (any, asset, shot), `type`, `name`, `seq`, `shot`, `step`, `task`, `variant`, `project`,
+  `soft`, `file_type`, `file` (motifs, vide = tous ; `file_type: capture` = images et videos).
 
-Exemple : `OnPublish (mode: asset, task: RIG)` > `Notify` : prevenir seulement quand un rig d'asset est publie.
+Exemple : `OnPublish (mode: asset, step: rig)` > `Notify` : prevenir seulement quand un rig d'asset est publie.
 
 ### event.scene_opened : SceneOpened
 
@@ -119,8 +119,8 @@ Exemple : `SceneOpened (soft: maya)` > `Notify` "pense a mettre a jour tes refer
 Depart des flows de publish par logiciel (`publish_maya`, `publish_houdini`) : le Publisher du logiciel envoie son
 formulaire, ses valeurs remplissent l'interface du flow. D'ici la bascule du Publisher (P8), on lance ces flows avec Run.
 
-La sortie `infos` donne ce que le nom FLUX du formulaire dit du publish (mode, task, asset ou sequence et plan,
-instance, logiciel, projet, artiste) : relie-la a PublishInfos pour lire chaque champ (la version est vide avant le
+La sortie `infos` donne ce que le nom FLUX du formulaire dit du publish (mode, type et nom ou sequence et plan,
+step, task, variante, logiciel, projet, artiste) : relie-la a PublishInfos pour lire chaque champ (la version est vide avant le
 publish).
 
 * Sorties : `then`, `values` (le formulaire), `soft`, `infos`, puis une sortie par champ du formulaire.
@@ -142,7 +142,7 @@ Exemple : `PageData (page: team, collection: messages)` > `Notify` "nouveau mess
 
 ### event.team_command : TeamCommand
 
-Part quand un artiste tape `/nom` dans le chat de la page Team (ADR 0081), par exemple `/zip "\\serveur\projet\SEQ010"`.
+Part quand un artiste tape `/nom` dans le chat de la page Team (ADR 0081), par exemple `/zip "\\serveur\projet\shots\010"`.
 Le message est poste dans le canal (l'equipe le voit), puis chaque flow actif qui declare ce nom (perso de l'artiste,
 equipe, projet) tourne **sur le poste de l'artiste** : ses droits, ses chemins, pas d'hebergeur. Il faut voir le canal.
 Un flow perso = une commande pour soi. Un run qui n'aboutit pas repond tout seul dans le fil (message FLUX). Lance
@@ -217,28 +217,29 @@ Exemple : `Path (value: {project_path}/ARCHIVE)` comme dossier a lister par List
 
 ### data.token_path : TokenPath
 
-Compose un chemin du projet avec les tokens, comme le Publisher : choisis la classe, le nom, le type (asset) ou la
-sequence, le plan et la task (shot), le node donne le dossier du publish. `level: last` donne le fichier LAST de ce
-dossier (le layout est plat : `<base>_LAST.<ext>`, choisis le format avec `ext`), `level: entity` le dossier de
-l'asset ou du plan. Les menus proposent les tokens du projet ; chaque reglage peut aussi etre relie. Lecture : tourne
+Compose un chemin du projet avec les tokens, comme le Publisher : choisis le type et le nom (asset) ou la
+sequence et le plan (shot), puis le step, la task et la variante ; le node donne le dossier du publish
+(`assets/<type>/<name>/<step>/<task>/<variant>`). `level: last` donne le fichier last de ce dossier
+(`last/<base>_last.<ext>`, choisis le format avec `ext`), `level: entity` le dossier de l'asset ou du plan. Les menus proposent les tokens du projet ; chaque reglage peut aussi etre relie. Lecture : tourne
 aussi en essai a blanc.
 
-Les entrees suivent le `mode` : en asset le node montre classe, nom et type ; en shot, sequence, plan et task. Les
+Les entrees suivent le `mode` : en asset le node montre type et nom ; en shot, sequence et plan. Les
 autres sont masquees (gardees dans le fichier : un ancien flow tourne toujours). Un lien reste visible sur une entree
 masquee, avec l'avertissement `W_PORT_HIDDEN` : retire le lien ou change le mode. `project` est optionnel : vide, c'est
 le projet du flow.
 
 * Sorties : `path`, `dir` (le meme si c'est un dossier existant, sinon vide), `exists`.
-* Reglages : `mode` (asset, shot), `project` (vide : celui du flow), `class`, `name`, `type` (asset), `seq`, `shot`,
-  `task` (shot), `instance` (null par defaut), `level` (publish, last, entity), `ext` (format du LAST, level last).
+* Reglages : `mode` (asset, shot), `project` (vide : celui du flow), `type`, `name` (asset), `seq`, `shot` (shot),
+  `step`, `task` (vide : la task par defaut du step), `variant` (main par defaut), `level` (publish, last, entity),
+  `ext` (format du last, level last).
 
-Exemple : `TokenPath (asset, CHAR, HERO, MOD)` > `path` vers `ListFiles.folder` pour lister les publishs du modeling.
+Exemple : `TokenPath (asset, char, hero, geo)` > `path` vers `ListFiles.folder` pour lister les publishs du modeling.
 
 ### data.publish_infos : PublishInfos
 
-Eclate les infos d'un publish en champs a relier : `mode` (asset ou shot), `task`, `class`, `asset` (asset), `seq`,
-`shot` (shot), `instance`, `soft`, `project`, `user`, `version`, `file_type`, `path`. Un champ qui ne s'applique pas
-est vide (un plan n'a pas d'asset). Le meme node sert apres PublishRequest (avant le publish) et apres OnPublish (apres).
+Eclate les infos d'un publish en champs a relier : `mode` (asset ou shot), `project`, `soft`, `user`, `type`,
+`name` (asset), `ep`, `seq`, `shot` (shot), `step`, `task`, `variant`, `version`, `file_type`, `ext`, `file`, `path`.
+Un champ qui ne s'applique pas est vide (un plan n'a pas de type ni de nom). Le meme node sert apres PublishRequest (avant le publish) et apres OnPublish (apres).
 Accepte aussi un publish (FindPublishes) ou un nom de fichier. Lecture.
 
 * Entree : `infos` (sortie `infos` de PublishRequest ou OnPublish).
@@ -483,7 +484,8 @@ Coupe un texte a chaque separateur (vide = aux espaces).
 * Entree : `text`. Sortie : `items`.
 * Reglage : `sep`.
 
-Exemple : `StrSplit (sep: _)` sur `chair_mod_v003` puis `ListGet 0` pour retrouver le nom de l'asset.
+Exemple : `StrSplit (sep: _)` sur `demo_props_chair_geo_modeling_main_v003` puis `ListGet 2` pour retrouver le nom de
+l'asset.
 
 ### operator.str_replace : StrReplace
 
@@ -563,7 +565,7 @@ Renvoie une nouvelle liste avec l'element ajoute a la fin (la liste d'origine ne
 
 * Entrees : `list`, `item`. Sortie : `items`.
 
-Exemple : ajouter le dossier `LAST` a la liste des dossiers a zipper.
+Exemple : ajouter le dossier `last` a la liste des dossiers a zipper.
 
 ### operator.path_join : PathJoin
 
@@ -636,7 +638,7 @@ Ouvre un fichier dans son logiciel (Maya, Houdini, Nuke...), detache de FLUX : l
 * Entrees : `exec`, `path`. Sorties : `then`, `on_error`, `launched`.
 * Reglage : `soft` (auto, maya, houdini, nuke, painter...).
 
-Exemple : `ResolvePath (LAST de la scene de layout)` > `Run` : bouton "ouvrir le layout du plan".
+Exemple : `ResolvePath (last de la scene de layout)` > `Run` : bouton "ouvrir le layout du plan".
 
 ### action.rename : Rename
 
@@ -832,13 +834,14 @@ Exemple : dans un ForEach sur `FindPublishes.items` : `item` > `PublishFields.pa
 
 ### flux.resolve_path : ResolvePath
 
-Donne le chemin publie d'un asset d'apres ses tokens (classe, type / departement, nom, instance, variante) : le dossier
-du publish et le fichier `LAST` ou d'une version `vNNN`. `exists` dit si le fichier est la. Simple lecture.
+Donne le chemin publie d'un asset d'apres ses tokens (type, nom, step, task, variante) : le dossier du publish et
+le fichier `last` ou d'une version `vNNN`. `exists` dit si le fichier est la. Simple lecture.
 
 * Entree : `exec`. Sorties : `then`, `path`, `dir`, `exists`.
-* Reglages : `project`, `class`, `type`, `name`, `instance`, `variant`, `iter` (LAST ou vNNN).
+* Reglages : `project`, `type`, `name`, `step`, `task` (vide : la task par defaut du step), `variant` (main par
+  defaut), `version` (last ou vNNN).
 
-Exemple : `ResolvePath (class: PROPS, type: mod, name: chair)` > `GenerateProxy.source`.
+Exemple : `ResolvePath (type: props, name: chair, step: geo)` > `GenerateProxy.source`.
 
 ### flux.project_info : ProjectInfo
 
@@ -850,9 +853,9 @@ Exemple : `ProjectInfo.path` > `PathJoin "LIVRAISON"` pour un dossier de sortie 
 
 ### flux.asset_info : AssetInfo
 
-Lit la fiche Production d'un asset (par `NOM` ou `CLASSE/NOM`) et son dossier. `found` faux si l'asset n'existe pas.
+Lit la fiche Production d'un asset (par `nom` ou `type/nom`) et son dossier. `found` faux si l'asset n'existe pas.
 
-* Entrees : `project`, `asset` (obligatoire). Sorties : `found`, `class`, `folder`, `record`.
+* Entrees : `project`, `asset` (obligatoire). Sorties : `found`, `type`, `folder`, `record`.
 
 Exemple : `AssetInfo (chair)` > `JsonValue (json: record, key: status)` > `If` pour ne traiter que les assets valides.
 
@@ -862,25 +865,25 @@ Lit la fiche Production d'un plan (sequence + plan) et son dossier.
 
 * Entrees : `project`, `seq`, `shot` (obligatoires). Sorties : `found`, `folder`, `record`.
 
-Exemple : `ShotInfo (SEQ010, SH020).folder` > `ListFiles (*.mov)` pour trouver les previews du plan.
+Exemple : `ShotInfo (010, 0020).folder` > `ListFiles (*.mov)` pour trouver les previews du plan.
 
 ### flux.list_assets : ListAssets
 
-Liste les assets de la Production, filtres par classe (motif, vide = toutes).
+Liste les assets de la Production, filtres par type (motif, vide = tous).
 
 * Entree : `project`. Sorties : `names`, `records`, `count`.
-* Reglage : `class`.
+* Reglage : `type`.
 
-Exemple : `ListAssets (class: CHARS)` > ForEach > `ResolvePath` > `UsdCheck` : controle de tous les personnages.
+Exemple : `ListAssets (type: char)` > ForEach > `ResolvePath` > `UsdCheck` : controle de tous les personnages.
 
 ### flux.list_shots : ListShots
 
-Liste les plans de la Production sous la forme `SEQ/SHOT`, filtres par sequence (motif).
+Liste les plans de la Production sous la forme `seq/shot` (`010/0010`), filtres par sequence (motif).
 
 * Entree : `project`. Sorties : `names`, `records`, `count`.
 * Reglage : `seq`.
 
-Exemple : `ListShots (seq: SEQ010)` > ForEach > `RefreshShotStage` pour regenerer tous les stages d'une sequence.
+Exemple : `ListShots (seq: 010)` > ForEach > `RefreshShotStage` pour regenerer tous les stages d'une sequence.
 
 ### flux.ping : Ping
 
@@ -921,7 +924,7 @@ Exemple : archiver les anciennes versions `v0*` d'un dossier de publish en garda
 
 ### flux.publish_file : PublishFile
 
-Publie un fichier dans le layout FLUX comme le Publisher : nouvelle version `vNNN`, mise a jour de `LAST`, logs. Une
+Publie un fichier dans le layout FLUX comme le Publisher : nouvelle version `vNNN`, mise a jour de `last`, logs. Une
 version publiee ne s'ecrase jamais.
 
 * Entrees : `exec`, `source` (obligatoire). Sorties : `then`, `on_error`, `publish`, `path`.
@@ -948,7 +951,7 @@ aucun logiciel ouvert, aucune licence. Saute les `.tx` deja a jour, sauf avec `f
 * Entrees : `exec`, `source`. Sorties : `then`, `on_error`, `tx_paths`, `converted`, `skipped`.
 * Reglages : `out_dir` (vide = a cote), `colorconvert`, `color_in`, `color_out`, `force`.
 
-Exemple : apres un publish de surfacing : `ResolvePath (surf, LAST)` > `ConformTexture` > `Notify ("{converted} .tx")`.
+Exemple : apres un publish de surfacing : `ResolvePath (step: shading, version: last)` > `ConformTexture` > `Notify ("{converted} .tx")`.
 
 ### flux.generate_proxy : GenerateProxy
 
@@ -958,7 +961,7 @@ Saute un proxy deja a jour, sauf avec `force` (`!`).
 * Entrees : `exec`, `source`. Sorties : `then`, `on_error`, `proxy_path`, `mesh_count`, `tri_count`.
 * Reglages : `out` (vide = `<source>.proxy.usda`), `target_reduction`, `min_tris`, `force`.
 
-Exemple : `ListAssets (PROPS)` > ForEach > `ResolvePath (mod)` > `GenerateProxy` : proxys de tous les props.
+Exemple : `ListAssets (props)` > ForEach > `ResolvePath (geo)` > `GenerateProxy` : proxys de tous les props.
 
 ### flux.usd_check : UsdCheck
 
@@ -972,7 +975,7 @@ Exemple : `UsdCheck` > `If (ok)` : `else` > `StrJoin issues` > `Ping` l'artiste 
 ### flux.usd_flatten : UsdFlatten
 
 Aplatit un stage USD (couches, references, variantes) en un seul fichier `.usda` ou `.usdc`, pour une livraison ou un
-outil qui ne suit pas les references. N'ecrase qu'avec `overwrite` (`!`). Une reference introuvable (un LAST
+outil qui ne suit pas les references. N'ecrase qu'avec `overwrite` (`!`). Une reference introuvable (un last
 archive, un fichier deplace) n'arrete pas l'aplatissement mais manque dans le fichier : `missing` la liste,
 `complete` est faux (relie-le a un If pour prevenir). L'essai a blanc le dit aussi.
 
@@ -1083,7 +1086,7 @@ Exemple : `WaitJob` > `on_error` > `CancelJob` pour arreter le reste d'un job qu
 
 ### dispatcher.render_shot : RenderShot
 
-Rend un plan (`seq` + `shot`) ou un USD publie avec husk, Karma ou RenderMan, comme l'onglet Render : gel LAST -> vNNN
+Rend un plan (`seq` + `shot`) ou un USD publie avec husk, Karma ou RenderMan, comme l'onglet Render : gel last -> vNNN
 (recommande), plage du plan ou du USD si vide, une tache par paquet de `chunk_size` frames, images dans
 `render/vNNN/<nom>.$F4.exr`. Sur la farm, les chemins doivent etre ceux du partage (UNC).
 
@@ -1091,7 +1094,7 @@ Rend un plan (`seq` + `shot`) ou un USD publie avec husk, Karma ou RenderMan, co
   `usd`, `frames`, `backend`.
 * Reglages : `renderer` (karma, renderman), `chunk_size`, `freeze` (oui), `priority`.
 
-Exemple : `OnPublish (mode: shot, task: LIGHT)` > `PublishInfos` > `seq`, `shot` > `RenderShot` > `WaitJob` > `Notify`.
+Exemple : `OnPublish (mode: shot, step: light)` > `PublishInfos` > `seq`, `shot` > `RenderShot` > `WaitJob` > `Notify`.
 
 ## Sous-flow
 
@@ -1246,7 +1249,7 @@ Session Maya, memes modes que HoudiniInstance ; le headless lance `mayapy`. En L
 * Sorties : `session`, `scene`, `version`, `state`.
 * Reglages : `mode`, `pick`, `pid`, `wait_s`.
 
-Exemple : `MayaInstance (pick: scene, scene: $FLUX/PROJ/shot010_anim_v003.ma)` > `mayPlayblast`.
+Exemple : `MayaInstance (pick: scene, scene: $FLUX/demo/shots/010/0010/anim/blocking/main/v003/demo_sq010_sh0010_anim_blocking_main_v003.ma)` > `mayPlayblast`.
 
 ### dcc.hou_open_scene : houOpenScene
 
@@ -1385,7 +1388,7 @@ Ouvre une scene Maya (ou une scene vide avec `new`). Refuse si la scene a des mo
 * Entrees : `session`, `path`.
 * Sortie : `scene`.
 
-Exemple : `mayOpenScene (path: $FLUX/PROJ/shot010_anim_v003.ma)` > `mayPlayblast`.
+Exemple : `mayOpenScene (path: $FLUX/demo/shots/010/0010/anim/blocking/main/v003/demo_sq010_sh0010_anim_blocking_main_v003.ma)` > `mayPlayblast`.
 
 ### dcc.may_save_scene : maySaveScene
 
@@ -1439,7 +1442,7 @@ Exemple : `FindPublishes` > `ForEach` > `mayImport (mode: reference)`.
 
 ### dcc.may_update_ref : mayUpdateRef
 
-Met a jour les imports FLUX de la scene dont le LAST a change (comme le bouton MAJ) ; les imports `vNNN` restent figes.
+Met a jour les imports FLUX de la scene dont le last a change (comme le bouton MAJ) ; les imports `vNNN` restent figes.
 En essai a blanc : liste les imports qui seraient remplaces.
 
 * Entrees : `session`, `node` (vide = tous).
@@ -1487,19 +1490,19 @@ Exemple : `mayGetAttr (attr: translate)` > `Template` pour un rapport.
 
 ### dcc.hou_publish : houPublish
 
-Publie un ROP (ou la scene .hip) exactement comme le Publisher Houdini : version `vNNN` immuable + LAST, journal
+Publie un ROP (ou la scene .hip) exactement comme le Publisher Houdini : version `vNNN` immuable + last, journal
 d'activite, flows OnPublish. Session Live sur le Houdini choisi dans FLUX (une autre instance est refusee). Jamais
 destructif. En essai a blanc : calcule la destination et la version suivante, n'ecrit rien.
 
 * Entrees : `session`, `name` (vide = nom du node), `node` (vide = selection).
-* Sorties : `publish`, `path` (LAST), `version`.
+* Sorties : `publish`, `path` (last), `version`.
 * Reglages : `format`, `description`, `frame_range`, `sequence`, `options`, `project` (vide = celui du flow).
 
 Exemple : le flow livre `publish_houdini` : `PublishRequest` > `HoudiniInstance` > `houPublish` > `FlowOutput`.
 
 ### dcc.may_publish : mayPublish
 
-Publie la scene ou la selection de Maya exactement comme le Publisher Maya (vNNN + LAST, activite, flows OnPublish).
+Publie la scene ou la selection de Maya exactement comme le Publisher Maya (vNNN + last, activite, flows OnPublish).
 Session Live. En essai a blanc : destination et version calculees, rien d'ecrit.
 
 * Entrees : `session`, `name` (nom FLUX sans version).
@@ -1708,9 +1711,9 @@ Exemple : `MariInstance` > `mariOpenScene` > `mariSaveAs`.
 
 ### dcc.mari_publish : mariPublish
 
-Publish Mari (node livre, verrouille ; boite noire, decision 9) : meme code que le Publisher Mari, vNNN immuable + LAST, activite, flows OnPublish. Live, instance du Publisher. Double clic pour voir dedans ; Deverrouiller = copie d'equipe (verifications avant publish).
+Publish Mari (node livre, verrouille ; boite noire, decision 9) : meme code que le Publisher Mari, vNNN immuable + last, activite, flows OnPublish. Live, instance du Publisher. Double clic pour voir dedans ; Deverrouiller = copie d'equipe (verifications avant publish).
 
-* Entrees : `session`, `class`, `task`, `name`, `instance`, `format`, `channels`, `conform_tx`, `description`.
+* Entrees : `session`, `type`, `name`, `step` (la map est la task), `variant`, `format`, `channels`, `conform_tx`, `description`.
 * Sorties : `publish`, `path`, `version`, `files`.
 
 Exemple : le flow livre `publish_mari` : `PublishRequest` > Instance > `mariPublish` > `FlowOutput`.
@@ -1719,9 +1722,9 @@ Exemple : le flow livre `publish_mari` : `PublishRequest` > Instance > `mariPubl
 
 Le coeur Python de `mariPublish`, visible seulement en entrant dans le node livre (double clic). On ne le pose pas soi-meme.
 
-* Entrees : `session`, `class`, `task`, `name`.
+* Entrees : `session`, `type`, `name`, `step` (la map est la task).
 * Sorties : `publish`, `path`, `version`, `files`.
-* Reglages : `instance`, `format`, `channels`, `conform_tx`, `description`, `extra`.
+* Reglages : `variant`, `format`, `channels`, `conform_tx`, `description`, `extra`.
 
 Exemple : dans une copie d'equipe de `mariPublish`, une verification (`If` + `Notify`) avant le coeur.
 
@@ -1795,7 +1798,7 @@ Exemple : `MarvelousDesignerInstance` > `mvdOpenScene` > `mvdSaveAs`.
 
 ### dcc.mvd_publish : mvdPublish
 
-Publish Marvelous Designer (node livre, verrouille ; boite noire, decision 9) : meme code que le Publisher Marvelous Designer, vNNN immuable + LAST, activite, flows OnPublish. Live, instance du Publisher. Double clic pour voir dedans ; Deverrouiller = copie d'equipe (verifications avant publish).
+Publish Marvelous Designer (node livre, verrouille ; boite noire, decision 9) : meme code que le Publisher Marvelous Designer, vNNN immuable + last, activite, flows OnPublish. Live, instance du Publisher. Double clic pour voir dedans ; Deverrouiller = copie d'equipe (verifications avant publish).
 
 * Entrees : `session`, `name`, `format`, `with_zprj`, `description`.
 * Sorties : `publish`, `path`, `version`, `files`.
@@ -1883,7 +1886,7 @@ Exemple : `NukeInstance` > `nkOpenScene`.
 
 ### dcc.nk_publish : nkPublish
 
-Publish Nuke (node livre, verrouille ; boite noire, decision 9) : meme code que le Publisher Nuke, vNNN immuable + LAST, activite, flows OnPublish. Live, instance du Publisher. Double clic pour voir dedans ; Deverrouiller = copie d'equipe (verifications avant publish).
+Publish Nuke (node livre, verrouille ; boite noire, decision 9) : meme code que le Publisher Nuke, vNNN immuable + last, activite, flows OnPublish. Live, instance du Publisher. Double clic pour voir dedans ; Deverrouiller = copie d'equipe (verifications avant publish).
 
 * Entrees : `session`, `name`, `node`, `format`, `frame_range`, `sequence`, `description`, `colorspace`.
 * Sorties : `publish`, `path`, `version`, `files`.
@@ -1989,9 +1992,9 @@ Exemple : `SubstanceDesignerInstance` > `sdOpenScene` > `sdSaveAs`.
 
 ### dcc.sd_publish : sdPublish
 
-Publish Substance Designer (node livre, verrouille ; boite noire, decision 9) : meme code que le Publisher Substance Designer, vNNN immuable + LAST, activite, flows OnPublish. Live, instance du Publisher. Double clic pour voir dedans ; Deverrouiller = copie d'equipe (verifications avant publish).
+Publish Substance Designer (node livre, verrouille ; boite noire, decision 9) : meme code que le Publisher Substance Designer, vNNN immuable + last, activite, flows OnPublish. Live, instance du Publisher. Double clic pour voir dedans ; Deverrouiller = copie d'equipe (verifications avant publish).
 
-* Entrees : `session`, `class`, `task`, `name`, `instance`, `format`, `size`, `bit_depth`, `maps`, `sbsar`, `sbs`, `conform_tx`, `description`.
+* Entrees : `session`, `type`, `name`, `step` (la map est la task), `variant`, `format`, `size`, `bit_depth`, `maps`, `sbsar`, `sbs`, `conform_tx`, `description`.
 * Sorties : `publish`, `path`, `version`, `files`.
 
 Exemple : le flow livre `publish_designer` : `PublishRequest` > Instance > `sdPublish` > `FlowOutput`.
@@ -2000,9 +2003,9 @@ Exemple : le flow livre `publish_designer` : `PublishRequest` > Instance > `sdPu
 
 Le coeur Python de `sdPublish`, visible seulement en entrant dans le node livre (double clic). On ne le pose pas soi-meme.
 
-* Entrees : `session`, `class`, `task`, `name`.
+* Entrees : `session`, `type`, `name`, `step` (la map est la task).
 * Sorties : `publish`, `path`, `version`, `files`.
-* Reglages : `instance`, `format`, `size`, `bit_depth`, `maps`, `sbsar`, `sbs`, `conform_tx`, `description`, `extra`.
+* Reglages : `variant`, `format`, `size`, `bit_depth`, `maps`, `sbsar`, `sbs`, `conform_tx`, `description`, `extra`.
 
 Exemple : dans une copie d'equipe de `sdPublish`, une verification (`If` + `Notify`) avant le coeur.
 
@@ -2076,9 +2079,9 @@ Exemple : `PainterInstance` > `spOpenScene` (mesh) > `spSaveAs`.
 
 ### dcc.sp_publish : spPublish
 
-Publish Substance Painter (node livre, verrouille ; boite noire, decision 9) : meme code que le Publisher Substance Painter, vNNN immuable + LAST, activite, flows OnPublish. Live, instance du Publisher. Double clic pour voir dedans ; Deverrouiller = copie d'equipe (verifications avant publish).
+Publish Substance Painter (node livre, verrouille ; boite noire, decision 9) : meme code que le Publisher Substance Painter, vNNN immuable + last, activite, flows OnPublish. Live, instance du Publisher. Double clic pour voir dedans ; Deverrouiller = copie d'equipe (verifications avant publish).
 
-* Entrees : `session`, `class`, `task`, `name`, `instance`, `preset`, `format`, `bit_depth`, `size`, `maps`, `conform_tx`, `description`.
+* Entrees : `session`, `type`, `name`, `step` (la map est la task), `variant`, `preset`, `format`, `bit_depth`, `size`, `maps`, `conform_tx`, `description`.
 * Sorties : `publish`, `path`, `version`, `files`.
 
 Exemple : le flow livre `publish_painter` : `PublishRequest` > Instance > `spPublish` > `FlowOutput`.
@@ -2087,9 +2090,9 @@ Exemple : le flow livre `publish_painter` : `PublishRequest` > Instance > `spPub
 
 Le coeur Python de `spPublish`, visible seulement en entrant dans le node livre (double clic). On ne le pose pas soi-meme.
 
-* Entrees : `session`, `class`, `task`, `name`.
+* Entrees : `session`, `type`, `name`, `step` (la map est la task).
 * Sorties : `publish`, `path`, `version`, `files`.
-* Reglages : `instance`, `preset`, `format`, `bit_depth`, `size`, `maps`, `conform_tx`, `description`, `extra`.
+* Reglages : `variant`, `preset`, `format`, `bit_depth`, `size`, `maps`, `conform_tx`, `description`, `extra`.
 
 Exemple : dans une copie d'equipe de `spPublish`, une verification (`If` + `Notify`) avant le coeur.
 
@@ -2162,7 +2165,7 @@ Exemple : `ZBrushInstance` > `zbOpenScene` > `zbSaveAs`.
 
 ### dcc.zb_publish : zbPublish
 
-Publish ZBrush (node livre, verrouille ; boite noire, decision 9) : meme code que le Publisher ZBrush, vNNN immuable + LAST, activite, flows OnPublish. Live, instance du Publisher. Double clic pour voir dedans ; Deverrouiller = copie d'equipe (verifications avant publish).
+Publish ZBrush (node livre, verrouille ; boite noire, decision 9) : meme code que le Publisher ZBrush, vNNN immuable + last, activite, flows OnPublish. Live, instance du Publisher. Double clic pour voir dedans ; Deverrouiller = copie d'equipe (verifications avant publish).
 
 * Entrees : `session`, `name`, `format`, `description`.
 * Sorties : `publish`, `path`, `version`, `files`.

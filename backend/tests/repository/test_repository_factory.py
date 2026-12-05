@@ -73,14 +73,14 @@ class TokensStoreOnBothBackendsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as project_dir:
             project = Path(project_dir)
             data = naming_tokens.build_default_tokens()
-            data["NAME"]["HERO"] = "assets/chara/HERO"
+            data["name"]["hero"] = "char"
             self.assertTrue(tk.save_tokens(project, data))
             loaded = tk.load_tokens(project)
-            self.assertEqual(loaded["NAME"]["HERO"], "assets/chara/HERO")
-            self.assertIn("CLASS", loaded)  # defaults still merged in
+            self.assertEqual(loaded["name"]["hero"], "char")
+            self.assertIn("type", loaded)
             # a fresh load reads the persisted value back (not an in-memory echo)
-            self.assertTrue(tk.add_token(project, "NAME", "PROP_A", "assets/props/A"))
-            self.assertEqual(tk.load_tokens(project)["NAME"]["PROP_A"], "assets/props/A")
+            self.assertTrue(tk.add_token(project, "name", "propA", "props"))
+            self.assertEqual(tk.load_tokens(project)["name"]["propA"], "props")
 
     def test_tokens_store_on_json_backend(self):
         with mock.patch("core.paths.get_metadata_backend", return_value="json"):

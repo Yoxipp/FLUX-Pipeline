@@ -29,7 +29,7 @@ def _resolve_field(obj, key: str, aliases: dict[str, str]) -> None:
 def resolve_production_doc(doc, aliases: dict[str, str] | None = None):
     """Deep copy of a production document with artist names resolved.
 
-    Covers task_details[*].assignee, comments[].author, retakes[].author and
+    Covers step_details[*].assignee, comments[].author, retakes[].author and
     entity.locked.by on every shot and asset.
     """
     table = load_aliases() if aliases is None else aliases
@@ -41,7 +41,7 @@ def resolve_production_doc(doc, aliases: dict[str, str] | None = None):
             if not isinstance(entity, dict):
                 continue
             _resolve_field(entity.get("locked"), "by", table)
-            for detail in (entity.get("task_details") or {}).values():
+            for detail in (entity.get("step_details") or {}).values():
                 if not isinstance(detail, dict):
                     continue
                 if "assignee" in detail:

@@ -3,9 +3,10 @@
 # Stable format (the future Flows event.notify node plugs here, ADR 0062):
 #   {"type": mention | task | retake | calendar | publish, "project": str,
 #    "author": str, "entity": str, "detail": str, "recipients": [str], "at": float,
-#    "text": str, "ref": {"id": entity id, "task": task detail key}  (task / retake only, ADR 0091:
+#    "text": str, "ref": {"id": entity id, "task": step_details key}  (task / retake only, ADR 0091:
 #    the DM buttons act on it)}
-# entity = "SEQ/SHOT", "CLASS/NAME", "chat" or a date span; detail = task name,
+# entity = "seq/shot", "type/name" (ADR 0097 token values), "chat" or a date span;
+# detail = step detail key ("step" or "step|task"),
 # calendar answer... text = the chat message or the calendar title, shown only when
 # the project allows it (include_text, ADR 0072). Never a path.
 
@@ -83,15 +84,15 @@ def format_digest(events: list[dict], include_project: bool = False, max_lines: 
 # retake is only visible as a difference between the stored and the saved document.
 
 def _entities(production: dict) -> dict[str, tuple[str, dict]]:
-    """{entity id: (label, entity)}: label "SEQ/SHOT" or "CLASS/NAME"."""
-    seqs = {s.get("id"): str(s.get("name", "")).upper() for s in production.get("sequences") or []}
+    """{entity id: (label, entity)}: label "seq/shot" or "type/name"."""
+    seqs = {s.get("id"): str(s.get("name", "")) for s in production.get("sequences") or []}
     out: dict[str, tuple[str, dict]] = {}
     for shot in production.get("shots") or []:
         if shot.get("id"):
-            out[shot["id"]] = (f"{seqs.get(shot.get('seq_id'), '')}/{str(shot.get('name', '')).upper()}", shot)
+            out[shot["id"]] = (f"{seqs.get(shot.get('seq_id'), '')}/{shot.get('name', '')}", shot)
     for asset in production.get("assets") or []:
         if asset.get("id"):
-            out[asset["id"]] = (f"{str(asset.get('class', '')).upper()}/{str(asset.get('name', '')).upper()}", asset)
+            out[asset["id"]] = (f"{asset.get('type', '')}/{asset.get('name', '')}", asset)
     return out
 
 
@@ -118,8 +119,8 @@ def production_changes(previous: dict, new: dict, *, project: str, author: str) 
     before = _entities(previous or {})
     events: list[dict] = []
     for ent_id, (label, entity) in _entities(new or {}).items():
-        old_details = (before.get(ent_id, ("", {}))[1].get("task_details") or {})
-        details = entity.get("task_details") or {}
+        old_details = (before.get(ent_id, ("", {}))[1].get("step_details") or {})
+        details = entity.get("step_details") or {}
         for task, detail in details.items():
             if not isinstance(detail, dict):
                 continue
@@ -127,13 +128,13 @@ def production_changes(previous: dict, new: dict, *, project: str, author: str) 
             ref = {"id": ent_id, "task": str(task)}
             added = [a for a in _assignees(detail) if a not in _assignees(old)]
             if added:
-                events.append(make_event("task", project, author, label, str(task).upper(), added, ref=ref))
+                events.append(make_event("task", project, author, label, str(task), added, ref=ref))
             if _new_retakes(old, detail):
                 who = _assignees(detail)
                 if not who and "|" not in str(task):
-                    prefix = f"{str(task).upper()}|"
-                    who = sorted({a for k, d in details.items() if str(k).upper().startswith(prefix)
+                    prefix = f"{task}|"
+                    who = sorted({a for k, d in details.items() if str(k).startswith(prefix)
                                   and isinstance(d, dict) for a in _assignees(d)})
                 if who:
-                    events.append(make_event("retake", project, author, label, str(task).upper(), who, ref=ref))
+                    events.append(make_event("retake", project, author, label, str(task), who, ref=ref))
     return events

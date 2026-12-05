@@ -1,6 +1,6 @@
 # production_store.py — read/write production.json for a project.
 #
-# production.json holds the planning layer: sequences, shots, assets, tasks,
+# production.json holds the planning layer: sequences, shots, assets, steps,
 # notes, retakes. Never duplicates disk data. Publishes are matched at read
 # time by reconcile.py, not stored here.
 
@@ -13,6 +13,7 @@ import uuid
 
 from core.logger import get_logger
 from core.repository_factory import get_repository
+from flux_naming.naming import format_token
 
 log = get_logger(__name__)
 
@@ -106,46 +107,54 @@ def new_id(prefix: str) -> str:
 
 # ── pure mutation helpers ────────────────────────────────────────────────────
 # These operate on *data* in place and return the affected entity for the caller.
+# Schema (ADR 0097, 2026-11-30): values are lowercase token values (folder names);
+# a sequence / shot also carries a free display ``label``. The planning rows of an
+# entity are its ``steps`` ({name, step_tokens, known_tasks}); their progress lives in
+# ``step_details`` keyed by the row name.
+
+def _tok(value: str) -> str:
+    return format_token(value or "")
+
 
 def add_asset(
     data: dict,
-    class_token: str,
+    type_: str,
     name: str,
     group_id: str | None = None,
     origin: str = "user",
 ) -> dict:
     asset = {
         "id": new_id("asset"),
-        "class": class_token.upper(),
-        "name": name.upper(),
+        "type": _tok(type_),
+        "name": _tok(name),
         "group_id": group_id,
         "order": len(data["assets"]),
         "origin": origin,
-        "tasks": [],
-        "task_details": {},
+        "steps": [],
+        "step_details": {},
     }
     data["assets"].append(asset)
     return asset
 
 
-def find_asset(data: dict, class_token: str, name: str) -> dict | None:
-    cls = class_token.upper()
-    nm = name.upper()
+def find_asset(data: dict, type_: str, name: str) -> dict | None:
+    typ, nm = _tok(type_), _tok(name)
     for a in data["assets"]:
-        if a.get("class") == cls and a.get("name") == nm:
+        if a.get("type") == typ and a.get("name") == nm:
             return a
     return None
 
 
-def add_sequence(data: dict, name: str, origin: str = "user") -> dict:
+def add_sequence(data: dict, name: str, origin: str = "user", label: str = "") -> dict:
     seq = {
         "id": new_id("seq"),
-        "name": name.upper(),
+        "name": _tok(name),
+        "label": label,
         "order": len(data["sequences"]),
         "origin": origin,
-        "tasks": [],
+        "steps": [],
         "assets": [],
-        "task_details": {},
+        "step_details": {},
         "notes": "",
     }
     data["sequences"].append(seq)
@@ -153,107 +162,108 @@ def add_sequence(data: dict, name: str, origin: str = "user") -> dict:
 
 
 def find_sequence(data: dict, name: str) -> dict | None:
-    nm = name.upper()
+    nm = _tok(name)
     for s in data["sequences"]:
         if s.get("name") == nm:
             return s
     return None
 
 
-def add_shot(data: dict, seq_id: str, name: str, origin: str = "user") -> dict:
+def add_shot(data: dict, seq_id: str, name: str, origin: str = "user", label: str = "") -> dict:
     shot = {
         "id": new_id("shot"),
         "seq_id": seq_id,
-        "name": name.upper(),
+        "name": _tok(name),
+        "label": label,
         "order": len([s for s in data["shots"] if s.get("seq_id") == seq_id]),
         "origin": origin,
-        "inherit_tasks": True,
+        "inherit_steps": True,
         "inherit_assets": True,
-        "tasks": [],
+        "steps": [],
         "assets": [],
-        "task_details": {},
+        "step_details": {},
     }
     data["shots"].append(shot)
     return shot
 
 
 def find_shot(data: dict, seq_id: str, name: str) -> dict | None:
-    nm = name.upper()
+    nm = _tok(name)
     for s in data["shots"]:
         if s.get("seq_id") == seq_id and s.get("name") == nm:
             return s
     return None
 
 
-def add_asset_group(data: dict, class_token: str, name: str) -> dict:
+def add_asset_group(data: dict, type_: str, name: str) -> dict:
     grp = {
         "id": new_id("g"),
-        "class": class_token.upper(),
-        "name": name.upper(),
+        "type": _tok(type_),
+        "name": _tok(name),
         "order": len(data["asset_groups"]),
     }
     data["asset_groups"].append(grp)
     return grp
 
 
-def add_task(
+def add_step(
     entity: dict,
     name: str,
-    type_tokens: list[str] | None = None,
+    step_tokens: list[str] | None = None,
     origin: str = "user",
 ) -> dict:
-    """Append a task to *entity* (asset, shot or seq). Returns the new task."""
-    tasks = entity.setdefault("tasks", [])
-    task = {
+    """Append a planning step row to *entity* (asset, shot or seq). Returns the new row."""
+    steps = entity.setdefault("steps", [])
+    row = {
         "id": new_id("t"),
-        "name": name.upper(),
-        "order": len(tasks),
-        "type_tokens": [t.upper() for t in (type_tokens or [])],
-        "known_subtasks": [],
+        "name": _tok(name),
+        "order": len(steps),
+        "step_tokens": [_tok(t) for t in (step_tokens or []) if t],
+        "known_tasks": [],
         "origin": origin,
     }
-    tasks.append(task)
-    return task
+    steps.append(row)
+    return row
 
 
-def find_task_by_type(entity: dict, type_token: str) -> dict | None:
-    """Return the first task of *entity* whose type_tokens contain *type_token*."""
-    tt = type_token.upper()
-    for t in entity.get("tasks", []):
-        if tt in [x.upper() for x in t.get("type_tokens", [])]:
-            return t
+def find_step(entity: dict, step: str) -> dict | None:
+    """The first planning row of *entity* whose step_tokens contain *step*."""
+    st = _tok(step)
+    for row in entity.get("steps", []):
+        if st in row.get("step_tokens", []):
+            return row
     return None
 
 
-def add_known_subtask(task: dict, subtask: str) -> bool:
-    """Add *subtask* to task.known_subtasks if new. Returns True when added."""
-    if not subtask:
+def add_known_task(row: dict, task: str) -> bool:
+    """Add *task* to row.known_tasks if new. Returns True when added."""
+    val = _tok(task)
+    if not val:
         return False
-    val = subtask.upper()
-    known = task.setdefault("known_subtasks", [])
-    if val in [k.upper() for k in known]:
+    known = row.setdefault("known_tasks", [])
+    if val in known:
         return False
     known.append(val)
     return True
 
 
-def update_task_detail(entity: dict, task_name: str, patch: dict) -> dict:
-    """Merge *patch* into entity.task_details[task_name]. Returns the detail dict."""
-    details = entity.setdefault("task_details", {})
-    key = task_name.upper()
-    detail = details.setdefault(key, {"notes": "", "progress": "", "links": [], "retakes": []})
+def update_step_detail(entity: dict, key: str, patch: dict) -> dict:
+    """Merge *patch* into entity.step_details[key]. *key* is a row name ("anim") or a
+    row + task ("anim|blocking"). Returns the detail dict."""
+    details = entity.setdefault("step_details", {})
+    detail = details.setdefault(str(key), {"notes": "", "progress": "", "links": [], "retakes": []})
     detail.update(patch)
     return detail
 
 
 def add_retake(
-    entity: dict, task_name: str, text: str, author: str, date: str
+    entity: dict, step_name: str, text: str, author: str, date: str
 ) -> dict:
-    detail = update_task_detail(entity, task_name, {})
+    detail = update_step_detail(entity, step_name, {})
     retake = {
         "id": new_id("r"),
         "text": text,
-        "author": author.upper(),
+        "author": author,
         "date": date,
         "status": "open",
     }
@@ -261,46 +271,36 @@ def add_retake(
     return retake
 
 
-def add_shot_retake_comment(data: dict, seq: str, shot: str, task: str, text: str,
+def add_shot_retake_comment(data: dict, seq: str, shot: str, step: str, text: str,
                             author: str, date: str, time: str) -> dict:
-    """Append a 'retake' comment (the kind the task panel and the home "Tes retakes" read)
-    to task *task* of shot *seq*/*shot* (ADR 0083, shotboard idea sent to Production).
-    *task* must be one of the shot's tasks (its own, or its sequence's when inherited).
-    Raises ValueError when the shot or the task is unknown or the text is empty."""
+    """Append a 'retake' comment (the kind the step panel and the home "Tes retakes" read)
+    to step row *step* of shot *seq*/*shot* (ADR 0083, shotboard idea sent to Production).
+    *step* must be one of the shot's rows (its own, or its sequence's when inherited).
+    Raises ValueError when the shot or the step is unknown or the text is empty."""
     text = (text or "").strip()
     if not text:
         raise ValueError("retake vide")
-    seq_entry = next((s for s in data.get("sequences", []) if str(s.get("name", "")).upper() == seq.upper()), None)
-    shot_entry = None if seq_entry is None else next(
-        (sh for sh in data.get("shots", [])
-         if sh.get("seq_id") == seq_entry.get("id") and str(sh.get("name", "")).upper() == shot.upper()), None)
+    seq_entry = find_sequence(data, seq)
+    shot_entry = None if seq_entry is None else find_shot(data, seq_entry.get("id"), shot)
     if shot_entry is None:
         raise ValueError(f"shot {seq}/{shot} introuvable dans Production")
-    tasks = list(shot_entry.get("tasks") or [])
-    if shot_entry.get("inherit_tasks", True):
-        tasks += list(seq_entry.get("tasks") or [])
-    name = next((str(t.get("name")) for t in tasks if str(t.get("name", "")).upper() == task.upper()), None)
+    rows = list(shot_entry.get("steps") or [])
+    if shot_entry.get("inherit_steps", True):
+        rows += list(seq_entry.get("steps") or [])
+    name = next((str(r.get("name")) for r in rows if r.get("name") == _tok(step)), None)
     if name is None:
-        raise ValueError(f"tache {task} inconnue pour {seq}/{shot}")
-    details = shot_entry.setdefault("task_details", {})
-    # The task panel keys details by the task name as written; reuse a key of another case.
-    key = next((k for k in details if k.upper() == name.upper()), name)
-    detail = details.setdefault(key, {})
-    comment = {"id": new_id("c"), "text": text[:10_000], "author": (author or "unknown").upper(),
+        raise ValueError(f"step {step} inconnu pour {seq}/{shot}")
+    detail = shot_entry.setdefault("step_details", {}).setdefault(name, {})
+    comment = {"id": new_id("c"), "text": text[:10_000], "author": author or "unknown",
                "date": date, "time": time, "kind": "retake"}
     detail.setdefault("comments", []).append(comment)
     return comment
 
 
-def collect_project_type_tokens(data: dict) -> list[str]:
-    """Return every TYPE token currently used across all tasks (for suggestions)."""
+def collect_project_step_tokens(data: dict) -> list[str]:
+    """Every step token used by a planning row (for suggestions)."""
     seen: set[str] = set()
-    for a in data["assets"]:
-        for t in a.get("tasks", []):
-            for tk in t.get("type_tokens", []):
-                seen.add(tk.upper())
-    for s in data["shots"]:
-        for t in s.get("tasks", []):
-            for tk in t.get("type_tokens", []):
-                seen.add(tk.upper())
+    for entity in data["assets"] + data["shots"]:
+        for row in entity.get("steps", []):
+            seen.update(row.get("step_tokens", []))
     return sorted(seen)

@@ -107,7 +107,7 @@ class Recovery(unittest.TestCase):
         tmp = Path(self._tmp.name)
         self.root = tmp / "local" / "houdini_autosave"
         self.folder = tmp / "share" / "work"
-        self.ref = dict(project="PROJ", seq="SEQ010", shot="SH020", task="CFX")
+        self.ref = dict(project="PROJ", seq="seq010", shot="sh020", task="cfx")
         for number in (1, 2):                                         # w001, w002 committed
             r = ws.reserve_version(self.folder, author="a", ext=".hipnc", **self.ref)
             Path(r["hip"]).write_bytes(b"work %d" % number)
@@ -163,8 +163,8 @@ class Routes(unittest.TestCase):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
-        self.ref = {"project": "PROJ", "seq": "SEQ010", "shot": "SH020", "task": "CFX"}
-        self.folder = ws.work_dir(self.project, "SEQ010", "SH020", "CFX")
+        self.ref = {"project": "PROJ", "seq": "seq010", "shot": "sh020", "task": "cfx"}
+        self.folder = ws.work_dir(self.project, "seq010", "sh020", "cfx")
 
     def test_config(self) -> None:
         body = self.client.get("/dcc/houdini/work/autosave/config").json()

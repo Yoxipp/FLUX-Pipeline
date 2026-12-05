@@ -9,7 +9,7 @@ import { Btn, SecTitle, Pill, Select, SelectTrigger, SelectContent, SelectItem, 
 import { ExportOptions } from '../components/shared/ExportOptions'
 import { schemaForExt, defaultOptions } from '../lib/mayaExportOptions'
 import { houdiniSchemaForExt } from '../lib/houdiniExportOptions'
-import { ANIMATED_PRESETS, USD_PRESET_SCHEMAS, defaultPresetOptions, presetForTask, exportedAttrs } from '../lib/usdPresetOptions'
+import { ANIMATED_PRESETS, USD_PRESET_SCHEMAS, defaultPresetOptions, presetForStep, exportedAttrs } from '../lib/usdPresetOptions'
 import type { UsdPreset } from '../lib/usdPresetOptions'
 import { zbrushSchemaForExt, defaultZbrushOptions } from '../lib/zbrushExportOptions'
 import { nukeSchemaForExt, defaultNukeOptions } from '../lib/nukeExportOptions'
@@ -19,6 +19,9 @@ import { MARI_OPTIONS, defaultMariOptions } from '../lib/mariExportOptions'
 import { DESIGNER_OPTIONS, defaultDesignerOptions } from '../lib/designerExportOptions'
 import { MARVELOUS_OPTIONS, defaultMarvelousOptions } from '../lib/marvelousExportOptions'
 import { api } from '../api/client'
+import { tasksOfStep } from '../api/client'
+import type { FluxTokens } from '../api/client'
+import { DEFAULT_VARIANT, LAST_LABEL, buildAssetFilename, buildShotFilename, formatNumber, formatToken, getBaseName } from '../lib/fluxNaming'
 import type { DesignerPackage, MayaUsdPreview, MayaUsdTreeNode, PainterChannel, PainterPreset, UsdTaskContribution } from '../api/client'
 import { useProject } from '../ProjectContext'
 import { useWorkProfile } from '../WorkProfileContext'
@@ -159,37 +162,16 @@ function MayaStep({ n, done, title, desc }: { n: number; done: boolean; title: s
   )
 }
 
-function formatToken(raw: string): string {
-  return raw
-    .normalize('NFD').replace(/\p{Mn}/gu, '')
-    .toUpperCase()
-    .replace(/[\s-]/g, '_')
-    .replace(/[^A-Z0-9_]/g, '')
-    .replace(/_+/g, '_')
-    .replace(/^_|_$/g, '')
-}
-
-// SEQ / SHOT label from what the artist typed. One source of truth: an existing label
-// (from the project's tokens) is kept as is, also when matched by number (old SEQ010 for
-// "10"); a new one is padded like the backend creates it (SEQ_SHOT_PADDING, default 4).
-const DEFAULT_SEQ_SHOT_PADDING = 4
-function formatSeqShotLabel(prefix: string, raw: string, known: string[], pad: number): string {
-  const typed = raw.trim().toUpperCase()
-  const exact = known.find(k => k.toUpperCase() === typed)
-  if (exact) return exact
+// Seq / shot number from what the artist typed: an existing value of the project is kept
+// (also when matched by number), a new one is padded like the backend creates it
+// (padding from GET /folder/projects/<p>/sequences, ADR 0097: seq 3, shot 4).
+const DEFAULT_PADDING = { ep: 3, seq: 3, shot: 4 }
+function formatNumberLabel(raw: string, known: string[], pad: number): string {
+  const typed = raw.trim()
+  if (!typed || known.includes(typed)) return typed
   const n = parseInt(typed.replace(/[^0-9]/g, ''), 10)
-  if (isNaN(n)) return typed
-  const sameNumber = known.find(k => k.toUpperCase().startsWith(prefix) && parseInt(k.slice(prefix.length), 10) === n)
-  if (sameNumber) return sameNumber
-  return `${prefix}${String(n).padStart(pad, '0')}`
-}
-
-function formatSeqLabel(raw: string, known: string[] = [], pad = DEFAULT_SEQ_SHOT_PADDING): string {
-  return formatSeqShotLabel('SEQ', raw, known, pad)
-}
-
-function formatShotLabel(raw: string, known: string[] = [], pad = DEFAULT_SEQ_SHOT_PADDING): string {
-  return formatSeqShotLabel('SHOT', raw, known, pad)
+  if (isNaN(n)) return formatToken(typed)
+  return known.find(k => parseInt(k, 10) === n) ?? formatNumber(n, pad)
 }
 
 // Houdini ROP node type → export extension.
@@ -285,41 +267,44 @@ function zbrushStatusText(
 
 type PublishMode = 'asset' | 'shot'
 
+// ADR 0097 slots: asset {type, name} or shot {seq, shot}, then step / task / variant.
+// A shot animation: task = the animated character ("dingo", a 2nd one "dingo2"),
+// variant = its stage (block / spline / polish), as shot_stage reads it.
 interface ComposerSel {
   [key: string]: string
-  category: string   // asset: CHAR / PROPS / ENV / FX
-  name:     string
-  task:     string   // asset: GEO / SHADING / GROOM / RIG / CFX (one department each)
-  instance: string
-  variante: string
-  seq:      string   // shot
-  shot:     string   // shot
+  type:    string   // asset
+  name:    string   // asset
+  seq:     string   // shot
+  shot:    string   // shot
+  step:    string
+  task:    string
+  variant: string
 }
 
-const EMPTY_SEL: ComposerSel = { category: '', name: '', task: '', instance: '', variante: '', seq: '', shot: '' }
+const EMPTY_SEL: ComposerSel = { type: '', name: '', seq: '', shot: '', step: '', task: '', variant: '' }
 
 // Texture-map nomenclature: many real-world aliases -> ONE canonical token. A file
 // whose name contains any alias as a segment (e.g. Mesh_basecolor, Mesh_nrm.1001)
-// is tagged with the canonical token (BCOL, NORM, ...). Extend freely, and keep the
+// is tagged with the canonical token (bcol, norm, ...). Extend freely, and keep the
 // backend twin in sync (backend/dcc/texture_publish.py MAP_ALIASES: Painter / Mari).
 const MAP_ALIASES: Record<string, string[]> = {
-  BCOL:    ['bcol', 'basecolor', 'base_color', 'albedo', 'diffuse', 'diff', 'color', 'col'],
-  ROUGH:   ['rough', 'roughness', 'rgh'],
-  METAL:   ['metal', 'metallic', 'metalness', 'mtl'],
-  SPEC:    ['spec', 'specular'],
-  NORM:    ['norm', 'normal', 'nrm', 'nml', 'nor'],
-  BUMP:    ['bump'],
-  DISP:    ['disp', 'displacement', 'displace', 'height'],
-  ZDISP:   ['zdisp'],
-  AO:      ['ao', 'occlusion', 'ambientocclusion'],
-  OPACITY: ['opacity', 'alpha', 'mask'],
-  EMISS:   ['emiss', 'emissive', 'emission', 'emit'],
-  SSS:     ['sss', 'subsurface', 'scatter'],
-  GLOSS:   ['gloss', 'glossiness'],
-  TRANS:   ['trans', 'translucency'],
-  CAVITY:  ['cavity'],
-  CURV:    ['curv', 'curvature'],
-  ISO:     ['iso'],
+  bcol:    ['bcol', 'basecolor', 'albedo', 'diffuse', 'diff', 'color', 'col'],
+  rough:   ['rough', 'roughness', 'rgh'],
+  metal:   ['metal', 'metallic', 'metalness', 'mtl'],
+  spec:    ['spec', 'specular'],
+  norm:    ['norm', 'normal', 'nrm', 'nml', 'nor'],
+  bump:    ['bump'],
+  disp:    ['disp', 'displacement', 'displace', 'height'],
+  zdisp:   ['zdisp'],
+  ao:      ['ao', 'occlusion', 'ambientocclusion'],
+  opacity: ['opacity', 'alpha', 'mask'],
+  emiss:   ['emiss', 'emissive', 'emission', 'emit'],
+  sss:     ['sss', 'subsurface', 'scatter'],
+  gloss:   ['gloss', 'glossiness'],
+  trans:   ['trans', 'translucency'],
+  cavity:  ['cavity'],
+  curv:    ['curv', 'curvature'],
+  iso:     ['iso'],
 }
 
 // Image/texture extensions kept when importing a whole folder (no dot, lowercase).
@@ -359,60 +344,52 @@ function detectMapToken(path: string): string {
   return ''
 }
 
-// The suffix that distinguishes each file of a multi-file set, appended AFTER the
-// composer INSTANCE (which is always honoured). Prefer the canonical map token;
-// when no map is recognised, keep the file stem so files stay distinct instead of
-// fabricating a bogus instance from a trailing number.
+// What distinguishes each file of a multi-file set, joined to the composer task (which
+// is always honoured): the canonical map token, else the file stem so files stay
+// distinct instead of fabricating a bogus task from a trailing number.
 function mapSuffix(path: string): string {
   return detectMapToken(path) || formatToken(fileStem(path))
 }
 
 // Presets row order (2026-09-26): model, rig, look, anim, then custom (drawn after).
-const PRESET_ORDER = ['GEO', 'RIG', 'SHADING', 'ANIM']
+const PRESET_ORDER = ['geo', 'rig', 'shading', 'anim']
 function presetEntries(table: Record<string, UsdTaskContribution>): [string, UsdTaskContribution][] {
   const rank = (t: string) => (PRESET_ORDER.indexOf(t) + 1 || PRESET_ORDER.length + 1)
   return Object.entries(table).sort(([a], [b]) => rank(a) - rank(b))
 }
 
-// Shot tasks the Publisher offers (2026-09-26): anim, camera (LAYOUT carries the
-// shot camera, shot_stage), FX, light and render (frames, render/{seq}/{shot},
-// 2026-10-09); COMP only from Nuke. No rig / model in a shot.
-function shotTasksFor(dcc: string): string[] {
-  const base = ['ANIM', 'LAYOUT', 'FX', 'LIGHT', 'RENDER']
-  return dcc === 'Nuke' ? [...base, 'COMP'] : base
+// Shot steps the Publisher offers (2026-09-26): the project's shot steps (tokens.json
+// step_shot); comp only from Nuke. No rig / model in a shot.
+const DEFAULT_SHOT_STEPS = ['anim', 'layout', 'fx', 'light', 'render', 'comp']
+function shotStepsFor(dcc: string, stepShot: string[] | undefined): string[] {
+  const base = stepShot?.length ? stepShot : DEFAULT_SHOT_STEPS
+  return dcc === 'Nuke' ? base : base.filter(s => s !== 'comp')
 }
+const DEFAULT_ASSET_STEPS = ['geo', 'shading', 'groom', 'rig', 'cfx', 'anim', 'ref']
+// Stages of a shot animation (shot_stage VARIANT_PREFERENCE), offered as its variants.
+const ANIM_STAGES = ['block', 'spline', 'polish']
 
-// Publisher category → pipeline CLASS token. "FX" is a display label for FXRIG.
-const CATEGORY_TO_CLASS: Record<string, string> = { CHAR: 'CHAR', PROPS: 'PROPS', ENV: 'ENV', FX: 'FXRIG' }
-const ASSET_CATEGORIES = ['CHAR', 'PROPS', 'ENV', 'FX'] as const
-// Coarse task = TYPE token (fixed order); label shown title-cased, value uppercase.
-// One task = one USD department (ADR 0019): MULT is gone, a publish carries one thing.
-const ASSET_TASKS: { value: string; label: string }[] = [
-  { value: 'GEO', label: 'Geo' }, { value: 'ANIM', label: 'Anim' }, { value: 'SHADING', label: 'Shading' },
-  { value: 'GROOM', label: 'Groom' }, { value: 'RIG', label: 'Rig' }, { value: 'CFX', label: 'Cfx' },
-  { value: 'REF', label: 'Ref' },
-]
-// Which task writes which USD department comes from the backend (GET /usd/departments,
+// Which step writes which USD department comes from the backend (GET /usd/departments,
 // ADR 0019): one table, no copy to drift. This is only the fallback used while the
 // request is in flight or when the backend is unreachable.
 const USD_DEPARTMENTS_FALLBACK: Record<string, UsdTaskContribution> = {
-  GEO:  { department: 'model', label: 'model', what: 'géométrie seule (points, faces, normales, UV)', writer: 'light',
+  geo:  { department: 'model', label: 'model', what: 'géométrie seule (points, faces, normales, UV)', writer: 'light',
           include: { geo: true,  skel: false, anim: false, weights: false, uv: true } },
-  RIG:  { department: 'rig',   label: 'rig', what: 'squelette en rest pose + poids de skin (boneCapture)', writer: 'light',
+  rig:  { department: 'rig',   label: 'rig', what: 'squelette en rest pose + poids de skin (boneCapture)', writer: 'light',
           include: { geo: true,  skel: true,  anim: false, weights: true,  uv: false } },
-  ANIM: { department: 'clip',  label: 'anim', what: 'rotations des joints animés', writer: 'light',
+  anim: { department: 'clip',  label: 'anim', what: 'rotations des joints animés', writer: 'light',
           include: { geo: false, skel: true,  anim: true,  weights: false, uv: false } },
-  SHADING: { department: 'look', label: 'look', what: 'matériaux et assignations (sans géométrie)', writer: 'look',
+  shading: { department: 'look', label: 'look', what: 'matériaux et assignations (sans géométrie)', writer: 'look',
              include: { geo: false, skel: false, anim: false, weights: false, uv: false } },
 }
-// Shot tasks FLUX writes itself (2026-09-18): SEQ_SHOT_ANIM_<NAME> = the motion of
-// one character, the 4th token is the character.
+// Shot steps FLUX writes itself (2026-09-18): an anim = the motion of one character,
+// the task slot is the character.
 const USD_SHOT_DEPARTMENTS_FALLBACK: Record<string, UsdTaskContribution> = {
-  ANIM: { department: 'animation', label: 'anim', what: "mouvement du squelette d'un perso (seulement les joints qui bougent)",
+  anim: { department: 'animation', label: 'anim', what: "mouvement du squelette d'un perso (seulement les joints qui bougent)",
           writer: 'light', include: { geo: false, skel: true, anim: true, weights: false, uv: false } },
-  LAYOUT: { department: 'layout', label: 'camera', what: 'caméras du plan (animées), sans géométrie ni lumière',
+  layout: { department: 'layout', label: 'camera', what: 'caméras du plan (animées), sans géométrie ni lumière',
             writer: 'light', include: { geo: false, skel: false, anim: false, weights: false, uv: false } },
-  LIGHT: { department: 'lighting', label: 'light', what: 'lumières du plan (animées), sans géométrie ni caméra',
+  light: { department: 'lighting', label: 'light', what: 'lumières du plan (animées), sans géométrie ni caméra',
            writer: 'light', include: { geo: false, skel: false, anim: false, weights: false, uv: false } },
 }
 
@@ -420,16 +397,16 @@ const USD_SHOT_DEPARTMENTS_FALLBACK: Record<string, UsdTaskContribution> = {
 interface TokenInfo { title: string; desc: string; expected: string; example: string }
 function tokenInfos(tr: Tr): Record<string, TokenInfo> {
   return {
-    category: { title: tr('Catégorie', 'Category'), desc: tr("Le type d'asset dans le pipeline.", 'The asset type in the pipeline.'), expected: tr('CHAR, PROPS, ENV ou FX', 'CHAR, PROPS, ENV or FX'), example: 'CHAR → assets/chara' },
-    name:     { title: 'Name', desc: tr("Le nom de l'asset. Seuls les noms de la catégorie choisie sont proposés.", 'The asset name. Only the names of the chosen category are offered.'), expected: tr('Nom court, sans espace', 'Short name, no spaces'), example: 'JEROME' },
-    task:     { title: 'Task', desc: tr("L'étape de production — détermine le sous-dossier de l'asset.", "The production step: it sets the asset's subfolder."), expected: tr('Geo, Shading, Groom, Rig, Cfx, Mult ou Ref', 'Geo, Shading, Groom, Rig, Cfx, Mult or Ref'), example: 'Rig → assets/chara/JEROME/rig' },
-    instance: { title: 'Instance', desc: tr('Sous-variante fonctionnelle. Suggestions basées sur Catégorie + Name + Task.', 'Functional sub-variant. Suggestions based on Category + Name + Task.'), expected: tr('Champ libre (null par défaut)', 'Free text (null by default)'), example: 'CHAR_RIG_JEROME_null_LAST' },
-    variante: { title: tr('Variante', 'Variant'), desc: tr('Déclinaison optionnelle. Suggestions basées sur Catégorie + Name + Task + Instance.', 'Optional variation. Suggestions based on Category + Name + Task + Instance.'), expected: tr('Champ libre (optionnel)', 'Free text (optional)'), example: 'CHAR_RIG_JEROME_null_HERO_LAST' },
-    seq:      { title: 'Sequence', desc: tr('La séquence du plan.', 'The sequence of the shot.'), expected: tr('Numéro → SEQ#### (de 10 en 10)', 'Number → SEQ#### (in steps of 10)'), example: 'SEQ0010' },
-    shot:     { title: 'Shot', desc: tr('Le plan dans la séquence.', 'The shot in the sequence.'), expected: tr('Numéro → SHOT#### (de 10 en 10, 0015 pour intercaler)', 'Number → SHOT#### (in steps of 10, 0015 to insert one)'), example: 'SHOT0010' },
-    shotName: { title: 'Task', desc: tr('Le département du plan, à la même place que le TYPE dans un asset (ADR 0019). LAYOUT porte la caméra du plan.', 'The shot department, in the same place as the TYPE of an asset (ADR 0019). LAYOUT carries the shot camera.'), expected: tr('ANIM, LAYOUT (caméra), FX, LIGHT, RENDER (COMP depuis Nuke)', 'ANIM, LAYOUT (camera), FX, LIGHT, RENDER (COMP from Nuke)'), example: 'SEQ0010_SHOT0010_ANIM_DINGO' },
-    shotCharacter: { title: tr('Perso', 'Character'), desc: tr("L'anim d'un plan = le mouvement d'un perso (2026-09-18). Un 2e DINGO dans le plan : DINGO_02.", 'A shot anim = the motion of one character (2026-09-18). A 2nd DINGO in the shot: DINGO_02.'), expected: tr('NAME d\'un asset', 'An asset NAME'), example: 'SEQ0010_SHOT0010_ANIM_DINGO' },
-    shotVariante: { title: tr('Variante', 'Variant'), desc: tr('Remplace Instance en mode Shot. Suggestions basées sur Sequence + Shot + Task.', 'Replaces Instance in Shot mode. Suggestions based on Sequence + Shot + Task.'), expected: tr('Champ libre', 'Free text'), example: 'SEQ0010_SHOT0010_ANIM_block_LAST' },
+    type:     { title: 'Type', desc: tr("Le type d'asset (tokens du projet).", 'The asset type (project tokens).'), expected: tr('char, props, env...', 'char, props, env...'), example: 'char → assets/char' },
+    name:     { title: 'Name', desc: tr("Le nom de l'asset. Seuls les noms du type choisi sont proposés.", 'The asset name. Only the names of the chosen type are offered.'), expected: tr('Lettres et chiffres, camelCase pour plusieurs mots', 'Letters and digits, camelCase for several words'), example: 'oldTree' },
+    step:     { title: 'Step', desc: tr("L'étape de production : le dossier sous l'asset.", 'The production step: the folder under the asset.'), expected: tr('geo, shading, groom, rig, cfx...', 'geo, shading, groom, rig, cfx...'), example: 'rig → assets/char/oldTree/rig' },
+    task:     { title: 'Task', desc: tr('La tâche dans le step (vide = la tâche par défaut du step).', 'The task in the step (empty = the default task of the step).'), expected: tr('Champ libre', 'Free text'), example: 'proj_char_oldTree_rig_main_main' },
+    variant:  { title: tr('Variante', 'Variant'), desc: tr('Déclinaison de la tâche (vide = main).', 'Variation of the task (empty = main).'), expected: tr('Champ libre', 'Free text'), example: 'proj_char_oldTree_rig_main_hero' },
+    seq:      { title: 'Sequence', desc: tr('La séquence du plan.', 'The sequence of the shot.'), expected: tr('Numéro (de 10 en 10)', 'Number (in steps of 10)'), example: '010 → sq010' },
+    shot:     { title: 'Shot', desc: tr('Le plan dans la séquence.', 'The shot in the sequence.'), expected: tr('Numéro (de 10 en 10, 0015 pour intercaler)', 'Number (in steps of 10, 0015 to insert one)'), example: '0010 → sh0010' },
+    shotStep: { title: 'Step', desc: tr('Le step du plan. layout porte la caméra du plan.', 'The shot step. layout carries the shot camera.'), expected: tr('anim, layout (caméra), fx, light, render (comp depuis Nuke)', 'anim, layout (camera), fx, light, render (comp from Nuke)'), example: 'proj_sq010_sh0010_anim_dingo_block' },
+    shotCharacter: { title: tr('Perso', 'Character'), desc: tr("L'anim d'un plan = le mouvement d'un perso (2026-09-18). Un 2e dingo dans le plan : dingo2.", 'A shot anim = the motion of one character (2026-09-18). A 2nd dingo in the shot: dingo2.'), expected: tr("Name d'un asset", 'An asset name'), example: 'proj_sq010_sh0010_anim_dingo_block' },
+    shotStage: { title: tr('Étape', 'Stage'), desc: tr("Avancement de l'anim : la plus avancée est choisie au montage du plan.", 'Progress of the anim: the most advanced one is picked when the shot is assembled.'), expected: 'block, spline, polish', example: 'proj_sq010_sh0010_anim_dingo_polish' },
   }
 }
 
@@ -567,7 +544,7 @@ function ModuleBox({ label, info, value, options, fixed, onChange, onArchiveOpti
 
 interface ComposerProps {
   project: string
-  tokens:  Record<string, Record<string, string>>
+  tokens:  Partial<FluxTokens>
   seqs:    string[]
   shots:   string[]
   mode:    PublishMode
@@ -575,44 +552,46 @@ interface ComposerProps {
   dcc:     string
   onModeSwitch: () => void
   onSelect:     (key: string, value: string) => void
-  onArchiveToken: (field: 'name' | 'instance' | 'seq' | 'shot', value: string) => void
+  onArchiveToken: (field: 'name' | 'task' | 'seq' | 'shot', value: string) => void
 }
+
+const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))]
 
 function PublishComposer({ project, tokens, seqs, shots, mode, sel, dcc, onModeSwitch, onSelect, onArchiveToken }: ComposerProps) {
   const { tr } = useTr()
   const TOKEN_INFO = tokenInfos(tr)
-  // Asset names for the selected category (filtered by its CLASS path)
-  const cls = CATEGORY_TO_CLASS[sel.category] ?? ''
-  const classPath = (tokens.CLASS?.[cls] ?? '').replace(/\\/g, '/')
-  const names = classPath
-    ? Object.keys(tokens.NAME ?? {}).filter(k => (tokens.NAME?.[k] ?? '').replace(/\\/g, '/').startsWith(classPath + '/'))
-    : []
+  const isShot = mode === 'shot'
+  // Asset names of the selected type (tokens.json name -> type)
+  const names = Object.entries(tokens.name ?? {}).filter(([, t]) => t === sel.type).map(([n]) => n).sort()
+  const steps = isShot ? shotStepsFor(dcc, tokens.step_shot) : (tokens.step?.length ? tokens.step : DEFAULT_ASSET_STEPS)
+  const shotAnim = isShot && sel.step === 'anim'
 
-  // Contextual suggestions, scanned from disk (never global)
-  const [instanceSug, setInstanceSug] = useState<string[]>([])
-  const [varianteSug, setVarianteSug] = useState<string[]>([])
-
-  useEffect(() => {
-    if (mode !== 'asset' || !project || !sel.category || !sel.name || !sel.task) { setInstanceSug([]); return }
-    let ok = true
-    api.suggestTokens({ project, field: 'instance', mode: 'asset', class_token: cls, name: sel.name, type_token: sel.task })
-      .then(d => { if (ok) setInstanceSug(d.suggestions) }).catch(() => { if (ok) setInstanceSug([]) })
-    return () => { ok = false }
-  }, [mode, project, cls, sel.category, sel.name, sel.task])
+  // Contextual suggestions: the step's tasks from tokens.json + what is on disk (never global)
+  const [taskSug, setTaskSug] = useState<string[]>([])
+  const [variantSug, setVariantSug] = useState<string[]>([])
+  const entity = isShot ? { seq: sel.seq, shot: sel.shot } : { type: sel.type, name: sel.name }
+  const entityOk = isShot ? !!(sel.seq && sel.shot) : !!(sel.type && sel.name)
 
   useEffect(() => {
+    if (!project || !entityOk || !sel.step || shotAnim) { setTaskSug([]); return }
     let ok = true
-    if (mode === 'asset') {
-      if (!project || !sel.category || !sel.name || !sel.task) { setVarianteSug([]); return }
-      api.suggestTokens({ project, field: 'variante', mode: 'asset', class_token: cls, name: sel.name, type_token: sel.task, instance: sel.instance || 'null' })
-        .then(d => { if (ok) setVarianteSug(d.suggestions) }).catch(() => { if (ok) setVarianteSug([]) })
-    } else {
-      if (!project || !sel.seq || !sel.shot || !sel.name) { setVarianteSug([]); return }
-      api.suggestTokens({ project, field: 'variante', mode: 'shot', seq: sel.seq, shot: sel.shot, name: sel.name })
-        .then(d => { if (ok) setVarianteSug(d.suggestions) }).catch(() => { if (ok) setVarianteSug([]) })
-    }
+    api.suggestTokens({ project, field: 'task', mode, ...entity, step: sel.step })
+      .then(d => { if (ok) setTaskSug(d.suggestions) }).catch(() => { if (ok) setTaskSug([]) })
     return () => { ok = false }
-  }, [mode, project, cls, sel.category, sel.name, sel.task, sel.instance, sel.seq, sel.shot])
+  }, [project, mode, sel.type, sel.name, sel.seq, sel.shot, sel.step, shotAnim])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!project || !entityOk || !sel.step || !sel.task) { setVariantSug([]); return }
+    let ok = true
+    api.suggestTokens({ project, field: 'variant', mode, ...entity, step: sel.step, task: sel.task })
+      .then(d => { if (ok) setVariantSug(d.suggestions) }).catch(() => { if (ok) setVariantSug([]) })
+    return () => { ok = false }
+  }, [project, mode, sel.type, sel.name, sel.seq, sel.shot, sel.step, sel.task])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const taskOptions = shotAnim
+    ? Object.keys(tokens.name ?? {}).sort()
+    : uniq([...tasksOfStep(tokens, sel.step, isShot), ...taskSug])
+  const variantOptions = uniq([...(shotAnim ? ANIM_STAGES : [DEFAULT_VARIANT]), ...variantSug])
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -623,18 +602,11 @@ function PublishComposer({ project, tokens, seqs, shots, mode, sel, dcc, onModeS
       />
       {mode === 'asset' ? (
         <>
-          <ModuleBox label={tr('Catégorie', 'Category')} info={TOKEN_INFO.category} value={sel.category} fixed options={[...ASSET_CATEGORIES]} onChange={v => onSelect('category', v)} />
+          <ModuleBox label="Type" info={TOKEN_INFO.type} value={sel.type} fixed options={tokens.type ?? []} onChange={v => onSelect('type', v)} />
           <ModuleBox
             label="Name" info={TOKEN_INFO.name} value={sel.name} options={names} onChange={v => onSelect('name', v)}
-            onArchiveOption={sel.category ? (v => onArchiveToken('name', v)) : undefined}
+            onArchiveOption={sel.type ? (v => onArchiveToken('name', v)) : undefined}
           />
-          <ModuleBox label="Task" info={TOKEN_INFO.task} value={sel.task} fixed options={ASSET_TASKS.map(t => t.value)} onChange={v => onSelect('task', v)} />
-          <ModuleBox
-            label="Instance" info={TOKEN_INFO.instance} value={sel.instance} options={instanceSug}
-            onChange={v => onSelect('instance', v)}
-            onArchiveOption={(sel.category && sel.name && sel.task) ? (v => onArchiveToken('instance', v)) : undefined}
-          />
-          <ModuleBox label={tr('Variante', 'Variant')} info={TOKEN_INFO.variante} value={sel.variante} options={varianteSug} onChange={v => onSelect('variante', v)} />
         </>
       ) : (
         <>
@@ -648,25 +620,30 @@ function PublishComposer({ project, tokens, seqs, shots, mode, sel, dcc, onModeS
             onChange={v => onSelect('shot', v)}
             onArchiveOption={sel.seq ? (v => onArchiveToken('shot', v)) : undefined}
           />
-          <ModuleBox label="Task" info={TOKEN_INFO.shotName} value={sel.name} fixed options={shotTasksFor(dcc)} onChange={v => onSelect('name', v)} />
-          {formatToken(sel.name) === 'ANIM' ? (
-            <ModuleBox label={tr('Perso', 'Character')} info={TOKEN_INFO.shotCharacter} value={sel.variante}
-              options={Object.keys(tokens.NAME ?? {}).sort()}
-              onChange={v => onSelect('variante', v)} />
-          ) : (
-            <ModuleBox label={tr('Variante', 'Variant')} info={TOKEN_INFO.shotVariante} value={sel.variante} options={varianteSug} onChange={v => onSelect('variante', v)} />
-          )}
         </>
       )}
+      <ModuleBox label="Step" info={isShot ? TOKEN_INFO.shotStep : TOKEN_INFO.step} value={sel.step} fixed options={steps} onChange={v => onSelect('step', v)} />
+      <ModuleBox
+        label={shotAnim ? tr('Perso', 'Character') : 'Task'} info={shotAnim ? TOKEN_INFO.shotCharacter : TOKEN_INFO.task}
+        value={sel.task} options={taskOptions} onChange={v => onSelect('task', v)}
+        onArchiveOption={(entityOk && sel.step && !shotAnim) ? (v => onArchiveToken('task', v)) : undefined}
+      />
+      <ModuleBox label={shotAnim ? tr('Étape', 'Stage') : tr('Variante', 'Variant')} info={shotAnim ? TOKEN_INFO.shotStage : TOKEN_INFO.variant}
+        value={sel.variant} options={variantOptions} onChange={v => onSelect('variant', v)} />
     </div>
   )
 }
 
 // ── Publisher ─────────────────────────────────────────────────────────────────
 
-// Character NAME of a shot animation token: DINGO_02 -> DINGO (U2).
+type TokenField = 'name' | 'task' | 'seq' | 'shot'
+interface TokenArchiveParams {
+  field: TokenField; type?: string; name?: string; step?: string; task?: string; seq?: string; shot?: string
+}
+
+// Character name of a shot animation task: dingo2 -> dingo (U2).
 function characterBase(token: string): string {
-  return token.replace(/_\d+$/, '')
+  return token.replace(/\d+$/, '')
 }
 
 // Session memory of the publish setup (2026-10-08): kept across page changes,
@@ -716,17 +693,18 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
     if (workPrefs.publisherSoft && dccEnabled(workPrefs.publisherSoft) && !location.state?.zbrushConnected) setDcc(workPrefs.publisherSoft)
   }, [prefsReady]) // eslint-disable-line react-hooks/exhaustive-deps
   const { project, setProject } = useProject()
-  const [tokens, setTokens]     = useState<Record<string, Record<string, string>>>({})
+  const [tokens, setTokens]     = useState<Partial<FluxTokens>>({})
 
   // Composer state
   const [mode, setMode]       = useSessionState<PublishMode>(PUB + 'mode', 'asset')
-  const [sel, setSel]         = useSessionState<ComposerSel>(PUB + 'sel', EMPTY_SEL)
+  const [sel, setSel]         = useSessionState<ComposerSel>(PUB + 'composer', EMPTY_SEL)
   const [seqs, setSeqs]   = useState<string[]>([])
   const [shots, setShots] = useState<string[]>([])
-  // Padding of new SEQ/SHOT labels, exposed by GET .../sequences (backend SEQ_SHOT_PADDING).
-  const [seqPad, setSeqPad] = useState(DEFAULT_SEQ_SHOT_PADDING)
-  const seqLabelOf  = useCallback((raw: string) => formatSeqLabel(raw, seqs, seqPad), [seqs, seqPad])
-  const shotLabelOf = useCallback((raw: string) => formatShotLabel(raw, shots, seqPad), [shots, seqPad])
+  // Padding of new seq / shot numbers, exposed by GET .../sequences (flux_naming padding).
+  const [padding, setPadding] = useState(DEFAULT_PADDING)
+  const [seqEpisodes, setSeqEpisodes] = useState<Record<string, string | null>>({})
+  const seqLabelOf  = useCallback((raw: string) => formatNumberLabel(raw, seqs, padding.seq), [seqs, padding])
+  const shotLabelOf = useCallback((raw: string) => formatNumberLabel(raw, shots, padding.shot), [shots, padding])
 
   // Export config (shared for all DCCs)
   const [exportExt, setExportExt]   = useSessionState(PUB + 'exportExt', '.abc')
@@ -796,7 +774,7 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
   // Local-file source: multiple files can be picked at once (texture sets). The
   // first also fills sourcePath so the single-file path/name UI still works.
   const [localFiles, setLocalFiles]   = useSessionState<string[]>(PUB + 'localFiles', [])
-  // Autogroup: derive each file's INSTANCE (map token) from its filename so a
+  // Autogroup: derive each file's task (map token) from its filename so a
   // whole texture set publishes into one folder per map. Off = one instance for all.
   const [autoGroup, setAutoGroup]     = useSessionState(PUB + 'autoGroup', true)
   // Local file: publish the .tx of a texture instead of the image (lighter publish).
@@ -933,14 +911,12 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
   const [usdShotDepartments, setUsdShotDepartments] = useState(USD_SHOT_DEPARTMENTS_FALLBACK)
   useEffect(() => {
     api.getUsdDepartments().then(d => {
-      setUsdDepartments(d.tasks)
-      if (d.shot_tasks) setUsdShotDepartments(d.shot_tasks)
+      setUsdDepartments(d.steps)
+      if (d.shot_steps) setUsdShotDepartments(d.shot_steps)
     }).catch(() => {})
   }, [])
-  const usdContribution = mode === 'asset'
-    ? usdDepartments[sel.task]
-    : usdShotDepartments[formatToken(sel.name)]
-  // FLUX writes the layered USD by default for a task that has a department.
+  const usdContribution = mode === 'asset' ? usdDepartments[sel.step] : usdShotDepartments[sel.step]
+  // FLUX writes the layered USD by default for a step that has a department.
   const usdLayers = (fluxWriter ?? !!usdContribution) && !!usdContribution
   // The look department is written by its own exporter (materials, no geometry).
   const usdLook = usdLayers && usdContribution?.writer === 'look'
@@ -951,7 +927,7 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
   // Only for a USD format: a .ma / .mb / .fbx / .abc of the same task exports the scene
   // (or the selection) as usual, with that format's own options.
   const usdPreset: UsdPreset | null = usdLayers && ['.usd', '.usda', '.usdc'].includes(exportExt)
-    ? presetForTask(mode === 'asset' ? sel.task : formatToken(sel.name), mode === 'shot') : null
+    ? presetForStep(sel.step, mode === 'shot') : null
   const [usdPresetOpts, setUsdPresetOpts] = useSessionState(PUB + 'usdPresetOpts', defaultPresetOptions)
   const [usdPreview, setUsdPreview] = useState<MayaUsdPreview | null>(null)
   const [usdPreviewBusy, setUsdPreviewBusy] = useState(false)
@@ -972,16 +948,16 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
   // Ghost-token archive flow (composer cross): confirmation before moving the
   // token's folder to ARCHIVE/ and dropping it from tokens.json.
   const [tokenArchive, setTokenArchive] = useState<{
-    field: 'name' | 'instance' | 'seq' | 'shot'
-    params: { field: 'name' | 'instance' | 'seq' | 'shot'; class_token?: string; name?: string; task?: string; instance?: string; seq?: string; shot?: string }
+    field: TokenField
+    params: TokenArchiveParams
     label: string
     info: { rel_path: string; exists: boolean; file_count: number } | null
     busy: boolean
   } | null>(null)
 
   const requestTokenArchive = useCallback((
-    field: 'name' | 'instance' | 'seq' | 'shot',
-    params: { field: 'name' | 'instance' | 'seq' | 'shot'; class_token?: string; name?: string; task?: string; instance?: string; seq?: string; shot?: string },
+    field: TokenField,
+    params: TokenArchiveParams,
     label: string,
   ) => {
     setTokenArchive({ field, params, label, info: null, busy: false })
@@ -1021,7 +997,7 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
   useEffect(() => {
     if (!project || mode !== 'shot') { setSeqs([]); return }
     api.getSequences(project)
-      .then(d => { setSeqs(d.sequences); if (d.padding && d.padding > 0) setSeqPad(d.padding) })
+      .then(d => { setSeqs(d.sequences); setSeqEpisodes(d.episodes ?? {}); if (d.padding) setPadding(d.padding) })
       .catch(() => setSeqs([]))
   }, [project, mode])
 
@@ -1213,50 +1189,57 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
   const handleSelect = useCallback((key: string, value: string) => {
     setSel(prev => {
       const next = { ...prev, [key]: value }
-      if (key === 'category') next.name = ''   // asset names depend on the category
-      if (key === 'seq')      next.shot = ''
+      if (key === 'type') next.name = ''     // asset names depend on the type
+      if (key === 'seq')  next.shot = ''
+      if (key === 'step') { next.task = ''; next.variant = '' }   // tasks are per step
       return next
     })
   }, [])
 
   // ── Filename assembly ───────────────────────────────────────────────────────
-  // Asset: CLASS_TASK_NAME_INSTANCE[_VARIANTE] · Shot: NAME_SEQ_SHOT_VARIANTE
+  // ADR 0097 base (no version): asset {project}_{type}_{name}_{step}_{task}_{variant},
+  // shot {project}[_ep{ep}]_sq{seq}_sh{shot}_{step}_{task}_{variant}. An empty task is the
+  // step's default task, an empty variant is main. '' while a slot is missing.
 
-  const buildFilename = useCallback((): string => {
-    if (mode === 'asset') {
-      const cls  = CATEGORY_TO_CLASS[sel.category] ?? formatToken(sel.category)
-      const inst = formatToken(sel.instance) || 'null'
-      const varr = formatToken(sel.variante)
-      let base = `${cls}_${sel.task}_${formatToken(sel.name)}_${inst}`
-      if (varr) base += `_${varr}`
-      return base
+  const composeBase = useCallback((taskOverride?: string): string => {
+    const isShot = mode === 'shot'
+    const task = formatToken(taskOverride ?? sel.task) || tasksOfStep(tokens, sel.step, isShot)[0] || sel.step
+    const variant = formatToken(sel.variant) || DEFAULT_VARIANT
+    if (!project || !sel.step) return ''
+    if (!isShot) {
+      if (!sel.type || !formatToken(sel.name)) return ''
+      return getBaseName(buildAssetFilename(project, sel.type, sel.name, sel.step, task, variant))
     }
-    const varr = formatToken(sel.variante) || 'null'
-    // ADR 0019: SEQ_SHOT_TASK[_VARIANTE] — the department sits where an asset has its TYPE.
-    return `${seqLabelOf(sel.seq)}_${shotLabelOf(sel.shot)}_${formatToken(sel.name)}_${varr}`
-  }, [mode, sel, seqLabelOf, shotLabelOf])
+    const seq = seqLabelOf(sel.seq), shot = shotLabelOf(sel.shot)
+    if (!seq || !shot) return ''
+    return getBaseName(buildShotFilename(project, seq, shot, sel.step, task, variant, LAST_LABEL, '', seqEpisodes[seq] ?? ''))
+  }, [project, mode, sel, tokens, seqLabelOf, shotLabelOf, seqEpisodes])
+  const buildFilename = useCallback(() => composeBase(), [composeBase])
+
+  // Task of one file of a multi-file set: composer task + map token (autogroup) or stem.
+  const multiTask = useCallback((f: string): string =>
+    formatToken(`${sel.task} ${(mode === 'asset' && autoGroup) ? mapSuffix(f) : fileStem(f)}`), [sel.task, mode, autoGroup])
 
   // ── Token / folder pre-creation before publish ─────────────────────────────
 
   const createNewTokens = useCallback(async () => {
     if (mode === 'shot') {
       const seqLabel = seqLabelOf(sel.seq)
-      const seqNum   = parseInt(seqLabel.replace(/[^0-9]/g, ''), 10)
+      const seqNum   = parseInt(seqLabel, 10)
       if (!isNaN(seqNum) && !seqs.includes(seqLabel)) {
         try { await api.createSequence(project, seqNum); const d = await api.getSequences(project); setSeqs(d.sequences) } catch { /* may exist */ }
       }
       const shotLabel = shotLabelOf(sel.shot)
-      const shotNum   = parseInt(shotLabel.replace(/[^0-9]/g, ''), 10)
+      const shotNum   = parseInt(shotLabel, 10)
       if (!isNaN(seqNum) && !isNaN(shotNum) && !shots.includes(shotLabel)) {
         try { await api.createShot(project, seqNum, shotNum); const d = await api.getShots(project, seqLabel); setShots(d.shots.map(s => s.split('/')[1] ?? s)) } catch { /* may exist */ }
       }
       return
     }
-    // asset mode — create the asset folder if the name is new for this category
-    const cls  = CATEGORY_TO_CLASS[sel.category] ?? ''
+    // asset mode: create the asset folder if the name is new for this type
     const name = formatToken(sel.name)
-    if (name && cls) {
-      try { await api.createAsset(project, cls, name) } catch { /* may already exist */ }
+    if (name && sel.type) {
+      try { await api.createAsset(project, sel.type, name) } catch { /* may already exist */ }
     }
   }, [mode, project, sel, seqs, shots, seqLabelOf, shotLabelOf])
 
@@ -1285,8 +1268,8 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
 
   // Character instances in Maya (U2): listed as soon as a shot animation of a
   // character is being published, every instance ticked by default.
-  const shotCharName = mode === 'shot' && formatToken(sel.variante) && formatToken(sel.variante) !== 'null'
-    ? characterBase(formatToken(sel.variante)) : ''
+  const shotCharName = mode === 'shot' && sel.step === 'anim' && formatToken(sel.task)
+    ? characterBase(formatToken(sel.task)) : ''
   const instancePicker = dcc === 'Maya' && mode === 'shot' && usdLayers && usdPreset === 'anim'
     && ['.usd', '.usda', '.usdc'].includes(exportExt) && !!shotCharName
   const loadInstances = useCallback(async (quiet: boolean) => {
@@ -1370,15 +1353,12 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
     if (!project) { toast.error(tr('Sélectionne un projet', 'Select a project')); return }
     const animOn = animCapable && animRange
     const seqOn = seqCapable && isSequence
-    // Shot animation (SEQ_SHOT_ANIM_<NAME>): the 4th token is the animated character.
-    const shotCharacter = mode === 'shot'
-      ? (formatToken(sel.variante) && formatToken(sel.variante) !== 'null' ? formatToken(sel.variante) : '')
-      : null
+    // Shot animation: the task slot is the animated character.
+    const shotCharacter = mode === 'shot' ? formatToken(sel.task) : null
 
     const filename = buildFilename()
-    const parts = filename.split('_').filter(Boolean)
-    if (parts.length < 4) {
-      toast.error(mode === 'asset' ? tr('Complète Catégorie, Name et Task', 'Fill in Category, Name and Task') : tr('Complète Sequence, Shot et Name', 'Fill in Sequence, Shot and Name'))
+    if (!filename) {
+      toast.error(mode === 'asset' ? tr('Complète Type, Name et Step', 'Fill in Type, Name and Step') : tr('Complète Sequence, Shot et Step', 'Fill in Sequence, Shot and Step'))
       return
     }
 
@@ -1406,8 +1386,8 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
           return
         }
         if (usdLayers && ['.usd', '.usda', '.usdc'].includes(exportExt)) {
-          const assetName = shotCharacter ?? (formatToken(sel.name) || parts[2])
-          if (!assetName) { toast.error(tr('Choisis le perso animé (4e case)', 'Pick the animated character (4th field)')); return }
+          const assetName = shotCharacter ?? formatToken(sel.name)
+          if (!assetName) { toast.error(tr('Choisis le perso animé (case Perso)', 'Pick the animated character (Character field)')); return }
           // Preset options (ADR 0034): Maya runs the preset sweep (model / rig / anim).
           const presetOptions = usdPreset && usdPreset !== 'look'
             ? { preset: usdPreset, ...usdPresetOpts[usdPreset] } : undefined
@@ -1416,8 +1396,7 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
             // One shot animation per ticked instance, from the meshes under its node.
             const charName = characterBase(assetName)
             for (const it of picked) {
-              const token = it.instance === 1 ? charName : `${charName}_${String(it.instance).padStart(2, '0')}`
-              const fn = `${seqLabelOf(sel.seq)}_${shotLabelOf(sel.shot)}_${formatToken(sel.name)}_${token}`
+              const fn = composeBase(it.instance === 1 ? charName : `${charName}${it.instance}`)
               try {
                 const r = await api.exportMayaLightUsd({
                   project_name: project, asset: charName, filename: fn, root: it.node,
@@ -1488,8 +1467,8 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
           return
         }
         if (usdLayers && ['.usd', '.usda', '.usdc'].includes(exportExt)) {
-          const assetName = shotCharacter ?? (formatToken(sel.name) || parts[2])
-          if (!assetName) { toast.error(tr('Choisis le perso animé (4e case)', 'Pick the animated character (4th field)')); return }
+          const assetName = shotCharacter ?? formatToken(sel.name)
+          if (!assetName) { toast.error(tr('Choisis le perso animé (case Perso)', 'Pick the animated character (Character field)')); return }
           const res = await api.exportHoudiniLightUsd({
             project_name: project,
             asset:        assetName,
@@ -1585,16 +1564,16 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
           return
         }
         if (mode !== 'asset') {
-          toast.error(tr('Le texturing se publie en mode Asset (Catégorie / Task / Name)', 'Texturing publishes in Asset mode (Category / Task / Name)'))
+          toast.error(tr('Le texturing se publie en mode Asset (Type / Name / Step)', 'Texturing publishes in Asset mode (Type / Name / Step)'))
           return
         }
         // Tokens from the asset composer (same derivation as buildFilename).
         const tokens = {
           project_name: project,
-          class_token:  CATEGORY_TO_CLASS[sel.category] ?? formatToken(sel.category),
-          task_token:   sel.task,
-          name_token:   formatToken(sel.name),
-          instance:     formatToken(sel.instance) || 'null',
+          type:         sel.type,
+          name:         formatToken(sel.name),
+          step:         sel.step,
+          variant:      formatToken(sel.variant) || undefined,
           file_format:  exportExt.replace('.', ''),
           description:  description || undefined,
           user:         settings?.username ?? undefined,
@@ -1641,7 +1620,7 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
           return
         }
         if (mode !== 'asset') {
-          toast.error(tr('Designer se publie en mode Asset (Catégorie / Task / Name)', 'Designer publishes in Asset mode (Category / Task / Name)'))
+          toast.error(tr('Designer se publie en mode Asset (Type / Name / Step)', 'Designer publishes in Asset mode (Type / Name / Step)'))
           return
         }
         const picked = designerGraphs.filter(g => graphChecked.has(g.key))
@@ -1659,10 +1638,10 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
         }
         const res = await api.publishDesignerBridge({
           project_name: project,
-          class_token:  CATEGORY_TO_CLASS[sel.category] ?? formatToken(sel.category),
-          task_token:   sel.task,
-          name_token:   formatToken(sel.name),
-          instance:     formatToken(sel.instance) || 'null',
+          type:         sel.type,
+          name:         formatToken(sel.name),
+          step:         sel.step,
+          variant:      formatToken(sel.variant) || undefined,
           graphs:       graphs.length ? graphs : undefined,
           file_format:  exportExt.replace('.', ''),
           size:         designerOpts.size ? Number(designerOpts.size) : undefined,
@@ -1706,23 +1685,13 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
           return
         }
         const multi = files.length > 1
-        const cls   = CATEGORY_TO_CLASS[sel.category] ?? formatToken(sel.category)
         // Each source keeps any name; the destination name is composed from the
-        // token composer. For a multi-file set, each file gets a DISTINCT instance
-        // so they never collapse onto one version: autogroup → the map token from
-        // the filename (Mesh_BCol → BCOL); bypass → the file's own stem.
+        // token composer. For a multi-file set, each file gets a DISTINCT task (the
+        // composer task + the map token from the filename, Mesh_BCol -> bcol; bypass:
+        // the file's own stem) so they never collapse onto one version.
         const targetFor = (f: string): string => {
           if (!multi) return (nameOverride && nameOverride.trim()) || buildFilename()
-          // Multi-file set: every file lands under the composer INSTANCE, distinguished
-          // by a suffix. Autogroup -> canonical map token (basecolor->BCOL, nrm->NORM...),
-          // else the file stem. The instance the artist typed is always honoured.
-          const distinct = (mode === 'asset' && autoGroup) ? mapSuffix(f) : formatToken(fileStem(f))
-          if (mode === 'asset') {
-            const inst = formatToken(sel.instance) || 'null'
-            const varr = formatToken(sel.variante)
-            return `${cls}_${sel.task}_${formatToken(sel.name)}_${inst}_${distinct}` + (varr ? `_${varr}` : '')
-          }
-          return `${formatToken(sel.name)}_${seqLabelOf(sel.seq)}_${shotLabelOf(sel.shot)}_${distinct}`
+          return composeBase(multiTask(f))
         }
         // Publish one file; ok + what the publish also wrote (.tx, USD proxy).
         const publishOne = async (f: string, target: string): Promise<{ ok: boolean; tx: number; proxy: boolean; message: string }> => {
@@ -2079,15 +2048,15 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
               onModeSwitch={handleModeSwitch}
               onSelect={handleSelect}
               onArchiveToken={(field, value) => {
-                const cls = CATEGORY_TO_CLASS[sel.category] ?? formatToken(sel.category)
                 if (field === 'name') {
-                  requestTokenArchive('name', { field: 'name', class_token: cls, name: value }, `NAME · ${value}`)
-                } else if (field === 'instance') {
-                  requestTokenArchive('instance', { field: 'instance', class_token: cls, name: sel.name, task: sel.task, instance: value }, `INSTANCE · ${value}`)
+                  requestTokenArchive('name', { field: 'name', type: sel.type, name: value }, `name · ${value}`)
+                } else if (field === 'task') {
+                  const entity = mode === 'asset' ? { type: sel.type, name: sel.name } : { seq: sel.seq, shot: sel.shot }
+                  requestTokenArchive('task', { field: 'task', ...entity, step: sel.step, task: value }, `task · ${sel.step}/${value}`)
                 } else if (field === 'seq') {
-                  requestTokenArchive('seq', { field: 'seq', seq: value }, `SEQ · ${value}`)
+                  requestTokenArchive('seq', { field: 'seq', seq: value }, `seq · ${value}`)
                 } else {
-                  requestTokenArchive('shot', { field: 'shot', seq: sel.seq, shot: value }, `SHOT · ${sel.seq}/${value}`)
+                  requestTokenArchive('shot', { field: 'shot', seq: sel.seq, shot: value }, `shot · ${sel.seq}/${value}`)
                 }
               }}
             />
@@ -2231,7 +2200,7 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
                 )}
 
                 {/* Multi-file set: list + autogroup toggle. Every file publishes UNDER
-                    the composer INSTANCE; autogroup distinguishes them by canonical map
+                    the composer task; autogroup distinguishes them by canonical map
                     token (basecolor->BCOL...), else by the file stem. */}
                 {localFiles.length > 1 && (
                   <div style={{ marginTop: 8, border: '1px solid var(--rule-2)', borderRadius: 6, background: 'var(--paper-2)', padding: '8px 10px' }}>
@@ -2249,10 +2218,10 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
                     </div>
                     <div style={{ maxHeight: 120, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
                       {localFiles.map(f => {
-                        const distinct = (mode === 'asset' && autoGroup) ? mapSuffix(f) : formatToken(fileStem(f))
+                        const distinct = multiTask(f)
                         const instLabel = mode === 'asset'
-                          ? (formatToken(sel.instance) || 'null')
-                          : `${seqLabelOf(sel.seq)}/${shotLabelOf(sel.shot)}`
+                          ? `${sel.type}/${formatToken(sel.name)}/${sel.step}`
+                          : `${seqLabelOf(sel.seq)}/${shotLabelOf(sel.shot)}/${sel.step}`
                         return (
                           <div key={f} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 10.5, fontFamily: 'var(--mono)', color: 'var(--ink-3)' }}>
                             <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fileStem(f)}</span>
@@ -2358,7 +2327,7 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {presetEntries(mode === 'asset' ? usdDepartments : usdShotDepartments).map(([task, info]) => (
                   <Pill key={task}
-                    active={usdLayers && (mode === 'asset' ? sel.task : formatToken(sel.name)) === task
+                    active={usdLayers && sel.step === task
                       && ['.usd', '.usda', '.usdc'].includes(exportExt)}
                     style={{ cursor: 'pointer' }}>
                     <span title={info.what}
@@ -2909,17 +2878,17 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
                     </PopoverTrigger>
                     <PopoverContent side="bottom" align="start" style={{ width: 320, fontSize: 11, color: 'var(--ink-2)', lineHeight: 1.5, display: 'block' }}>
                   {usdOk && mode === 'shot' && (usdPreset === 'camera' || usdPreset === 'light') ? (<>
-                    {tr(`TASK ${formatToken(sel.name)} du plan : ${contribution.what}, avec la plage d'images et les fps.`,
-                        `Shot TASK ${formatToken(sel.name)}: ${contribution.what}, with the frame range and the fps.`)}
+                    {tr(`Step ${sel.step} du plan : ${contribution.what}, avec la plage d'images et les fps.`,
+                        `Shot step ${sel.step}: ${contribution.what}, with the frame range and the fps.`)}
                     {on
                       ? (usdPreset === 'camera'
                         ? tr(' FLUX écrit les caméras sous /cameras (persp / top / front / side ignorées), rien d\'autre.', ' FLUX writes the cameras under /cameras (persp / top / front / side ignored), nothing else.')
                         : tr(' FLUX écrit les lumières sous /lights (UsdLux), rien d\'autre. Remplace le light rig LIGHT publié depuis Houdini.', ' FLUX writes the lights under /lights (UsdLux), nothing else. Replaces the LIGHT light rig published from Houdini.'))
                       : tr(` ${dcc} écrit le fichier tel quel (structure non garantie).`, ` ${dcc} writes the file as is (structure not guaranteed).`)}
                   </>) : usdOk && mode === 'shot' ? (<>
-                    {tr(`TASK ${formatToken(sel.name)} du plan : ${contribution.what}, avec la plage d'images et les fps.`,
-                        `Shot TASK ${formatToken(sel.name)}: ${contribution.what}, with the frame range and the fps.`)}
-                    {' '}{tr('Le 4e token est le perso animé', 'The 4th token is the animated character')} (<span style={{ fontFamily: 'var(--mono)' }}>SEQ_SHOT_ANIM_NAME</span>){tr(' ;', ';')}
+                    {tr(`Step ${sel.step} du plan : ${contribution.what}, avec la plage d'images et les fps.`,
+                        `Shot step ${sel.step}: ${contribution.what}, with the frame range and the fps.`)}
+                    {' '}{tr('La task est le perso animé', 'The task is the animated character')} (<span style={{ fontFamily: 'var(--mono)' }}>proj_sq010_sh0010_anim_dingo_block</span>){tr(' ;', ';')}
                     {' '}{tr(`sélectionne son rig dans ${dcc}.`, `select its rig in ${dcc}.`)}
                     {on
                       ? tr(" FLUX écrit /NAME/skel/Anim seul : le squelette et la géo viennent de l'asset.", ' FLUX writes /NAME/skel/Anim only: the skeleton and the geo come from the asset.')
@@ -2941,10 +2910,10 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
                       : tr(` ${dcc} écrit le fichier tel quel (matériaux, blend shapes… mais structure non garantie).`, ` ${dcc} writes the file as is (materials, blend shapes… but structure not guaranteed).`)}
                   </>) : (
                     mode === 'shot'
-                      ? tr(`TASK ${formatToken(sel.name) || '—'} : FLUX écrit l'ANIM, les caméras (LAYOUT) et les lumières (LIGHT) d'un plan. ${dcc} écrit le fichier.`,
-                           `TASK ${formatToken(sel.name) || '(none)'}: FLUX writes the ANIM, the cameras (LAYOUT) and the lights (LIGHT) of a shot. ${dcc} writes the file.`)
-                      : tr(`TASK ${sel.task || '—'} : pas de département USD (GEO, SHADING, RIG ou ANIM). ${dcc} écrit le fichier.`,
-                           `TASK ${sel.task || '(none)'}: no USD department (GEO, SHADING, RIG or ANIM). ${dcc} writes the file.`)
+                      ? tr(`Step ${sel.step || '—'} : FLUX écrit l'anim, les caméras (layout) et les lumières (light) d'un plan. ${dcc} écrit le fichier.`,
+                           `Step ${sel.step || '(none)'}: FLUX writes the anim, the cameras (layout) and the lights (light) of a shot. ${dcc} writes the file.`)
+                      : tr(`Step ${sel.step || '—'} : pas de département USD (geo, shading, rig ou anim). ${dcc} écrit le fichier.`,
+                           `Step ${sel.step || '(none)'}: no USD department (geo, shading, rig or anim). ${dcc} writes the file.`)
                   )}
                     </PopoverContent>
                   </Popover>
@@ -2961,7 +2930,7 @@ function PublisherPage({ onReset }: { onReset: () => void }) {
         <div title={tr('Fichier publié', 'Published file')} style={{ flex: 1, minWidth: 0, fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--ink-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {dcc === 'Fichier local' && localFiles.length > 1
             ? tr(`${localFiles.length} fichiers`, `${localFiles.length} files`)
-            : (seqCapable && isSequence) ? `${filename}_v001/${filename}_v001.$F4${exportExt}` : `${filename}_LAST${dcc === 'Fichier local' ? '' : exportExt}`}
+            : (seqCapable && isSequence) ? `v001/${filename}_v001.$F4${exportExt}` : `${filename}_${LAST_LABEL}${dcc === 'Fichier local' ? '' : exportExt}`}
         </div>
         {publishing && queueWaiting > 0 && (
           <span style={{ fontSize: 11, color: 'var(--ink-4)', whiteSpace: 'nowrap' }}>

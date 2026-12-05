@@ -92,7 +92,6 @@ class LopImportRoute(unittest.IsolatedAsyncioTestCase):
             f.write_bytes(b"x")
             with mock.patch("core.paths.get_project_path", return_value=Path(tmp)), \
                  mock.patch("flux_actions.switch.portable_paths_enabled", return_value=False), \
-                 mock.patch.object(dcc_router, "_refuse_legacy"), \
                  mock.patch("dcc.houdini.houdini_import.import_into_lop",
                             return_value={"ok": True, "result": {"handled": True}}) as imp:
                 req = dcc_router.HoudiniLopImportRequest(project="P", rel_path="geo/box.abc", mode="payload")

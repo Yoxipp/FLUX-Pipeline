@@ -2,8 +2,8 @@
 #
 # Same flow as Painter / Designer: FLUX tells the bridge to export the open project
 # into a temp dir (Alembic, OBJ, FBX, USD, GLB, and optionally the .zprj source), then
-# ingests each written file under the name the Publisher composed (asset
-# <CLASS>_<TASK>_<NAME>_<INSTANCE>[_<VARIANTE>] or shot <SEQ>_<SHOT>_<TASK>_<VARIANTE>),
+# ingests each written file under the name the Publisher composed (ADR 0097: asset
+# {project}_{type}_{name}_{step}_{task}_{variant} or shot {project}_sq{seq}_sh{shot}_{step}_{task}_{variant}),
 # through the tested publish_file. Side files an OBJ drags along (.mtl, textures) are
 # left out: FLUX publishes one file per format.
 #

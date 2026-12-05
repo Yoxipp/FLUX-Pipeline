@@ -1,4 +1,4 @@
-# test_library_import.py — USD library + free path sources of the Houdini importer HDA.
+# test_library_import.py — USD library + free path sources of the Houdini importer HDA (ADR 0097).
 
 from __future__ import annotations
 
@@ -13,110 +13,114 @@ try:
 except ImportError:  # pragma: no cover
     Usd = None
 
+from core import tokens_store as tok
 from features.importer import library_import
+from flux_naming import layout
 from flux_naming import tokens as naming_tokens
 
+_HERO = {"project": "proj", "type": "char", "name": "hero"}
+_PARK = {"project": "proj", "type": "set", "name": "park"}
 
-def _lib(tmp: Path) -> dict:
-    comp_dir = tmp / "assets" / "chara" / "HERO" / "usd"
-    (comp_dir / "HERO_v002").mkdir(parents=True)
-    (comp_dir / "HERO_v002" / "HERO.usda").write_text("#usda 1.0\n", encoding="utf-8")
-    (comp_dir / "HERO_LAST.usda").write_text("#usda 1.0\n", encoding="utf-8")
-    asm = tmp / "usd" / "assembly"
-    asm.mkdir(parents=True)
-    (asm / "TOWN.usda").write_text("#usda 1.0\n", encoding="utf-8")
-    (asm / "PARK" / "PARK_v003").mkdir(parents=True)
-    (asm / "PARK" / "PARK_v003" / "PARK.usda").write_text("#usda 1.0\n", encoding="utf-8")
-    (asm / "PARK" / "PARK_LAST.usda").write_text("#usda 1.0\n", encoding="utf-8")
+
+def _touch(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#usda 1.0\n", encoding="utf-8")
+    return path
+
+
+def _lib(project: Path) -> dict:
+    """Product files on disk (ADR 0097) + what build_library reports for them."""
+    for ver in ("v002", "last"):
+        _touch(layout.product_file(project, _HERO, "component", ver))
+    for ver in ("v003", "last"):
+        _touch(layout.product_file(project, _PARK, "assembly", ver))
     return {
-        "components": [{"name": "HERO", "class": "CHAR", "dir": str(comp_dir), "last": str(comp_dir / "HERO_LAST.usda"),
-                        "versions": ["v001", "v002"]}],
-        "assemblies": [{"name": "TOWN", "file": str(asm / "TOWN.usda"), "instances": [], "legacy": True},
-                       {"name": "PARK", "file": str(asm / "PARK" / "PARK_LAST.usda"), "instances": [],
-                        "legacy": False, "versions": ["v001", "v003"]}],
+        "components": [{"name": "hero", "type": "char", "versions": ["v001", "v002"],
+                        "last": str(layout.product_file(project, _HERO, "component"))}],
+        "assemblies": [{"name": "park", "type": "set", "instances": [], "versions": ["v001", "v003"]}],
     }
 
 
 class LibraryImport(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="flux_libimp_"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="flux_libimp_")) / "proj"
+        self.tmp.mkdir()
+        self.addCleanup(shutil.rmtree, self.tmp.parent, True)
+        tokens = naming_tokens.build_default_tokens()
+        tokens["type"].append("set")
+        tokens["name"].update({"hero": "char", "park": "set"})
+        tok.save_tokens(self.tmp, tokens)
         self.lib = _lib(self.tmp)
         patcher = mock.patch("features.usd_assembler.library.build_library", return_value=self.lib)
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def tearDown(self):
-        shutil.rmtree(self.tmp, ignore_errors=True)
-
     def test_items_list_components_then_assemblies_with_versions(self):
         items = library_import.library_items(self.tmp)
-        self.assertEqual([i["key"] for i in items], ["component:HERO", "assembly:TOWN", "assembly:PARK"])
-        self.assertEqual(items[0]["versions"], ["LAST", "v002", "v001"])
-        self.assertEqual(items[2]["versions"], ["LAST", "v003", "v001"])
+        self.assertEqual([i["key"] for i in items], ["component:hero", "assembly:park"])
+        self.assertEqual(items[0]["versions"], ["last", "v002", "v001"])
+        self.assertEqual(items[1]["versions"], ["last", "v003", "v001"])
         # Type / Classe / Sequence menus of the importer (2026-09-19).
-        self.assertEqual([(i["kind"], i["name"]) for i in items],
-                         [("asset", "HERO"), ("decor", "TOWN"), ("decor", "PARK")])
-        self.assertEqual(items[0]["class"], "CHAR")
+        self.assertEqual([(i["kind"], i["name"], i["type"]) for i in items],
+                         [("asset", "hero", "char"), ("decor", "park", "set")])
 
-    def test_resolve_last_frozen_and_assembly(self):
-        last = library_import.resolve_library_item(self.tmp, "component:HERO", "LAST")
-        self.assertTrue(last["ok"])
-        self.assertTrue(last["path"].endswith("HERO_LAST.usda"))
-        v2 = library_import.resolve_library_item(self.tmp, "component:HERO", "v002")
-        self.assertTrue(v2["path"].endswith(str(Path("HERO_v002") / "HERO.usda")))
-        self.assertTrue(library_import.resolve_library_item(self.tmp, "assembly:TOWN")["ok"])
-
-    def test_resolve_frozen_assembly(self):
-        r = library_import.resolve_library_item(self.tmp, "assembly:PARK", "v003")
-        self.assertTrue(r["ok"], r)
-        self.assertTrue(r["path"].endswith(str(Path("PARK_v003") / "PARK.usda")))
-        # A legacy flat assembly has a single file whatever the version asked.
-        self.assertTrue(library_import.resolve_library_item(self.tmp, "assembly:TOWN", "v002")["ok"])
+    def test_resolve_last_and_frozen_versions(self):
+        last = library_import.resolve_library_item(self.tmp, "component:hero")
+        self.assertTrue(last["ok"], last)
+        self.assertEqual(Path(last["path"]), layout.product_file(self.tmp, _HERO, "component", "last"))
+        v2 = library_import.resolve_library_item(self.tmp, "component:hero", "v002")
+        self.assertEqual(Path(v2["path"]).relative_to(self.tmp).as_posix(),
+                         "assets/char/hero/usd/component/v002/proj_char_hero_component_v002.usda")
+        park = library_import.resolve_library_item(self.tmp, "assembly:park", "v003")
+        self.assertEqual((park["ok"], park["kind"]), (True, "assembly"))
+        self.assertEqual(Path(park["path"]), layout.product_file(self.tmp, _PARK, "assembly", "v003"))
 
     def test_importer_source_library_entries(self):
-        comp = self.tmp / "assets" / "chara" / "HERO" / "usd"
         src = library_import.importer_source_for_file
-        self.assertEqual(src(self.tmp, comp / "HERO_LAST.usda"),
-                         {"source_mode": "library", "lib_item": "component:HERO", "lib_version": "LAST"})
-        self.assertEqual(src(self.tmp, comp / "HERO_v002" / "HERO.usda")["lib_version"], "v002")
-        park = self.tmp / "usd" / "assembly" / "PARK"
-        self.assertEqual(src(self.tmp, park / "PARK_v003" / "PARK.usda"),
-                         {"source_mode": "library", "lib_item": "assembly:PARK", "lib_version": "v003"})
-        self.assertEqual(src(self.tmp, self.tmp / "usd" / "assembly" / "TOWN.usda")["lib_item"], "assembly:TOWN")
+        self.assertEqual(src(self.tmp, layout.product_file(self.tmp, _HERO, "component")),
+                         {"source_mode": "library", "lib_item": "component:hero", "lib_version": "last"})
+        self.assertEqual(src(self.tmp, layout.product_file(self.tmp, _HERO, "component", "v002"))["lib_version"],
+                         "v002")
+        self.assertEqual(src(self.tmp, layout.product_file(self.tmp, _PARK, "assembly", "v003")),
+                         {"source_mode": "library", "lib_item": "assembly:park", "lib_version": "v003"})
+        # A product name outside its product folder is a free file.
+        stray = _touch(self.tmp / "tmp" / "proj_char_hero_component_v002.usda")
+        self.assertEqual(src(self.tmp, stray)["source_mode"], "file")
 
-    def test_component_folder_is_not_a_task(self):
-        # <NAME>/usd holds the generated asset (ADR 0018): it must not look like a TYPE.
-        from core import tokens_store as tok
+    def test_component_folder_is_not_a_step(self):
+        # assets/{type}/{name}/usd holds the generated asset (ADR 0018/0097): never a step.
         from features.importer.importer_resolve import path_to_tokens
 
-        tokens = naming_tokens.build_default_tokens()
-        tokens["NAME"]["HERO"] = "assets/chara/HERO"
-        tok.save_tokens(self.tmp, tokens)
-        rel = ["assets", "chara", "HERO", "usd", "HERO_v002", "HERO.usda"]
-        self.assertEqual(path_to_tokens(self.tmp, rel),
-                         {"CLASS": "CHAR", "TYPE": "", "NAME": "HERO", "INSTANCE": ""})
-        self.assertEqual(path_to_tokens(self.tmp, ["assets", "chara", "HERO", "rig", "null"])["TYPE"], "RIG")
+        rel = ["assets", "char", "hero", "usd", "component", "v002", "proj_char_hero_component_v002.usda"]
+        tok = path_to_tokens(self.tmp, rel)
+        self.assertEqual((tok["type"], tok["name"], tok["step"]), ("char", "hero", ""))
+        tok = path_to_tokens(self.tmp, ["assets", "char", "hero", "rig", "rig", "main", "v004", "x.usd"])
+        self.assertEqual((tok["step"], tok["task"], tok["variant"], tok["version"]),
+                         ("rig", "rig", "main", "v004"))
 
     def test_importer_source_tokens_only_when_they_resolve_to_the_file(self):
-        folder = self.tmp / "assets" / "chara" / "HERO" / "rig" / "null"
-        root = folder / "CHAR_RIG_HERO_null_v004" / "CHAR_RIG_HERO_null.usd"
-        skel = root.with_name("CHAR_RIG_HERO_null_skel.usd")
-        tok = {"CLASS": "CHAR", "TYPE": "RIG", "NAME": "HERO", "INSTANCE": "NULL"}
-        with mock.patch("features.importer.importer_resolve.path_to_tokens", return_value=tok), \
-             mock.patch("features.importer.importer_resolve.resolve_import_path",
+        base = "proj_char_hero_rig_rig_main"
+        root = self.tmp / "assets" / "char" / "hero" / "rig" / "rig" / "main" / "v004" / f"{base}_v004.usd"
+        skel = root.with_name(f"{base}_v004_skel.usd")
+        with mock.patch("features.importer.importer_resolve.resolve_import_path",
                         return_value={"ok": True, "path": str(root)}) as res:
             self.assertEqual(library_import.importer_source_for_file(self.tmp, root), {
-                "source_mode": "tokens", "flux_class": "CHAR", "flux_type": "RIG", "flux_name": "HERO",
-                "flux_instance": "null", "flux_iter": "v004"})
+                "source_mode": "tokens", "flux_type": "char", "flux_name": "hero", "flux_ep": "",
+                "flux_seq": "", "flux_shot": "", "flux_step": "rig", "flux_task": "rig",
+                "flux_variant": "main", "flux_version": "v004"})
             self.assertEqual(res.call_args.args[-1], "v004")
             self.assertEqual(library_import.importer_source_for_file(self.tmp, skel),
                              {"source_mode": "file", "free_path": str(skel)})
 
     def test_resolve_errors(self):
-        self.assertFalse(library_import.resolve_library_item(self.tmp, "component:HERO", "v009")["ok"])
-        self.assertFalse(library_import.resolve_library_item(self.tmp, "component:NOPE")["ok"])
-        self.assertFalse(library_import.resolve_library_item(self.tmp, "bad")["ok"])
-        self.assertFalse(library_import.resolve_library_item(self.tmp, "component:HERO", "../x")["ok"])
+        r = library_import.resolve_library_item
+        self.assertFalse(r(self.tmp, "component:hero", "v009")["ok"])
+        self.assertFalse(r(self.tmp, "component:nope")["ok"])
+        self.assertFalse(r(self.tmp, "assembly:hero")["ok"])        # hero is no decor
+        self.assertFalse(r(self.tmp, "component:park")["ok"])       # park is a decor
+        self.assertFalse(r(self.tmp, "bad")["ok"])
+        self.assertFalse(r(self.tmp, "component:hero", "../x")["ok"])
+        self.assertFalse(r(self.tmp, "component:hero", "LAST")["ok"])
 
 
 @unittest.skipIf(Usd is None, "pxr not available")

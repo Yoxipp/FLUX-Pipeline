@@ -191,20 +191,23 @@ DCC_EXE_PATTERNS: dict[str, list[str]] = {
 # ── Naming / token system ─────────────────────────────────────────────────────
 # Defined in the pure naming lib (flux_naming, no FLUX import); re-exported here for core users.
 from flux_naming.constants import (  # noqa: E402,F401
-    TOKEN_TYPES,
-    TOKEN_TYPES_SHOT,
-    ACTIVE_VERSION_LABEL,
+    ASSET_TOKEN_KEYS,
+    SHOT_TOKEN_KEYS,
+    LAST_LABEL,
     DEFAULT_PADDING,
-    SEQ_SHOT_PADDING,
-    DEFAULT_INSTANCE,
-    DEFAULT_CLASS_TOKENS,
-    DEFAULT_SHOT_TYPE_TOKENS,
-    LEGACY_SHOT_ROOT_TOKENS,
-    DEFAULT_TYPE_TOKENS,
+    EP_PADDING,
+    SEQ_PADDING,
+    SHOT_PADDING,
+    DEFAULT_VARIANT,
+    DEFAULT_TYPES,
+    DEFAULT_ASSET_STEPS,
+    DEFAULT_SHOT_STEPS,
+    DEFAULT_ASSET_TASKS,
+    DEFAULT_SHOT_TASKS,
 )
 
-# Predefined anim instances (sub-folders inside /anim/)
-ANIM_INSTANCES: tuple[str, ...] = ("block", "spline", "polish")
+# Usual tasks of the shot anim step (the default one is DEFAULT_SHOT_TASKS["anim"]).
+ANIM_TASKS: tuple[str, ...] = ("blocking", "spline", "polish")
 
 # ── USD export preset definitions ────────────────────────────────────────────
 USD_PRESETS: dict[str, dict] = {

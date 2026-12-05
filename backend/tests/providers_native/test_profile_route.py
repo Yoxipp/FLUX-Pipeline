@@ -12,7 +12,7 @@ from tests.bricks_baseline._fixture import PROJECT, BaselineProject
 
 class ProfileRoute(unittest.TestCase):
     def setUp(self) -> None:
-        self.env = BaselineProject()
+        self.env = BaselineProject(usd=False)
         self.env.start()
         self.addCleanup(self.env.stop)
         from routers import profile
@@ -30,8 +30,8 @@ class ProfileRoute(unittest.TestCase):
     def test_global_profile(self) -> None:
         body, by_key = self._entries()
         self.assertIsNone(body["project"])
-        self.assertEqual(by_key["class:CHAR"], {
-            "key": "class:CHAR", "domain": "class", "value": "CHAR", "label": "Chara",
+        self.assertEqual(by_key["type:char"], {
+            "key": "type:char", "domain": "type", "value": "char", "label": "Chara",
             "plural": "Chara", "icon": "", "color": "var(--prod-chara)", "order": 0})
         self.assertEqual(by_key["status:WIP"]["label"], "En cours")
         for kind in ("asset", "sequence", "shot"):
@@ -41,22 +41,22 @@ class ProfileRoute(unittest.TestCase):
         body, _ = self._entries()
         keys = [(e["domain"], e["order"], e["key"]) for e in body["entries"]]
         self.assertEqual(keys, sorted(keys))
-        classes = [e["value"] for e in body["entries"] if e["domain"] == "class"]
-        self.assertEqual(classes[:3], ["CHAR", "ENV", "PROPS"])
+        types = [e["value"] for e in body["entries"] if e["domain"] == "type"]
+        self.assertEqual(types[:3], ["char", "env", "props"])
 
     def test_plural_falls_back_to_label(self) -> None:
         _, by_key = self._entries()
-        self.assertEqual(by_key["step:GEO"]["plural"], "Modeling")
+        self.assertEqual(by_key["step:geo"]["plural"], "Modeling")
 
     def test_project_profile_adds_project_tokens(self) -> None:
         from core import tokens_store as tok
 
-        tok.add_token(self.env.project, "CLASS", "VEHICLE", "assets/vehicles")
+        self.assertTrue(tok.add_token(self.env.project, "type", "vehicle"))
         body, by_key = self._entries(project=PROJECT)
         self.assertEqual(body["project"], PROJECT)
-        self.assertEqual(by_key["class:VEHICLE"]["label"], "VEHICLE")
+        self.assertEqual(by_key["type:vehicle"]["label"], "vehicle")
         _, global_keys = self._entries()
-        self.assertNotIn("class:VEHICLE", global_keys)
+        self.assertNotIn("type:vehicle", global_keys)
 
     def test_unknown_project(self) -> None:
         res = self.client.get("/profile", params={"project": "NOPE"})

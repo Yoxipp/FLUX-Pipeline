@@ -29,18 +29,18 @@ from tests.test_flux_flows import _flow_helpers as h
 setUpModule = h.setUpModule        # noqa: N816
 tearDownModule = h.tearDownModule  # noqa: N816
 
-_TOKENS = {"project_name": "PROJ", "class_token": "PROP", "task_token": "TEXTURE", "name_token": "chair",
-           "instance": "null", "description": "retopo $x {v}", "user": "ADAM"}
-_MAPS = ["PROP_TEXTURE_chair_null_BaseColor_v002.png", "PROP_TEXTURE_chair_null_Roughness_v002.png"]
+_TOKENS = {"project_name": "PROJ", "type": "props", "name": "chair", "step": "shading",
+           "variant": "main", "description": "retopo $x {v}", "user": "ADAM"}
+_MAPS = ["proj_props_chair_shading_bcol_main_v002.png", "proj_props_chair_shading_rough_main_v002.png"]
 
 # soft: (route, body, Publisher function, its v1 result)
 CASES = {
     "nuke": ("/dcc/nuke/publish",
-             {"project_name": "PROJ", "filename": "SEQ010_SH010_COMP_main", "extension": ".exr",
+             {"project_name": "PROJ", "filename": "proj_sq010_sh0010_comp_main_main", "extension": ".exr",
               "export_options": {"compression": "zip"}, "is_sequence": True, "frame_range": [1001, 1050],
               "node_name": "Merge1", "colorspace": "ACES - ACEScg", "description": "comp $F", "user": "ADAM"},
              "dcc.nuke.nuke_publish.publish_from_nuke",
-             {"ok": True, "path": "SEQ010_SH010_COMP_main_v004.####.exr", "version": 4, "version_str": "v004",
+             {"ok": True, "path": "proj_sq010_sh0010_comp_main_main_v004.####.exr", "version": 4, "version_str": "v004",
               "is_sequence": True}),
     "painter": ("/dcc/substance/publish",
                 {**_TOKENS, "preset": "PBR Metallic Roughness", "file_format": "png", "bit_depth": "16",
@@ -61,17 +61,17 @@ CASES = {
              "dcc.mari.mari_export.publish_mari",
              {"ok": True, "published": _MAPS, "tx": [_MAPS[0][:-4] + ".tx"], "warnings": []}),
     "marvelous": ("/dcc/marvelous/bridge/publish",
-                  {"project_name": "PROJ", "target_name": "CHAR_CLOTH_dress_null", "file_format": "abc",
+                  {"project_name": "PROJ", "target_name": "proj_char_dress_cloth_main_main", "file_format": "abc",
                    "options": {"garment": True, "scale": 10}, "with_zprj": True, "description": "sim",
                    "user": "ADAM"},
                   "dcc.marvelous.marvelous_export.publish_marvelous",
-                  {"ok": True, "published": ["CHAR_CLOTH_dress_null_v003.abc", "CHAR_CLOTH_dress_null_v003.zprj"],
+                  {"ok": True, "published": ["proj_char_dress_cloth_main_main_v003.abc", "proj_char_dress_cloth_main_main_v003.zprj"],
                    "warnings": ["avatar cache"]}),
     "zbrush": ("/dcc/zbrush/publish",
-               {"project_name": "PROJ", "filename": "CHAR_SCULPT_head_null", "extension": ".obj",
+               {"project_name": "PROJ", "filename": "proj_char_head_sculpt_main_main", "extension": ".obj",
                 "export_options": {"subdiv": 2}, "description": "sculpt", "user": "ADAM"},
                "dcc.zbrush.zbrush_export.publish_zbrush",
-               {"ok": True, "path": "CHAR_SCULPT_head_null_LAST.obj", "version": 5, "version_str": "v005"}),
+               {"ok": True, "path": "proj_char_head_sculpt_main_main_last.obj", "version": 5, "version_str": "v005"}),
 }
 
 # Differences between the two calls that are not differences of behaviour:

@@ -2,7 +2,7 @@
 // project tokens, never typed freely, so Production can match it back to a shot / asset.
 // Format kept for the parsers (Production/shotCalendar.ts calendarLinksShot,
 // Production/taskPriority.ts entityDeadline): "SEQ SHOT TASK" for a shot,
-// "CLASS ASSET TASK" for an asset, tokens separated by spaces.
+// "type name step" for an asset, tokens separated by spaces.
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type { ProductionState } from '../types'
@@ -23,10 +23,10 @@ export function useCalendarLinkTokens(project: string): CalendarLinkTokens {
     setData(EMPTY)
     Promise.all([
       api.getProduction(project).then(r => r.production).catch(() => null),
-      api.getTokens(project).then(r => Object.keys(r.tokens?.TYPE ?? {})).catch(() => [] as string[]),
+      api.getTokens(project).then(r => [...(r.tokens?.step ?? []), ...(r.tokens?.step_shot ?? [])]).catch(() => [] as string[]),
     ]).then(([production, types]) => {
       if (!alive) return
-      setData({ loaded: true, production, taskTypes: [...new Set(types.map(t => t.toUpperCase()))].sort() })
+      setData({ loaded: true, production, taskTypes: [...new Set(types)].sort() })
     })
     return () => { alive = false }
   }, [project])
@@ -48,7 +48,7 @@ export function composeLink(state: ProductionState | null, s: LinkSlots): string
     return [seq, shot, s.task].filter(Boolean).join(' ')
   }
   const asset = state.assets.find(a => a.id === s.assetId)
-  return [asset?.class ?? '', asset?.name ?? '', s.task].filter(Boolean).join(' ')
+  return [asset?.type ?? '', asset?.name ?? '', s.task].filter(Boolean).join(' ')
 }
 
 /** Tries to read a link text back into slots. null when it does not match the project. */
@@ -66,7 +66,7 @@ export function parseLink(state: ProductionState | null, taskTypes: string[], li
     if (!taskOk(task)) return null
     return { ...EMPTY_SLOTS, kind: 'shot', seqId: seq.id, shotId: shot?.id ?? '', task: up(task) }
   }
-  const asset = state.assets.find(a => up(a.class) === up(words[0]) && up(a.name) === up(words[1] ?? ''))
+  const asset = state.assets.find(a => up(a.type) === up(words[0]) && up(a.name) === up(words[1] ?? ''))
     ?? state.assets.find(a => up(a.name) === up(words[0]))
   if (asset) {
     const task = rest(up(asset.name) === up(words[0]) ? 1 : 2)
@@ -84,10 +84,10 @@ export function taskOptions(state: ProductionState | null, taskTypes: string[], 
     const seq = state.sequences.find(q => q.id === s.seqId)
     const shot = state.shots.find(q => q.id === s.shotId)
     const asset = state.assets.find(a => a.id === s.assetId)
-    const tasks = s.kind === 'shot' ? [...(shot?.tasks ?? []), ...(!shot || shot.inherit_tasks ? seq?.tasks ?? [] : [])]
-      : s.kind === 'asset' ? asset?.tasks ?? [] : []
+    const tasks = s.kind === 'shot' ? [...(shot?.steps ?? []), ...(!shot || shot.inherit_steps ? seq?.steps ?? [] : [])]
+      : s.kind === 'asset' ? asset?.steps ?? [] : []
     for (const t of tasks) {
-      const tok = up(t.type_tokens?.[0] ?? t.name)
+      const tok = up(t.step_tokens?.[0] ?? t.name)
       if (tok && !tok.includes(' ')) out.add(tok)
     }
   }

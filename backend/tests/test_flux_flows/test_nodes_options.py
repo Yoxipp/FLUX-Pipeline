@@ -42,15 +42,18 @@ def _tree(root: Path):
     return out
 
 
-TOKENS = {
-    "CLASS": {"CHAR": "assets/chara", "PROPS": "assets/props"},
-    "TYPE": {"MOD": "modeling"},
-    "TYPE_SHOT": {"ANIM": "shot/{seq}/{shot}/anim"},
-    "NAME": {"TREE": "assets/props/TREE_custom"},
-    "INSTANCE": {"null": ""},
-    "SEQ": {"SEQ010": "shot/SEQ010"},
-    "SHOT": {},
-}
+def _tokens() -> dict:
+    from flux_naming.tokens import build_default_tokens
+
+    toks = build_default_tokens()
+    toks["name"] = {"hero": "char", "tree": "props"}
+    toks["ep"] = ["001"]
+    toks["seq"] = {"010": None, "020": "001"}
+    toks["shot"] = {"010/0020": {}, "020/0010": {}}
+    return toks
+
+
+TOKENS = _tokens()
 
 
 class CatalogTest(unittest.TestCase):
@@ -63,8 +66,9 @@ class CatalogTest(unittest.TestCase):
         self.assertFalse(path["value"]["wirable"])
         self.assertIsNone(path["value"]["choices"])
         token = {p["name"]: p for p in _spec("data.token_path").to_dict()["params"]}
-        self.assertEqual(token["class"]["tokens"], "CLASS")
-        self.assertEqual(token["task"]["tokens"], "TYPE_SHOT")
+        self.assertEqual(token["type"]["tokens"], "type")
+        self.assertEqual(token["seq"]["tokens"], "seq")
+        self.assertIsNone(token["task"]["tokens"])
         self.assertEqual(token["level"]["choices"], ["publish", "last", "entity"])
 
     def test_default_is_the_first_choice(self):
@@ -132,12 +136,12 @@ class ChoiceLabelsTest(unittest.TestCase):
 class _FsCase(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="flux_opts_"))
-        self.project = self.root / "DOSSIER_PROJETS" / "DEMO"
+        self.project = self.root / "DOSSIER_PROJETS" / "demo"
         self.project.mkdir(parents=True)
         self.patch = mock.patch("core.paths.get_flux_root", return_value=self.root)
         self.patch.start()
         self.ctx = SimpleNamespace(
-            context={"project": "DEMO", "project_path": str(self.project), "user": "ADAM",
+            context={"project": "demo", "project_path": str(self.project), "user": "ADAM",
                      "date": "2026-10-23", "time": "10-00-00"},
             dry=False, log=lambda *a, **k: None, cancelled=threading.Event())
 
@@ -309,62 +313,66 @@ class TokenPathTest(_FsCase):
         super().tearDown()
 
     def test_asset_publish_folder(self):
-        out = self.call("data.token_path", {}, {"class": "char", "name": "hero", "type": "MOD"})
-        folder = self.project / "assets" / "chara" / "HERO" / "modeling" / "null"
+        out = self.call("data.token_path", {}, {"type": "char", "name": "hero", "step": "geo"})
+        folder = self.project / "assets" / "char" / "hero" / "geo" / "modeling" / "main"
         self.assertEqual(Path(out["path"]), folder)
         self.assertEqual((out["dir"], out["exists"]), ("", False))
         folder.mkdir(parents=True)
-        out = self.call("data.token_path", {}, {"class": "CHAR", "name": "HERO", "type": "MOD", "instance": "Body"})
-        self.assertEqual(Path(out["path"]).name, "body")
-        out = self.call("data.token_path", {}, {"class": "CHAR", "name": "HERO", "type": "MOD"})
+        out = self.call("data.token_path", {}, {"type": "CHAR", "name": "Hero", "step": "geo", "task": "sculpt",
+                                                 "variant": "Body"})
+        self.assertEqual(Path(out["path"]).parts[-2:], ("sculpt", "body"))
+        out = self.call("data.token_path", {}, {"type": "char", "name": "hero", "step": "geo"})
         self.assertEqual((Path(out["dir"]), out["exists"]), (folder, True))
 
     def test_asset_name_token_and_unknown_type(self):
-        out = self.call("data.token_path", {}, {"name": "TREE", "type": "SURF"})
-        self.assertEqual(Path(out["path"]), self.project / "assets/props/TREE_custom/surf/null")
-        with self.assertRaises(NodeError):
-            self.call("data.token_path", {}, {"class": "NOPE", "name": "X", "type": "MOD"})
-        with self.assertRaises(NodeError):
-            self.call("data.token_path", {}, {"class": "CHAR", "name": "HERO"})
+        out = self.call("data.token_path", {}, {"name": "tree", "step": "shading"})
+        self.assertEqual(Path(out["path"]), self.project / "assets/props/tree/shading/lookdev/main")
+        with self.assertRaises(NodeError):        # unknown name and no type
+            self.call("data.token_path", {}, {"name": "x", "step": "geo"})
+        with self.assertRaises(NodeError):        # name token of another type
+            self.call("data.token_path", {}, {"type": "props", "name": "hero", "step": "geo"})
+        with self.assertRaises(NodeError):        # no step
+            self.call("data.token_path", {}, {"type": "char", "name": "hero"})
 
     def test_asset_entity_and_last(self):
-        out = self.call("data.token_path", {}, {"class": "CHAR", "name": "HERO", "level": "entity"})
-        self.assertEqual(Path(out["path"]), self.project / "assets" / "chara" / "HERO")
-        params = {"class": "CHAR", "name": "HERO", "type": "MOD", "level": "last"}
+        out = self.call("data.token_path", {}, {"name": "hero", "level": "entity"})
+        self.assertEqual(Path(out["path"]), self.project / "assets" / "char" / "hero")
+        params = {"name": "hero", "step": "geo", "level": "last"}
         self.assertEqual(self.call("data.token_path", {}, params), {"path": "", "dir": "", "exists": False})
         out = self.call("data.token_path", {}, {**params, "ext": ".usd"})
-        self.assertEqual(Path(out["path"]).name, "CHAR_MOD_HERO_null_LAST.usd")
+        self.assertEqual(Path(out["path"]).relative_to(self.project).as_posix(),
+                         "assets/char/hero/geo/modeling/main/last/demo_char_hero_geo_modeling_main_last.usd")
         self.assertFalse(out["exists"])
-        last = self.write("assets/chara/HERO/modeling/null/CHAR_MOD_HERO_null_LAST.usd", "#usda 1.0")
+        last = self.write("assets/char/hero/geo/modeling/main/last/demo_char_hero_geo_modeling_main_last.usd",
+                          "#usda 1.0")
         out = self.call("data.token_path", {}, {**params, "ext": "usd"})
         self.assertEqual((Path(out["path"]), out["exists"]), (last, True))
 
     def test_shot(self):
-        params = {"mode": "shot", "seq": "SEQ010", "shot": "SHOT020", "task": "anim"}
+        params = {"mode": "shot", "seq": "010", "shot": "0020", "step": "anim"}
         out = self.call("data.token_path", {}, params)
-        self.assertEqual(Path(out["path"]), self.project / "shot/SEQ010/SHOT020/anim/null")
-        out = self.call("data.token_path", {}, {"mode": "shot", "shot": "SEQ010/SHOT020", "task": "ANIM",
-                                                 "level": "entity"})
-        self.assertEqual(Path(out["path"]), self.project / "shot/SEQ010/SHOT020")
+        self.assertEqual(Path(out["path"]), self.project / "shots/010/0020/anim/blocking/main")
+        out = self.call("data.token_path", {}, {"mode": "shot", "shot": "010/0020", "level": "entity"})
+        self.assertEqual(Path(out["path"]), self.project / "shots/010/0020")
+        out = self.call("data.token_path", {}, {"mode": "shot", "seq": "020", "shot": "0010", "level": "entity"})
+        self.assertEqual(Path(out["path"]), self.project / "shots/001/020/0010")      # episode from the seq token
         out = self.call("data.token_path", {}, {**params, "level": "last", "ext": "usd"})
-        self.assertEqual(Path(out["path"]).name, "SEQ010_SHOT020_ANIM_null_LAST.usd")
+        self.assertEqual(Path(out["path"]).name, "demo_sq010_sh0020_anim_blocking_main_last.usd")
         with self.assertRaises(NodeError):
-            self.call("data.token_path", {}, {**params, "task": "NOPE"})
-        with self.assertRaises(NodeError):
-            self.call("data.token_path", {}, {"mode": "shot", "seq": "SEQ010", "task": "ANIM"})
+            self.call("data.token_path", {}, {"mode": "shot", "seq": "010", "step": "anim"})
 
     def test_wired_values_and_bad_choices(self):
-        out = self.call("data.token_path", {"name": "HERO"}, {"class": "CHAR", "name": "OTHER", "type": "MOD"})
-        self.assertIn("/HERO/", out["path"])
+        out = self.call("data.token_path", {"name": "hero"}, {"name": "tree", "step": "geo"})
+        self.assertIn("/hero/", out["path"])
         with self.assertRaises(NodeError):
-            self.call("data.token_path", {}, {"mode": "prop", "name": "HERO"})
+            self.call("data.token_path", {}, {"mode": "prop", "name": "hero"})
         with self.assertRaises(NodeError):
-            self.call("data.token_path", {}, {"level": "deep", "name": "HERO"})
+            self.call("data.token_path", {}, {"level": "deep", "name": "hero"})
 
     def test_no_project(self):
         self.ctx.context = {"user": "ADAM"}
         with self.assertRaises(NodeError):
-            self.call("data.token_path", {}, {"class": "CHAR", "name": "HERO", "type": "MOD"})
+            self.call("data.token_path", {}, {"name": "hero", "step": "geo"})
 
     def test_pure_read_node(self):
         spec = _spec("data.token_path")
@@ -393,40 +401,39 @@ class TokenPathModeTest(_FsCase):
         spec = _spec("data.token_path")
         shown = lambda params: {p.name for p in spec.params if registry.port_visible(spec, p, params)}
         asset, shot = shown({}), shown({"mode": "shot"})
-        self.assertTrue({"class", "name", "type", "project", "instance"} <= asset)
-        self.assertFalse({"seq", "shot", "task", "ext"} & asset)
-        self.assertTrue({"seq", "shot", "task", "project"} <= shot)
-        self.assertFalse({"class", "name", "type"} & shot)
+        self.assertTrue({"type", "name", "step", "task", "variant", "project"} <= asset)
+        self.assertFalse({"seq", "shot", "ext"} & asset)
+        self.assertTrue({"seq", "shot", "step", "task", "variant", "project"} <= shot)
+        self.assertFalse({"type", "name"} & shot)
         self.assertIn("ext", shown({"level": "last"}))
-        self.assertIn("class", shown({"mode": "${mode}"}))     # templated: everything shown
+        self.assertIn("type", shown({"mode": "${mode}"}))     # templated: everything shown
         when = {p["name"]: p["when"] for p in spec.to_dict()["params"]}
         self.assertEqual(when["seq"], {"param": "mode", "in": ["shot"]})
         self.assertIsNone(when["mode"])
 
     def test_project_param(self):
-        other = self.root / "DOSSIER_PROJETS" / "OTHER"
+        other = self.root / "DOSSIER_PROJETS" / "other"
         other.mkdir(parents=True)
         with mock.patch("core.paths.get_project_path", return_value=other):
-            out = self.call("data.token_path", {}, {"project": "OTHER", "class": "CHAR", "name": "HERO", "type": "MOD"})
-        self.assertEqual(Path(out["path"]), other / "assets" / "chara" / "HERO" / "modeling" / "null")
-        out = self.call("data.token_path", {}, {"class": "CHAR", "name": "HERO", "type": "MOD"})
+            out = self.call("data.token_path", {}, {"project": "other", "name": "hero", "step": "geo"})
+        self.assertEqual(Path(out["path"]), other / "assets" / "char" / "hero" / "geo" / "modeling" / "main")
+        out = self.call("data.token_path", {}, {"name": "hero", "step": "geo"})
         self.assertTrue(Path(out["path"]).is_relative_to(self.project))
 
-    def test_old_flow_with_every_param_still_runs(self):
-        params = {"mode": "shot", "class": "CHAR", "name": "HERO", "type": "MOD",
-                  "seq": "SEQ010", "shot": "SHOT010", "task": "ANIM"}
+    def test_params_of_the_other_mode_are_ignored(self):
+        params = {"mode": "shot", "type": "char", "name": "hero", "seq": "010", "shot": "0010", "step": "anim"}
         out = self.call("data.token_path", {}, params)
-        self.assertEqual(Path(out["path"]), self.project / "shot" / "SEQ010" / "SHOT010" / "anim" / "null")
+        self.assertEqual(Path(out["path"]), self.project / "shots" / "010" / "0010" / "anim" / "blocking" / "main")
         f = flow({"ev": ("event.manual", {}), "t": ("data.token_path", params)}, [])
         self.assertEqual([i for i in validate(f) if i.level == "error"], [])
 
     def test_link_into_a_hidden_port_is_a_warning(self):
-        f = flow({"ev": ("event.manual", {}), "v": ("data.value", {"type": "str", "value": "CHAR"}),
-                  "t": ("data.token_path", {"mode": "shot", "seq": "SEQ010", "shot": "SHOT010", "task": "ANIM"})},
-                 ["v.value->t.class"])
+        f = flow({"ev": ("event.manual", {}), "v": ("data.value", {"type": "str", "value": "char"}),
+                  "t": ("data.token_path", {"mode": "shot", "seq": "010", "shot": "0010", "step": "anim"})},
+                 ["v.value->t.type"])
         hidden = [i for i in validate(f) if i.code == "W_PORT_HIDDEN"]
-        self.assertEqual([(i.node, i.port) for i in hidden], [("t", "class")])
+        self.assertEqual([(i.node, i.port) for i in hidden], [("t", "type")])
         self.assertIn("retire le lien", hidden[0].message_fr)
-        f = flow({"ev": ("event.manual", {}), "v": ("data.value", {"type": "str", "value": "CHAR"}),
-                  "t": ("data.token_path", {"name": "HERO", "type": "MOD"})}, ["v.value->t.class"])
+        f = flow({"ev": ("event.manual", {}), "v": ("data.value", {"type": "str", "value": "char"}),
+                  "t": ("data.token_path", {"name": "hero", "step": "geo"})}, ["v.value->t.type"])
         self.assertFalse([i for i in validate(f) if i.code == "W_PORT_HIDDEN"])

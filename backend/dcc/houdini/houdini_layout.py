@@ -15,12 +15,12 @@ log = get_logger(__name__)
 
 
 def collect_layout(name: str) -> dict:
-    """Local matrix of every instance ``<root>/<CLASS>/<INSTANCE>`` of assembly *name*.
+    """Local matrix of every instance ``<root>/<type>/<instance>`` of assembly *name*.
 
     Stage = the selected LOP node, else the display node of the LOP network shown in
     the network editor, else of /stage. The assembly root is the prim named *name*
     with kind ``assembly`` (a Reference LOP puts it at ``/sets/<name>``).
-    Returns {"ok", "result": {"placements": {"CLASS/INSTANCE": [16 floats]}, "node", "root"}}
+    Returns {"ok", "result": {"placements": {"<type>/<instance>": [16 floats]}, "node", "root"}}
     or {"ok": False, "error"}.
     """
     code = textwrap.dedent(f"""\

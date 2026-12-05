@@ -13,7 +13,7 @@ import { useSettings } from '../../hooks/useSettings'
 import { useI18n } from '../../i18n'
 import { Btn } from './ui'
 import { ExpandPicker } from './ExpandPicker'
-import { parseFluxFilename } from '../../pages/Production/util'
+import { parseFilename } from '../../lib/fluxNaming'
 import type { ActivityEvent } from '../../types'
 import { actionToType, REASON_LABEL, type ActivityType } from '../../lib/activityNotify'
 import { NOTIFY_OPTIONS } from '../../lib/workProfiles'
@@ -122,7 +122,7 @@ export function ActivityPanel({ onClose }: { onClose: () => void }) {
     ? selfEvents
     : [...liveEvents, ...older.filter(e => e.project === project)], [view, selfEvents, liveEvents, older, project])
 
-  type FavTarget = { project: string; class: string; name: string; task: string; subtask?: string }
+  type FavTarget = { project: string; type: string; name: string; step: string; task?: string }
   type Row = {
     t: ActivityType; msg: string; h: string;
     unread: boolean; dest_folder: string; sort: string;
@@ -139,16 +139,16 @@ export function ActivityPanel({ onClose }: { onClose: () => void }) {
     for (const e of events) {
       const file = e.file, project = e.project
       if (!file || !project) { map.set(e.id, { fav: false }); continue }
-      const parsed = parseFluxFilename(file)
+      const parsed = parseFilename(file)
       if (!parsed) { map.set(e.id, { fav: false }); continue }
+      const entity = parsed.isShot ? `${parsed.seq}/${parsed.shot}` : `${parsed.type}/${parsed.name}`
       const matched = favorites.some(k => eventMatchesFavorite(k, {
-        project, class: parsed.class, name: parsed.name,
-        task: parsed.task, instance: parsed.instance,
+        project, entity, step: parsed.step, task: parsed.task,
       }))
       map.set(e.id, matched
         ? { fav: true, target: {
-            project, class: parsed.class, name: parsed.name,
-            task: parsed.task, subtask: parsed.instance || undefined,
+            project, type: parsed.isShot ? parsed.seq : parsed.type, name: parsed.isShot ? parsed.shot : parsed.name,
+            step: parsed.step, task: parsed.task || undefined,
           } }
         : { fav: false })
     }
@@ -168,7 +168,7 @@ export function ActivityPanel({ onClose }: { onClose: () => void }) {
       favTarget: info.target,
       why: e.reason ? REASON_LABEL[e.reason] : undefined,
       // Clicking a favorited row jumps into the Production tab focused on
-      // that task/subtask, rather than opening the Folder Manager.
+      // that step / task, rather than opening the Folder Manager.
       onClick: info.fav && info.target
         ? () => navigate('/production', { state: { openFavorite: info.target } })
         : undefined,

@@ -59,13 +59,13 @@ export function useShotPreviews(project: string | undefined, state: ProductionSt
   const [previews, setPreviews] = useState<Record<string, PreviewMedia[]>>({})
   const query = useMemo(() => !state ? [] : state.shots.map(shot => ({
     id: shot.id, seq: state.sequences.find(s => s.id === shot.seq_id)?.name ?? '', shot: shot.name,
-    tasks: previewCandidates(state, shot).map(c => c.token),
+    steps: previewCandidates(state, shot).map(c => c.token),
   })).filter(q => q.seq), [state])
-  const key = JSON.stringify(query.map(q => [q.id, q.seq, q.shot, q.tasks]))
+  const key = JSON.stringify(query.map(q => [q.id, q.seq, q.shot, q.steps]))
   useEffect(() => {
     if (!project || !enabled || !query.length) return
     let alive = true
-    const load = () => api.getShotPreviews(project, query.map(({ seq, shot, tasks }) => ({ seq, shot, tasks })))
+    const load = () => api.getShotPreviews(project, query.map(({ seq, shot, steps }) => ({ seq, shot, steps })))
       .then(r => {
         if (!alive) return
         const map: Record<string, PreviewMedia[]> = {}
@@ -102,7 +102,7 @@ function mediaOf(d: ShotboardData, shot: ProductionShot) {
 
 function retakesOf(shot: ProductionShot): Array<ProductionComment & { task: string }> {
   const out: Array<ProductionComment & { task: string }> = []
-  for (const [task, detail] of Object.entries(shot.task_details ?? {})) {
+  for (const [task, detail] of Object.entries(shot.step_details ?? {})) {
     for (const c of detail.comments ?? []) if (c.kind === 'retake') out.push({ ...c, task: task.split('|')[0] })
   }
   return out.sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))
@@ -141,7 +141,7 @@ const ShotCell = memo(function ShotCell({ board, seq, shot }: { board: Item; seq
   const at2 = typeof cell?.frame_at2 === 'number' ? cell.frame_at2 : null
   const tasks = useMemo(() => d.state ? effectiveTasks(d.state, shot).sort((a, b) => a.order - b.order).map(t => t.name) : [], [d.state, shot])
   const [task, setTask] = useState<string>('')
-  const chosen = task || tasks.find(t => t.toUpperCase() === media?.m.task.toUpperCase()) || tasks[0] || ''
+  const chosen = task || tasks.find(t => t === media?.m.step) || tasks[0] || ''
   const [idea, setIdea] = useState(cell?.text ?? '')
   const typing = useRef(false)
   useEffect(() => { if (!typing.current) setIdea(cell?.text ?? '') }, [cell?.text])
@@ -166,7 +166,7 @@ const ShotCell = memo(function ShotCell({ board, seq, shot }: { board: Item; seq
         <b style={{ fontSize: 12 }}>{shot.name}</b>
         {shot.label && <span style={{ opacity: 0.6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shot.label}</span>}
         <span style={{ flex: 1 }} />
-        {media && <span title={media.m.file} style={{ opacity: 0.55 }}>{media.m.task} {media.m.version}</span>}
+        {media && <span title={media.m.file} style={{ opacity: 0.55 }}>{media.m.step} {media.m.version}</span>}
       </div>
       <div style={{ display: 'flex', gap: 4, height: SB.imgH }}>
         <Still media={media} at={q(draft1, at1)} />

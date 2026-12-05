@@ -35,13 +35,13 @@ def _tree(root: Path):
 
 
 PUBLISHES = [
-    {"id": "1", "date": "2026-10-23", "time": "09-00-00", "user": "ADAM", "file": "CHAR_ANIM_HERO_null_v003.mov",
+    {"id": "1", "date": "2026-10-23", "time": "09-00-00", "user": "ADAM", "file": "demo_char_hero_anim_animation_main_v003.mov",
      "dest_folder": ""},
-    {"id": "2", "date": "2026-10-23", "time": "10-00-00", "user": "TOM", "file": "CHAR_MOD_HERO_null_LAST.ma",
+    {"id": "2", "date": "2026-10-23", "time": "10-00-00", "user": "TOM", "file": "demo_char_hero_geo_modeling_main_last.ma",
      "dest_folder": ""},
-    {"id": "3", "date": "2026-10-23", "time": "11-00-00", "user": "ADAM", "file": "SEQ010_SHOT010_FX_null_v001.hip",
+    {"id": "3", "date": "2026-10-23", "time": "11-00-00", "user": "ADAM", "file": "demo_sq010_sh0010_fx_fx_main_v001.hip",
      "dest_folder": ""},
-    {"id": "4", "date": "2026-10-23", "time": "12-00-00", "user": "ADAM", "file": "CHAR_MOD_HERO_null_v002.usd",
+    {"id": "4", "date": "2026-10-23", "time": "12-00-00", "user": "ADAM", "file": "demo_char_hero_geo_modeling_main_v002.usd",
      "dest_folder": ""},
 ]
 
@@ -56,7 +56,7 @@ class DailyRenderExample(unittest.TestCase):
         self.events = [{"id": "1", "date": "2026-10-23", "time": "10-00-00", "user": "ADAM",
                         "file": "SEQ010_SHOT010_ANIM_null_v003.mov", "dest_folder": str(self.pub)},
                        {"id": "2", "date": "2026-10-23", "time": "10-00-00", "user": "ADAM",
-                        "file": "CHAR_MOD_HERO_null_v002.usd", "dest_folder": str(self.pub)}]
+                        "file": "demo_char_hero_geo_modeling_main_v002.usd", "dest_folder": str(self.pub)}]
         self.patches = [mock.patch("core.paths.get_flux_root", return_value=self.root),
                         mock.patch("features.calendar.publishes.publishes_between", return_value=self.events),
                         mock.patch("features.activity.activity_writer.log_event", return_value=True)]
@@ -95,10 +95,10 @@ class DailyRenderExample(unittest.TestCase):
 
 
 PRODUCTION = {
-    "sequences": [{"id": "s1", "name": "SEQ010"}, {"id": "s2", "name": "SEQ020"}],
-    "shots": [{"id": "h1", "seq_id": "s1", "name": "SHOT010"}, {"id": "h2", "seq_id": "s2", "name": "SHOT010"}],
-    "assets": [{"id": "a1", "class": "CHAR", "name": "HERO"}, {"id": "a2", "class": "PROP", "name": "TREE"},
-               {"id": "a3", "class": "SET", "name": "TREE"}],
+    "sequences": [{"id": "s1", "name": "010"}, {"id": "s2", "name": "020"}],
+    "shots": [{"id": "h1", "seq_id": "s1", "name": "0010"}, {"id": "h2", "seq_id": "s2", "name": "0010"}],
+    "assets": [{"id": "a1", "type": "char", "name": "hero"}, {"id": "a2", "type": "props", "name": "tree"},
+               {"id": "a3", "type": "set", "name": "tree"}],
     "asset_groups": [],
 }
 
@@ -178,12 +178,12 @@ class FluxNodesTest(unittest.TestCase):
         pb.assert_called_once_with("DEMO", "2026-10-20", "2026-10-23")
         self.assertEqual(out["count"], 4)
         first = out["first"]
-        self.assertEqual(first["file"], "CHAR_ANIM_HERO_null_v003.mov")
+        self.assertEqual(first["file"], "demo_char_hero_anim_animation_main_v003.mov")
         self.assertEqual(first["version"], 3)
         self.assertEqual(first["type"], "video")
         self.assertEqual(first["soft"], "")
-        self.assertEqual(first["name"], "CHAR_ANIM_HERO_null")
-        self.assertEqual(Path(first["path"]), self.project / "pub" / "CHAR_ANIM_HERO_null_v003.mov")
+        self.assertEqual(first["name"], "demo_char_hero_anim_animation_main")
+        self.assertEqual(Path(first["path"]), self.project / "pub" / "demo_char_hero_anim_animation_main_v003.mov")
         # empty filters = no filter (an empty pattern would keep nothing)
         out, _ = self.find(soft="", type="", name="", user="")
         self.assertEqual(out["count"], 4)
@@ -197,12 +197,12 @@ class FluxNodesTest(unittest.TestCase):
 
     def test_find_publishes_filters(self):
         out, _ = self.find(soft="maya houdini", type="capture")
-        self.assertEqual([r["file"] for r in out["items"]], ["CHAR_ANIM_HERO_null_v003.mov"])
+        self.assertEqual([r["file"] for r in out["items"]], ["demo_char_hero_anim_animation_main_v003.mov"])
         out, _ = self.find(soft="maya houdini")   # the video has no known soft: kept
         self.assertEqual([r["id"] for r in out["items"]], ["1", "2", "3"])
         out, _ = self.find(soft="houdini", type="scene")
         self.assertEqual([r["id"] for r in out["items"]], ["3"])
-        out, _ = self.find(user="ADAM", name="CHAR_* ^*.mov")
+        out, _ = self.find(user="ADAM", name="demo_char_* ^*.mov")
         self.assertEqual([r["id"] for r in out["items"]], ["4"])
         self.assertEqual(out["items"][0]["type"], "usd")
         out, _ = self.find(type="cache")
@@ -225,7 +225,7 @@ class FluxNodesTest(unittest.TestCase):
         self.assertEqual(f["soft"], "maya")
         self.assertEqual(f["type"], "scene")
         self.assertIsNone(f["version"])
-        self.assertEqual(f["name"], "CHAR_MOD_HERO_null")
+        self.assertEqual(f["name"], "demo_char_hero_geo_modeling_main")
         self.assertEqual(Path(f["dir"]), self.project / "pub")
         f = self.call("flux.publish_fields", {"publish": str(self.project / "x" / "A_B_C_null_v012.abc")})
         self.assertEqual((f["version"], f["type"]), (12, "cache"))
@@ -234,26 +234,30 @@ class FluxNodesTest(unittest.TestCase):
 
     # -- resolve_path ------------------------------------------------------------
     def test_resolve_path_last_and_version(self):
-        folder = self.project / "assets" / "CHAR" / "HERO" / "mod" / "null"
-        last = folder / "CHAR_MOD_HERO_null_LAST.usd"
-        ver = folder / "CHAR_MOD_HERO_null_v002.usd"
+        folder = self.project / "assets" / "char" / "hero" / "geo" / "modeling" / "main"
+        last = folder / "last" / "demo_char_hero_geo_modeling_main_last.usd"
+        ver = folder / "v002" / "demo_char_hero_geo_modeling_main_v002.usd"
         for p in (last, ver):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text("#usda 1.0", encoding="utf-8")
-        params = {"class": "char", "type": "mod", "name": "hero"}
-        with mock.patch("features.publisher.publish_core.resolve_publish_path", return_value=folder) as rp:
+        params = {"type": "char", "name": "hero", "step": "geo"}
+        with mock.patch("features.publisher.publish_core.resolve_publish_path", return_value=folder) as rp, \
+                mock.patch("core.tokens_store.load_tokens", return_value={}):
             out = self.call("flux.resolve_path", {}, params)
-            self.assertEqual(rp.call_args[0][1], "CHAR_MOD_HERO_null_LAST.usd")
+            self.assertEqual(rp.call_args[0][1], "demo_char_hero_geo_modeling_main_last")
             self.assertEqual((Path(out["path"]), out["exists"]), (last, True))
-            out = self.call("flux.resolve_path", {}, {**params, "iter": "v002"})
+            out = self.call("flux.resolve_path", {}, {**params, "version": "v002"})
             self.assertEqual(Path(out["path"]), ver)
-            out = self.call("flux.resolve_path", {}, {**params, "iter": "v009"})
+            out = self.call("flux.resolve_path", {}, {**params, "version": "v009"})
             self.assertEqual((out["path"], out["exists"], Path(out["dir"])), (None, False, folder))
+            self.call("flux.resolve_path", {}, {**params, "task": "sculpt", "variant": "body"})
+            self.assertEqual(rp.call_args[0][1], "demo_char_hero_geo_sculpt_body_last")
             with self.assertRaises(NodeError):
-                self.call("flux.resolve_path", {}, {**params, "iter": "latest"})
+                self.call("flux.resolve_path", {}, {**params, "version": "latest"})
             with self.assertRaises(NodeError):
-                self.call("flux.resolve_path", {}, {"class": "CHAR", "type": "MOD"})
-        with mock.patch("features.publisher.publish_core.resolve_publish_path", return_value=None):
+                self.call("flux.resolve_path", {}, {"type": "char", "name": "hero"})
+        with mock.patch("features.publisher.publish_core.resolve_publish_path", return_value=None), \
+                mock.patch("core.tokens_store.load_tokens", return_value={}):
             with self.assertRaises(NodeError):
                 self.call("flux.resolve_path", {}, params)
 
@@ -279,31 +283,31 @@ class FluxNodesTest(unittest.TestCase):
 
     def test_asset_and_shot_info(self):
         with self.prod(), mock.patch("features.production.archive.resolve_entity_rel",
-                                     return_value="assets/CHAR/HERO") as rel:
-            out = self.call("flux.asset_info", {"asset": "hero"})
+                                     return_value="assets/char/hero") as rel:
+            out = self.call("flux.asset_info", {"asset": "Hero"})
             self.assertTrue(out["found"])
-            self.assertEqual(out["class"], "CHAR")
-            self.assertEqual(Path(out["folder"]), self.project / "assets" / "CHAR" / "HERO")
-            rel.assert_called_with(self.project, "asset", class_token="CHAR", name="HERO")
-            self.assertEqual(self.call("flux.asset_info", {"asset": "SET/TREE"})["record"]["id"], "a3")
-            with self.assertRaises(NodeError):     # TREE is PROP and SET
-                self.call("flux.asset_info", {"asset": "TREE"})
-            self.assertFalse(self.call("flux.asset_info", {"asset": "GHOST"})["found"])
-            out = self.call("flux.shot_info", {"seq": "seq020", "shot": "shot010"})
+            self.assertEqual(out["type"], "char")
+            self.assertEqual(Path(out["folder"]), self.project / "assets" / "char" / "hero")
+            rel.assert_called_with(self.project, "asset", type_="char", name="hero")
+            self.assertEqual(self.call("flux.asset_info", {"asset": "set/tree"})["record"]["id"], "a3")
+            with self.assertRaises(NodeError):     # tree is props and set
+                self.call("flux.asset_info", {"asset": "tree"})
+            self.assertFalse(self.call("flux.asset_info", {"asset": "ghost"})["found"])
+            out = self.call("flux.shot_info", {"seq": "020", "shot": "0010"})
             self.assertTrue(out["found"])
-            self.assertEqual((out["record"]["id"], out["record"]["seq"]), ("h2", "SEQ020"))
-            self.assertFalse(self.call("flux.shot_info", {"seq": "SEQ030", "shot": "SHOT010"})["found"])
+            self.assertEqual((out["record"]["id"], out["record"]["seq"]), ("h2", "020"))
+            self.assertFalse(self.call("flux.shot_info", {"seq": "030", "shot": "0010"})["found"])
 
     def test_list_assets_and_shots(self):
         with self.prod():
             out = self.call("flux.list_assets", {})
-            self.assertEqual(out["names"], ["HERO", "TREE", "TREE"])
-            out = self.call("flux.list_assets", {}, {"class": "CHAR PROP"})
-            self.assertEqual((out["names"], out["count"]), (["HERO", "TREE"], 2))
+            self.assertEqual(out["names"], ["hero", "tree", "tree"])
+            out = self.call("flux.list_assets", {}, {"type": "char props"})
+            self.assertEqual((out["names"], out["count"]), (["hero", "tree"], 2))
             out = self.call("flux.list_shots", {})
-            self.assertEqual(out["names"], ["SEQ010/SHOT010", "SEQ020/SHOT010"])
-            out = self.call("flux.list_shots", {}, {"seq": "^SEQ01*"})
-            self.assertEqual(out["names"], ["SEQ020/SHOT010"])
+            self.assertEqual(out["names"], ["010/0010", "020/0010"])
+            out = self.call("flux.list_shots", {}, {"seq": "^01*"})
+            self.assertEqual(out["names"], ["020/0010"])
             with self.assertRaises(NodeError):
                 self.call("flux.list_shots", {}, {"seq": "[abc"})
 
@@ -357,23 +361,23 @@ class FluxNodesTest(unittest.TestCase):
 
     # -- publish_file ---------------------------------------------------------------
     def test_publish_file_simulate_and_run(self):
-        src = self.write("work/CHAR_MOD_HERO_null.usd")
-        dest_folder = self.project / "assets" / "CHAR" / "HERO" / "mod" / "null"
+        src = self.write("work/demo_char_hero_geo_modeling_main.usd")
+        dest_folder = self.project / "assets" / "char" / "hero" / "geo" / "modeling" / "main"
+        last = dest_folder / "last" / "demo_char_hero_geo_modeling_main_last.usd"
         with mock.patch("flux_actions.runner.preview_publish_action", return_value=dest_folder) as prev, \
                 mock.patch("flux_actions.runner.run_publish_action") as run:
-            res = self.sim("flux.publish_file", {"source": "work/CHAR_MOD_HERO_null.usd"})
+            res = self.sim("flux.publish_file", {"source": "work/demo_char_hero_geo_modeling_main.usd"})
             run.assert_not_called()
             prev.assert_called_once()
             self.assertIn("v001", res["lines"][0]["text_fr"])
-            self.assertEqual(Path(res["outputs"]["path"]), dest_folder / "CHAR_MOD_HERO_null_LAST.usd")
-        last = dest_folder / "CHAR_MOD_HERO_null_LAST.usd"
+            self.assertEqual(Path(res["outputs"]["path"]), last)
         with mock.patch("flux_actions.runner.run_publish_action", return_value=last) as run:
             out = self.call("flux.publish_file", {"source": str(src)},
-                            {"description": "retake", "target_name": "CHAR_MOD_HERO_null.usd"})
+                            {"description": "retake", "target_name": "demo_char_hero_geo_modeling_main.usd"})
         args = run.call_args
-        self.assertEqual(args[0][:6], (src, self.project, "retake", "ADAM", "DEMO", "CHAR_MOD_HERO_null.usd"))
+        self.assertEqual(args[0][:6], (src, self.project, "retake", "ADAM", "DEMO", "demo_char_hero_geo_modeling_main.usd"))
         self.assertEqual(Path(out["path"]), last)
-        self.assertEqual(out["publish"]["name"], "CHAR_MOD_HERO_null")
+        self.assertEqual(out["publish"]["name"], "demo_char_hero_geo_modeling_main")
         self.assertEqual(out["publish"]["user"], "ADAM")
         with mock.patch("flux_actions.runner.run_publish_action", return_value=None):
             with self.assertRaises(NodeError):
@@ -400,7 +404,7 @@ class FluxNodesTest(unittest.TestCase):
             self.assertIn("format_token", res["lines"][0]["text_fr"])
             fake.assert_not_called()
         out = self.call("flux.call_function", {"args": {"raw": "hero model"}}, {"function": ref})
-        self.assertEqual(out["result"], "HERO_MODEL")
+        self.assertEqual(out["result"], "heroModel")
         with self.assertRaises(NodeError):
             self.call("flux.call_function", {"args": {"nope": 1}}, {"function": ref})
         # a missing argument takes the context value of the same name
@@ -513,10 +517,10 @@ class FluxNodesTest(unittest.TestCase):
         for node_type, key in (("flux.refresh_component", "refresh_component"),
                                ("flux.refresh_shot_stage", "refresh_shot_stage")):
             with mock.patch("flux_flows.nodes.flux._run_v1", return_value={"updated": True}) as v1:
-                self.sim(node_type, {"folder": str(folder)}, {"base": "CHAR_MOD_HERO_null"})
+                self.sim(node_type, {"folder": str(folder)}, {"base": "demo_char_hero_geo_modeling_main"})
                 v1.assert_not_called()
-                out = self.call(node_type, {"folder": str(folder)}, {"base": "CHAR_MOD_HERO_null", "ext": "usda"})
-            v1.assert_called_once_with(self.ctx, key, {"folder": str(folder), "base": "CHAR_MOD_HERO_null",
+                out = self.call(node_type, {"folder": str(folder)}, {"base": "demo_char_hero_geo_modeling_main", "ext": "usda"})
+            v1.assert_called_once_with(self.ctx, key, {"folder": str(folder), "base": "demo_char_hero_geo_modeling_main",
                                                        "ext": ".usda"})
             self.assertTrue(out["updated"])
             with self.assertRaises(NodeError):

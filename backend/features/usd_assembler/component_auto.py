@@ -1,23 +1,23 @@
-# component_auto.py — the USD asset (component) of an asset NAME (ADR 0018 location,
-# ADR 0019 department layers, ADR 0023 manual creation + files with targets).
+# component_auto.py — the USD asset (component) of an asset name (ADR 0018 location,
+# ADR 0019 department layers, ADR 0023 manual creation + files with targets,
+# ADR 0097 point 3 product layout).
 #
-# A component is created by hand (create_component) from the departments the artist
-# picks; its recipe (component_recipe.py) lists any number of files per department.
-# A publish never creates a component: it only re-composes one that exists.
-# Output, beside the asset's department folders:
-#   <NAME_path>/usd/<NAME>_vNNN/<NAME>.usda          entry: defaultPrim, kind=component,
-#                                                    assetInfo, payload, recipe in customLayerData
-#   <NAME_path>/usd/<NAME>_vNNN/<NAME>_payload.usda  def /<NAME>, sublayers the department
-#                                                    layers strong -> weak (anim > rig > look > model)
-#                                                    and the links composed as "sublayer" (ADR 0024)
-#   <NAME_path>/usd/<NAME>_vNNN/<NAME>_<dept>.usda   over /<NAME>, one variantSet per FILE
-#                                                    ("on" = its contribution, "off" = nothing),
-#                                                    so several files of a department are active
-#                                                    at once and each toggles on its own; links
-#                                                    named as variants share their block's
-#                                                    variantSet (one choice at a time, ADR 0024)
-#   <NAME_path>/usd/<NAME>_LAST.usda                 pointer layer (ADR 0017)
-# Paths are relative (ADR 0010). The importer only changes variant selections on its own
+# A component is created by hand (create_component) from the steps the artist picks;
+# its recipe (component_recipe.py) lists any number of files per step. A publish never
+# creates a component: it only re-composes one that exists.
+# Output, a generated product of the asset (base = {project}_{type}_{name}_component):
+#   assets/{type}/{name}/usd/component/vNNN/<base>_vNNN.usda   entry: defaultPrim, kind=component,
+#                                                               assetInfo, payload, recipe in customLayerData
+#   .../vNNN/<base>_payload.usda      def /<name>, sublayers the department layers strong -> weak
+#                                     (anim > rig > look > model) and the links composed as
+#                                     "sublayer" (ADR 0024)
+#   .../vNNN/<base>_<dept>.usda       over /<name>, one variantSet per FILE ("on" = its
+#                                     contribution, "off" = nothing), so several files of a
+#                                     step are active at once and each toggles on its own;
+#                                     links that are choices of their block share the block's
+#                                     variantSet (one choice at a time, ADR 0024)
+#   .../last/<base>_last.usda         pointer layer to the current vNNN entry (ADR 0017)
+# Paths are relative (ADR 0025). The importer only changes variant selections on its own
 # stage: its choices never modify the component.
 
 from __future__ import annotations
@@ -29,6 +29,9 @@ from pathlib import Path
 
 from core.logger import get_logger
 from core.project_setup import is_project_root
+from flux_naming import layout
+from flux_naming.constants import LAST_LABEL, PRODUCT_COMPONENT
+from flux_naming.naming import build_product_filename, get_base_name, is_version_label, parse_filename, project_token
 
 from . import component_recipe as cr
 from .resolve.base import ResolveError
@@ -38,12 +41,13 @@ from .structure.naming import sanitize_token
 log = get_logger("usd_assembler.component_auto")
 
 COMPONENT_EXT = ".usda"
-COMPONENT_SUBDIR = "usd"
 USD_EXTS = (".usd", ".usda", ".usdc")
 ON, OFF = "on", "off"
-# Department layer strength (ADR 0019 AYON order) for TYPEs outside ASSET_DEPARTMENTS.
+# Asset type whose USD is an assembly (a decor), never a component (ADR 0097 point 3).
+SET_TYPE = "set"
+# Department layer strength (ADR 0019 AYON order) for steps outside ASSET_DEPARTMENTS.
 _UNKNOWN_STRENGTH = 150
-_ANIM_DEPARTMENT, _ANIM_STRENGTH = "anim", 400   # preview clips bind over the rig
+_ANIM_STEP, _ANIM_STRENGTH = "anim", 400   # preview clips bind over the rig
 
 
 def _rel(path: Path, start: Path) -> str:
@@ -61,31 +65,70 @@ def _plain(value):
     return value
 
 
-def component_dir(project_path: str | Path, name: str) -> Path | None:
-    """``<project>/<NAME_path>/usd`` or None when *name* has no NAME token."""
+# ── location ─────────────────────────────────────────────────────────────────
+
+def _entity(project_path: str | Path, name: str) -> dict | None:
+    """{project, type, name} of asset *name*, None when *name* has no type token."""
     from core.tokens_store import load_tokens
-    from flux_naming.tokens import get_path_for_token
+    from flux_naming.tokens import type_of_name
 
     project = Path(project_path)
-    name_rel = get_path_for_token(load_tokens(project), "NAME", name)
-    return project / name_rel / COMPONENT_SUBDIR if name_rel is not None else None
+    type_ = type_of_name(load_tokens(project) or {}, name)
+    return {"project": project_token(project), "type": type_, "name": name} if type_ else None
 
 
-def department_layer(task: str) -> tuple[str, int]:
-    """(layer name, strength) of a department TYPE token."""
+def _base(entity: dict) -> str:
+    """{project}_{type}_{name}_component: the product's last_pointer base."""
+    return get_base_name(build_product_filename(entity, PRODUCT_COMPONENT))
+
+
+def component_dir(project_path: str | Path, name: str) -> Path | None:
+    """``assets/{type}/{name}/usd/component`` (its vNNN/ + last/), None for an unknown asset."""
+    entity = _entity(project_path, name)
+    return layout.product_dir(Path(project_path), entity, PRODUCT_COMPONENT) if entity else None
+
+
+def component_base(project_path: str | Path, name: str) -> str | None:
+    entity = _entity(project_path, name)
+    return _base(entity) if entity else None
+
+
+def _location(project_path: str | Path, name: str) -> tuple[Path, str] | None:
+    entity = _entity(project_path, name)
+    if entity is None:
+        return None
+    return layout.product_dir(Path(project_path), entity, PRODUCT_COMPONENT), _base(entity)
+
+
+def _version_entry(parent: Path, base: str, version: str) -> Path:
+    return parent / version / f"{base}_{version}{COMPONENT_EXT}"
+
+
+def component_last(project_path: str | Path, name: str) -> Path | None:
+    """The last/ pointer layer of the component of *name*, None when it was never created."""
+    from features.publisher import last_pointer as lp
+
+    loc = _location(project_path, name)
+    if loc is None:
+        return None
+    last = lp.last_path(loc[0], loc[1], COMPONENT_EXT)
+    return last if last.is_file() else None
+
+
+def department_layer(step: str) -> tuple[str, int]:
+    """(layer name, strength) of an asset step token."""
     from features.usd_export.departments import ASSET_DEPARTMENTS, DEPARTMENT_ORDER
 
-    task = task.upper()
-    if task == "ANIM":
-        return _ANIM_DEPARTMENT, _ANIM_STRENGTH
-    dept = ASSET_DEPARTMENTS.get(task) or sanitize_token(task.lower()) or "dept"
+    if step == _ANIM_STEP:
+        return _ANIM_STEP, _ANIM_STRENGTH
+    dept = ASSET_DEPARTMENTS.get(step) or sanitize_token(step)
     return dept, DEPARTMENT_ORDER.get(dept, _UNKNOWN_STRENGTH)
 
 
-def available_departments(project_path: str | Path) -> list[str]:
+def available_steps(project_path: str | Path) -> list[str]:
     from core.tokens_store import load_tokens
 
-    return cr.asset_departments(load_tokens(Path(project_path)))
+    return cr.asset_steps(load_tokens(Path(project_path)) or {})
 
 
 # ── current version / recipe ─────────────────────────────────────────────────
@@ -102,30 +145,28 @@ def _open_entry(entry: Path):
         return None
 
 
-def unreadable_versions(parent: Path, name: str) -> list[str]:
-    """Versions whose entry file exists but cannot be read (skipped by _latest_entry)."""
-    from flux_naming.naming import format_version
-    from features.publisher.publish_layout import highest_sequence_version, sequence_folder
+def component_versions(parent: Path, base: str) -> list[str]:
+    """vNNN labels whose entry file exists, ascending."""
+    from features.publisher.publish_layout import version_dirs
 
-    out = []
-    for ver in range(highest_sequence_version(parent, name, COMPONENT_EXT), 0, -1):
-        entry = sequence_folder(parent, name, ver) / f"{name}{COMPONENT_EXT}"
-        if entry.is_file() and _open_entry(entry) is None:
-            out.append(format_version(ver))
-    return out
+    return [d.name for _, d in version_dirs(parent) if _version_entry(parent, base, d.name).is_file()]
 
 
-def _latest_entry(parent: Path, name: str) -> Path | None:
+def unreadable_versions(parent: Path, base: str) -> list[str]:
+    """Versions whose entry file exists but cannot be read (skipped by latest_entry)."""
+    return [v for v in reversed(component_versions(parent, base))
+            if _open_entry(_version_entry(parent, base, v)) is None]
+
+
+def latest_entry(parent: Path, base: str) -> Path | None:
     """Entry of the highest component version that can be read.
 
     A version whose entry is unreadable (write cut short, OneDrive file not synced)
     is skipped with a warning instead of breaking the component: the previous one wins.
     """
-    from features.publisher.publish_layout import highest_sequence_version, sequence_folder
-
-    for ver in range(highest_sequence_version(parent, name, COMPONENT_EXT), 0, -1):
-        entry = sequence_folder(parent, name, ver) / f"{name}{COMPONENT_EXT}"
-        if entry.is_file() and _open_entry(entry) is not None:
+    for v in reversed(component_versions(parent, base)):
+        entry = _version_entry(parent, base, v)
+        if _open_entry(entry) is not None:
             return entry
     return None
 
@@ -155,67 +196,30 @@ def entry_signature(entry: Path | None) -> dict:
 
 def entry_variant_sets(entry: Path | None) -> dict[str, list[str]]:
     """{variant set: [variants]} a component version offers (ADR 0019 + 0023)."""
-    flux = _entry_flux(entry)
-    sets = _json_field(flux, "variant_sets")
-    if sets:
-        return {k: list(v) for k, v in sets.items()}
-    # Before ADR 0023: one variantSet per department, one variant per instance.
-    return {dept: sorted((s.get("variants") or {}).keys())
-            for dept, s in (flux.get("slots") or {}).items() if isinstance(s, dict)}
+    return {k: list(v) for k, v in _json_field(_entry_flux(entry), "variant_sets").items()}
 
 
 def exists(project_path: str | Path, name: str) -> bool:
-    parent = component_dir(project_path, name)
-    return parent is not None and _latest_entry(parent, name) is not None
+    loc = _location(project_path, name)
+    return loc is not None and latest_entry(*loc) is not None
 
 
-def _legacy_recipe(project_path: str | Path, name: str, flux: dict, available: list[str]) -> dict:
-    """Recipe of a component written before ADR 0023 (slots, one variant per instance):
-    every published variant becomes a file, the default one active."""
-    resolver = FluxResolver(project_path)
-    departments: list[str] = []
-    files: list[dict] = []
-    taken: set[str] = set()
-    for slot in (flux.get("slots") or {}).values():
-        if not isinstance(slot, dict) or "variants" not in slot:
-            continue
-        task = str(slot.get("task") or "").upper()
-        if task not in available or task in departments:
-            continue
-        departments.append(task)
-        pin = slot.get("pin") or {}
-        wanted = {(str(v.get("instance") or ""), str(v.get("variante") or "")): label
-                  for label, v in (slot.get("variants") or {}).items()}
-        for pub in resolver.list_publish_bases(name, task):
-            label = wanted.get((pub["instance"], pub["variante"]))
-            if label is None:
-                continue
-            fid = cr.make_id(f"{task}_{label}", taken)
-            taken.add(fid)
-            frozen = pin.get("version") if pin.get("instance") == pub["instance"] else None
-            files.append({"id": fid, "label": pub["base"], "department": task,
-                          "kind": cr.default_kind(task), "source": "publish",
-                          "base": pub["base"], "instance": pub["instance"],
-                          "variante": pub["variante"], "version": frozen or "latest",
-                          "active": label == slot.get("default")})
-    return cr.normalize({"departments": departments, "files": files}, available)
+def _recipe_of(entry: Path, available: list[str]) -> dict:
+    """Recipe stored in a component entry; steps removed from the project tokens are
+    dropped, never invented."""
+    recipe = _json_field(_entry_flux(entry), "recipe")
+    recipe = {**recipe, "steps": [s for s in recipe.get("steps") or [] if s in available],
+              "files": [f for f in recipe.get("files") or [] if f.get("step") in available]}
+    return cr.normalize(_drop_dangling(recipe), available)
 
 
 def current_recipe(project_path: str | Path, name: str) -> dict | None:
     """Recipe of the latest component version (None when the component does not exist)."""
-    parent = component_dir(project_path, name)
-    entry = _latest_entry(parent, name) if parent is not None else None
+    loc = _location(project_path, name)
+    entry = latest_entry(*loc) if loc is not None else None
     if entry is None:
         return None
-    flux = _entry_flux(entry)
-    available = available_departments(project_path)
-    recipe = _json_field(flux, "recipe")
-    if recipe:
-        # Departments removed from the project tokens are dropped, never invented.
-        recipe = {**recipe, "departments": [d for d in recipe.get("departments", []) if d in available],
-                  "files": [f for f in recipe.get("files", []) if f.get("department") in available]}
-        return cr.normalize(_drop_dangling(recipe), available)
-    return _legacy_recipe(project_path, name, flux, available)
+    return _recipe_of(entry, available_steps(project_path))
 
 
 def _drop_dangling(recipe: dict) -> dict:
@@ -274,8 +278,8 @@ def resolve_files(project_path: str | Path, name: str, recipe: dict) -> tuple[di
     for f in recipe["files"]:
         if f["source"] == "publish":
             try:
-                hit = resolver.resolve_root(name, f["department"], f["version"], instance=f["instance"],
-                                            base_name=f["base"])
+                hit = resolver.resolve_root(name, f["step"], f["version"], task=f["task"],
+                                            variant=f["variant"], base_name=f["base"])
             except ResolveError:
                 if f["version"] != "latest":
                     raise
@@ -305,33 +309,35 @@ def resolve_files(project_path: str | Path, name: str, recipe: dict) -> tuple[di
 
 
 def proposed_files(project_path: str | Path, name: str, recipe: dict,
-                   departments: list[str] | None = None) -> list[dict]:
-    """Published bases of *departments* (default: the component's) not yet in its recipe.
+                   steps: list[str] | None = None) -> list[dict]:
+    """Published bases of *steps* (default: the component's) not yet in its recipe:
+    ``[{"step", "base", "task", "variant", "version", "format", "kind"[, "path"]}]``.
 
     USD publishes are linked as publishes (latest followed); other formats (abc, fbx...)
-    carry a "path" to their LAST and are linked as files (ADR 0023 point 3)."""
+    carry a "path" to their last/ file and are linked as files (ADR 0023 point 3)."""
     resolver = FluxResolver(project_path)
-    used = {(f["department"], f.get("base")) for f in recipe["files"] if f["source"] == "publish"}
+    used = {(f["step"], f.get("base")) for f in recipe["files"] if f["source"] == "publish"}
     used_paths = {str(f.get("path") or "").replace("\\", "/").lower() for f in recipe["files"]
                   if f["source"] != "publish"}
     out = []
-    for dept in recipe["departments"] if departments is None else departments:
-        for pub in resolver.list_publish_bases(name, dept):
-            if (dept, pub["base"]) in used:
+    for step in recipe["steps"] if steps is None else steps:
+        for pub in resolver.list_publish_bases(name, step):
+            if (step, pub["base"]) in used:
                 continue
             try:
-                hit = resolver.resolve_root(name, dept, "latest", instance=pub["instance"], base_name=pub["base"])
+                hit = resolver.resolve_root(name, step, "latest", task=pub["task"],
+                                            variant=pub["variant"], base_name=pub["base"])
             except ResolveError:
                 continue
-            out.append({"department": dept, "base": pub["base"], "instance": pub["instance"],
-                        "variante": pub["variante"], "version": hit.version,
-                        "format": cr.format_of(str(hit.path)), "kind": cr.default_kind(dept)})
-        for pub in resolver.list_file_publishes(name, dept):
+            out.append({"step": step, "base": pub["base"], "task": pub["task"],
+                        "variant": pub["variant"], "version": hit.version,
+                        "format": cr.format_of(str(hit.path)), "kind": cr.default_kind(step)})
+        for pub in resolver.list_file_publishes(name, step):
             if pub["path"].lower() in used_paths:
                 continue
-            out.append({"department": dept, "base": pub["base"], "instance": pub["instance"],
-                        "variante": pub["variante"], "version": pub["version"], "format": pub["ext"],
-                        "kind": cr.default_kind(dept), "path": pub["path"]})
+            out.append({"step": step, "base": pub["base"], "task": pub["task"],
+                        "variant": pub["variant"], "version": pub["version"], "format": pub["ext"],
+                        "kind": cr.default_kind(step), "path": pub["path"]})
     return out
 
 
@@ -398,7 +404,7 @@ def _author_on(on, token: str, f: dict, res: dict, folder: Path, resolved: dict,
     rel = _rel(res["path"], folder)
     root_prim = f"/{res['prim']}" if res["prim"] else ""
     if f.get("proxy") or f["proxy_of"]:
-        # A linked proxy lives in /<NAME>/geo/proxy/<id> (where the importers hide proxies
+        # A linked proxy lives in /<name>/geo/proxy/<id> (where the importers hide proxies
         # in "Geo complete"), purpose=proxy. A FLUX publish brings its render meshes.
         item = _def(_def(_def(on, "geo"), "proxy"), f["id"])
         render = f"{root_prim}/geo/render" if root_prim else ""
@@ -428,7 +434,7 @@ def _author_on(on, token: str, f: dict, res: dict, folder: Path, resolved: dict,
         return
     if res["prim"] and res["prim"] != token:
         # A file whose root is not the asset (a manual file): it lands in its own child,
-        # never over /<NAME> (that would retype the asset root).
+        # never over /<name> (that would retype the asset root).
         where = _CHILD_OF_KIND.get(f["kind"], ())
         spec = on
         for part in where:
@@ -443,27 +449,28 @@ IMAGE_FORMATS = frozenset({"tx", "png", "jpg", "jpeg", "exr", "tif", "tiff", "tg
 
 # FLUX map token -> (UsdPreviewSurface input, texture output, input type, raw data?)
 _MAP_INPUTS: dict[str, tuple[str, str, str, bool]] = {
-    "BCOL": ("diffuseColor", "rgb", "color3f", False),
-    "ROUGH": ("roughness", "r", "float", True),
-    "METAL": ("metallic", "r", "float", True),
-    "SPEC": ("specularColor", "rgb", "color3f", False),
-    "NORM": ("normal", "rgb", "normal3f", True),
-    "OPACITY": ("opacity", "r", "float", True),
-    "EMISS": ("emissiveColor", "rgb", "color3f", False),
-    "DISP": ("displacement", "r", "float", True),
-    "AO": ("occlusion", "r", "float", True),
+    "bcol": ("diffuseColor", "rgb", "color3f", False),
+    "rough": ("roughness", "r", "float", True),
+    "metal": ("metallic", "r", "float", True),
+    "spec": ("specularColor", "rgb", "color3f", False),
+    "norm": ("normal", "rgb", "normal3f", True),
+    "opacity": ("opacity", "r", "float", True),
+    "emiss": ("emissiveColor", "rgb", "color3f", False),
+    "disp": ("displacement", "r", "float", True),
+    "ao": ("occlusion", "r", "float", True),
 }
 
 
 def texture_map_input(file_name: str) -> tuple[str, str, str, bool]:
-    """Preview surface input a texture feeds, from its FLUX map token (BCOL when unknown:
-    a lone texture is its color)."""
-    import re as _re
-
+    """Preview surface input a texture feeds, from its map token: the task slot of a
+    FLUX name (texture_publish), else the file name itself (bcol when unknown: a lone
+    texture is its color)."""
     from dcc.texture_publish import canonical_map_token
 
-    stem = _re.sub(r"_(LAST|v\d+)(?=\.)", "", Path(file_name).name)
-    return _MAP_INPUTS.get(canonical_map_token(stem) or "", _MAP_INPUTS["BCOL"])
+    name = re.sub(r"\.(1\d{3}|<UDIM>)(?=\.)", "", Path(file_name).name)   # UDIM tile / pattern
+    parsed = parse_filename(name)
+    token = canonical_map_token(parsed["task"] if parsed else name, whole_name=bool(parsed))
+    return _MAP_INPUTS.get(token or "", _MAP_INPUTS["bcol"])
 
 
 def _target_path(token: str, target_id: str, resolved: dict, by_id: dict) -> str:
@@ -477,11 +484,9 @@ def _target_path(token: str, target_id: str, resolved: dict, by_id: dict) -> str
 
 
 def _author_texture_material(on, token: str, f: dict, rel: str, resolved: dict, by_id: dict) -> None:
-    import re as _re
-
     from pxr import Sdf
 
-    tex_path = _re.sub(r"\.1\d{3}\.", ".<UDIM>.", rel)          # UDIM tiles
+    tex_path = re.sub(r"\.1\d{3}\.", ".<UDIM>.", rel)          # UDIM tiles
     inp, out, typ, raw = texture_map_input(rel)
     mat_path = f"/{token}/mtl/{f['id']}"
     mat = _def(_def(on, "mtl"), f["id"])
@@ -532,18 +537,18 @@ def _author_texture_material(on, token: str, f: dict, rel: str, resolved: dict, 
         rel_spec.targetPathList.explicitItems = [Sdf.Path(mat_path)]
 
 
-# Where a file with its own root prim lands under /<NAME> (Solaris component layout).
+# Where a file with its own root prim lands under /<name> (Solaris component layout).
 _CHILD_OF_KIND: dict[str, tuple[str, ...]] = {
     "geometry": ("geo", "render"), "groom": ("groom",), "shader": ("mtl",),
 }
 
 
-def _author_department(folder: Path, name: str, token: str, dept: str, files: list[dict],
+def _author_department(folder: Path, base: str, token: str, dept: str, files: list[dict],
                        resolved: dict, effective: dict[str, bool], by_id: dict,
                        selected: dict[str, str]) -> Path:
     from pxr import Sdf
 
-    path = folder / f"{name}_{dept}{COMPONENT_EXT}"
+    path = folder / f"{base}_{dept}{COMPONENT_EXT}"
     layer = Sdf.Layer.CreateNew(str(path))
     root = Sdf.PrimSpec(layer, token, Sdf.SpecifierOver)
     names = []
@@ -551,11 +556,11 @@ def _author_department(folder: Path, name: str, token: str, dept: str, files: li
         res = resolved.get(f["id"])
         if res is None:
             continue
-        if f.get("variant"):
-            # One choice of its block's variantSet: the block's selected variant wins.
+        if f.get("choice"):
+            # One choice of its block's variantSet: the block's selected choice wins.
             block = f["block"]
             vset = root.variantSets.get(block) or Sdf.VariantSetSpec(root, block)
-            var = vset.variants.get(f["variant"]) or Sdf.VariantSpec(vset, f["variant"])
+            var = vset.variants.get(f["choice"]) or Sdf.VariantSpec(vset, f["choice"])
             _author_on(var.primSpec, token, f, res, folder, resolved, by_id)
             root.variantSelections[block] = selected[block]
             if block not in names:
@@ -572,14 +577,14 @@ def _author_department(folder: Path, name: str, token: str, dept: str, files: li
     return path
 
 
-def _selected_variants(recipe: dict, resolved: dict) -> dict[str, str]:
-    """{block: selected variant} for the blocks with at least one variant link found."""
+def _selected_choices(recipe: dict, resolved: dict) -> dict[str, str]:
+    """{block: selected choice} for the blocks with at least one choice link found."""
     out: dict[str, str] = {}
     for b in recipe.get("blocks") or []:
-        found = [f["variant"] for f in recipe["files"]
-                 if f["block"] == b["name"] and f.get("variant") and f["id"] in resolved]
+        found = [f["choice"] for f in recipe["files"]
+                 if f["block"] == b["name"] and f.get("choice") and f["id"] in resolved]
         if found:
-            out[b["name"]] = b["variant"] if b["variant"] in found else found[0]
+            out[b["name"]] = b["choice"] if b["choice"] in found else found[0]
     return out
 
 
@@ -589,7 +594,7 @@ def _signature(recipe: dict, resolved: dict, ref_folder: Path) -> dict:
                       for fid, r in sorted(resolved.items())}}
 
 
-def _author(folder: Path, name: str, token: str, version: str, recipe: dict,
+def _author(folder: Path, base: str, name: str, token: str, version: str, recipe: dict,
             resolved: dict, signature: dict) -> tuple[Path, dict[str, list[str]]]:
     """Write entry + payload + department layers into the (reserved, empty) version *folder*."""
     from pxr import Sdf
@@ -604,25 +609,25 @@ def _author(folder: Path, name: str, token: str, version: str, recipe: dict,
             meta = _stage_metadata(res["path"])
             break
 
-    by_dept: dict[str, list[dict]] = {}
+    by_step: dict[str, list[dict]] = {}
     for f in recipe["files"]:
-        by_dept.setdefault(f["department"], []).append(f)
-    selected = _selected_variants(recipe, resolved)
+        by_step.setdefault(f["step"], []).append(f)
+    selected = _selected_choices(recipe, resolved)
     layers: list[tuple[int, int, str]] = []      # (strength, 0 layer / 1 sublayer link, path)
-    for task in recipe["departments"]:
-        dept, strength = department_layer(task)
-        files = [f for f in by_dept.get(task, []) if f["id"] in resolved]
-        # A "sublayer" link joins the payload's layer stack, right under its task layer.
+    for step in recipe["steps"]:
+        dept, strength = department_layer(step)
+        files = [f for f in by_step.get(step, []) if f["id"] in resolved]
+        # A "sublayer" link joins the payload's layer stack, right under its step layer.
         for f in files:
             if f.get("arc") == "sublayer":
                 layers.append((strength, 1, _rel(resolved[f["id"]]["path"], folder)))
         files = [f for f in files if f.get("arc") != "sublayer"]
         if files:
-            path = _author_department(folder, name, token, dept, files, resolved, effective, by_id, selected)
+            path = _author_department(folder, base, token, dept, files, resolved, effective, by_id, selected)
             layers.append((strength, 0, f"./{path.name}"))
     layers.sort(key=lambda sl: (-sl[0], sl[1]))
 
-    payload_path = folder / f"{name}_payload{COMPONENT_EXT}"
+    payload_path = folder / f"{base}_payload{COMPONENT_EXT}"
     payload = Sdf.Layer.CreateNew(str(payload_path))
     Sdf.PrimSpec(payload, token, Sdf.SpecifierDef)       # typeless: department types come through
     payload.subLayerPaths[:] = [p for _, _, p in layers]
@@ -634,16 +639,16 @@ def _author(folder: Path, name: str, token: str, version: str, recipe: dict,
     variant_sets: dict[str, list[str]] = {f["id"]: [OFF, ON] for f in recipe["files"]
                                           if f["id"] in resolved and cr.toggled(f)}
     for block in selected:
-        variant_sets[block] = [v for v in cr.variant_names(recipe["files"], block)
-                               if any(f["id"] in resolved and f.get("variant") == v
+        variant_sets[block] = [c for c in cr.choice_names(recipe["files"], block)
+                               if any(f["id"] in resolved and f.get("choice") == c
                                       for f in recipe["files"] if f["block"] == block)]
     # Look publishes with assign variants (ADR 0035): their variantSet "assign" composes
-    # on /<NAME> once the file is on; listed so the Library / decors / FLUX Import can
+    # on /<name> once the file is on; listed so the Library / decors / FLUX Import can
     # pick one without loading the payload.
     assign = _assign_of_files(recipe, resolved)
     if assign:
         variant_sets[ASSIGN_SET] = sorted({v for info in assign.values() for v in info["variants"]})
-    entry_path = folder / f"{name}{COMPONENT_EXT}"
+    entry_path = folder / f"{base}_{version}{COMPONENT_EXT}"
     entry = Sdf.Layer.CreateNew(str(entry_path))
     root = Sdf.PrimSpec(entry, token, Sdf.SpecifierDef)
     root.kind = "component"
@@ -659,7 +664,7 @@ def _author(folder: Path, name: str, token: str, version: str, recipe: dict,
         entry.pseudoRoot.SetInfo(key, value)
     # JSON strings: USD dictionaries reject untyped / empty lists.
     entry.customLayerData = {"flux": {
-        "component": name, "version": version, "manual": True,
+        "component": name, "version": version,
         "recipe": json.dumps(recipe, sort_keys=True),
         "signature": json.dumps(signature, sort_keys=True),
         "variant_sets": json.dumps(variant_sets, sort_keys=True),
@@ -714,8 +719,8 @@ def assign_rows(files: list[dict], assign: dict[str, dict], active: dict[str, bo
         for rid, v in zip(ids, info["variants"]):
             active[rid] = rid in on
             rows.append({"id": rid, "label": look.get("label", fid),
-                         "kind": "shader", "assign_of": fid, "department": look["department"],
-                         "block": ASSIGN_SET, "variant": v, "variant_set": ASSIGN_SET,
+                         "kind": "shader", "assign_of": fid, "step": look["step"],
+                         "block": ASSIGN_SET, "choice": v, "variant_set": ASSIGN_SET,
                          "format": look.get("format", ""), "targets": [], "proxy_of": [],
                          "active": rid in on, "greyed": False})
     return rows, active
@@ -730,64 +735,60 @@ def _compose(project_path: str | Path, name: str, recipe: dict, *, user: str = "
         discard_rendered_version, reserve_version, sequence_folder,
     )
 
-    parent = component_dir(project_path, name)
-    if parent is None:
+    loc = _location(project_path, name)
+    if loc is None:
         raise ValueError(f"asset inconnu : {name}")
+    parent, base = loc
     resolved, warnings = resolve_files(project_path, name, recipe)
     token = sanitize_token(name)
     for f in recipe["files"]:
         res = resolved.get(f["id"])
         if f.get("arc") == "sublayer" and res and res["prim"] and res["prim"] != token:
-            # the component payload only composes /<NAME>: a sublayer elsewhere is invisible
+            # the component payload only composes /<name>: a sublayer elsewhere is invisible
             warnings.append(f"{f['label']} : sublayer dont la racine /{res['prim']} n'est pas /{token}, "
                             "son contenu n'apparait pas dans le component")
     # The version folder is always one level under parent: same relative strings.
-    signature = _signature(recipe, resolved, parent / f"{name}_v000")
-    previous = _json_field(_entry_flux(_latest_entry(parent, name)), "signature")
+    signature = _signature(recipe, resolved, parent / "v000")
+    previous = _json_field(_entry_flux(latest_entry(parent, base)), "signature")
     if not force and previous == json.loads(json.dumps(signature, sort_keys=True)):
         return None
 
-    ver = reserve_version(parent, name, COMPONENT_EXT)
-    folder = sequence_folder(parent, name, ver)
+    ver = reserve_version(parent, base, COMPONENT_EXT)
+    folder = sequence_folder(parent, base, ver)
     version = format_version(ver)
     try:
-        entry, variant_sets = _author(folder, name, token, version, recipe, resolved, signature)
+        entry, variant_sets = _author(folder, base, name, token, version, recipe, resolved, signature)
     except Exception:
-        discard_rendered_version(parent, name, COMPONENT_EXT, ver, is_sequence=True)
+        discard_rendered_version(parent, base, COMPONENT_EXT, ver, is_sequence=True)
         raise
-    last = lp.write_last(parent, name, COMPONENT_EXT, folder, ver, lp.MODE_LAYER, user=user,
-                         layer_target=f"{folder.name}/{entry.name}")
+    last = lp.write_last(parent, base, COMPONENT_EXT, entry, ver, lp.MODE_LAYER, user=user)
     # Same history as a publish (read by the Folder Manager note panel).
     from features.publisher.modif_log import append_log
 
     files = ", ".join(f"{fid} {r['version']}".strip() for fid, r in resolved.items()) or "aucun fichier"
-    append_log(parent, name, version, f"{note or 'asset USD'} : {files}", user or "flux")
+    append_log(parent, base, version, f"{note or 'asset USD'} : {files}", user or "flux")
     log.info("Component %s %s -> %s (%d file(s))", name, version, folder, len(resolved))
     return {"version": version, "folder": folder, "entry": entry, "last": last,
             "files": signature["files"], "variant_sets": variant_sets,
             "warnings": warnings + cr.warnings(recipe)}
 
 
-def _check_asset(project_path: str | Path, name: str) -> Path:
-    parent = component_dir(project_path, name)
-    if parent is None:
-        raise ValueError(f"asset inconnu : {name} (pas de token NAME)")
-    from .assembly_v2 import _entry_in, _kind_of
-
-    if _kind_of(_entry_in(parent, name)) == "assembly":
-        # Same folder, same numbering: a decor and a component cannot share a NAME.
-        raise ValueError(f"{name} est un decor (assembly), pas un component")
-    return parent
+def _check_asset(project_path: str | Path, name: str) -> None:
+    entity = _entity(project_path, name)
+    if entity is None:
+        raise ValueError(f"asset inconnu : {name} (pas de token name)")
+    if entity["type"] == SET_TYPE:
+        raise ValueError(f"{name} est un decor (type {SET_TYPE}, assembly), pas un component")
 
 
-def create_component(project_path: str | Path, name: str, departments: list[str] | None = None, *,
+def create_component(project_path: str | Path, name: str, steps: list[str] | None = None, *,
                      blocks: list[str] | None = None, user: str = "") -> dict:
     """Create the component of asset *name* by hand (ADR 0023): no file yet, empty blocks
     (model / look / rig unless *blocks* says otherwise, ADR 0024)."""
     _check_asset(project_path, name)
     if exists(project_path, name):
         raise ValueError(f"le component {name} existe deja")
-    recipe = cr.normalize(cr.empty_recipe(departments or [], blocks), available_departments(project_path))
+    recipe = cr.normalize(cr.empty_recipe(steps or [], blocks), available_steps(project_path))
     return _compose(project_path, name, recipe, user=user, force=True, note="component cree")
 
 
@@ -796,37 +797,35 @@ def save_component(project_path: str | Path, name: str, recipe: dict, *, user: s
     _check_asset(project_path, name)
     if not exists(project_path, name):
         raise ValueError(f"le component {name} n'existe pas : le creer d'abord")
-    recipe = cr.normalize(recipe, available_departments(project_path))
+    recipe = cr.normalize(recipe, available_steps(project_path))
     return _compose(project_path, name, recipe, user=user, note="component modifie")
 
 
-def add_proposed(project_path: str | Path, name: str, departments: list[str] | None = None, *,
+def add_proposed(project_path: str | Path, name: str, steps: list[str] | None = None, *,
                  user: str = "") -> dict | None:
     """"Tout ajouter": every proposed publish joins the component (active).
 
-    *departments* creates the component first when it does not exist yet (the artist's
+    *steps* creates the component first when it does not exist yet (the artist's
     explicit choice, ADR 0023). None when nothing changed."""
     if not exists(project_path, name):
-        if not departments:
+        if not steps:
             raise ValueError(f"le component {name} n'existe pas : le creer d'abord")
-        create_component(project_path, name, departments, user=user)
+        create_component(project_path, name, steps, user=user)
     recipe = current_recipe(project_path, name)
     taken = {f["id"] for f in recipe["files"]}
     added: set[str] = set()
     for p in proposed_files(project_path, name, recipe):
         if p.get("path"):
             continue                # non-USD publish: linked by hand only (a file link)
-        label = p["base"]
-        fid = cr.make_id(f"{p['department'].lower()}_{p['instance']}{'_' + p['variante'] if p['variante'] else ''}",
-                         taken)
+        fid = cr.make_id(f"{p['step']}_{p['variant']}", taken)
         taken.add(fid)
         added.add(fid)
-        block = cr.default_block(p["department"])
+        block = cr.default_block(p["step"])
         if all(b["name"] != block for b in recipe["blocks"]):
-            recipe["blocks"].append({"name": block, "variant": ""})
-        recipe["files"].append({"id": fid, "label": label, "block": block, "department": p["department"],
+            recipe["blocks"].append({"name": block, "choice": ""})
+        recipe["files"].append({"id": fid, "label": p["base"], "block": block, "step": p["step"],
                                 "kind": p["kind"], "source": "publish", "base": p["base"],
-                                "instance": p["instance"], "variante": p["variante"],
+                                "task": p["task"], "variant": p["variant"],
                                 "format": p["format"], "version": "latest"})
     # A shader added this way targets the geometry of its name, else all of them
     # (editable afterwards): without a target it would stay greyed. Animations never get
@@ -841,23 +840,19 @@ def refresh_component(project_path: str | Path, name: str, *, user: str = "") ->
     """Re-compose an EXISTING component from its recipe (latest publishes followed).
 
     Never creates a component (ADR 0023). None when there is none or nothing changed."""
-    parent = component_dir(project_path, name)
-    if parent is None or _latest_entry(parent, name) is None:
-        log.info("Component %s: none created, publish left alone", name)
-        return None
-    from .assembly_v2 import _entry_in, _kind_of
-
-    if _kind_of(_entry_in(parent, name)) == "assembly":
+    entity = _entity(project_path, name)
+    if entity is None or entity["type"] == SET_TYPE:
         return None
     recipe = current_recipe(project_path, name)
     if recipe is None:
+        log.info("Component %s: none created, publish left alone", name)
         return None
     return _compose(project_path, name, recipe, user=user, note="asset USD mis a jour")
 
 
 def refresh_from_publish_folder(dest_folder: str | Path, base: str, ext: str, *,
                                 user: str = "") -> dict | None:
-    """Hook for any publish writer: a USD publish of *base* in an asset task folder
+    """Hook for any publish writer: a USD publish of *base* in an asset {variant} folder
     updates that asset's component when one was created. The project is the first
     parent holding tokens.json. Never raises."""
     if str(ext).lower() not in USD_EXTS:
@@ -874,19 +869,19 @@ def refresh_from_publish_folder(dest_folder: str | Path, base: str, ext: str, *,
 
 
 def refresh_from_publish(project_path: str | Path, base: str, *, user: str = "") -> dict | None:
-    """Hook for a publish of *base* (CLASS_TYPE_NAME_INSTANCE): re-compose the asset's
-    component if it exists and uses that department. Never raises: a component failure
-    must not fail the publish that triggered it."""
+    """Hook for a publish of *base* ({project}_{type}_{name}_{step}_{task}_{variant}):
+    re-compose the asset's component if it exists and uses that step. Never raises: a
+    component failure must not fail the publish that triggered it."""
     from flux_naming.naming import parse_filename
 
     try:
         parsed = parse_filename(f"{base}{COMPONENT_EXT}")
-        if not parsed or parsed.get("is_shot"):
+        if not parsed or parsed["is_shot"]:
             return None
-        recipe = current_recipe(project_path, parsed["NAME"])
-        if recipe is None or str(parsed.get("TYPE", "")).upper() not in recipe["departments"]:
+        recipe = current_recipe(project_path, parsed["name"])
+        if recipe is None or parsed["step"] not in recipe["steps"]:
             return None
-        return refresh_component(project_path, parsed["NAME"], user=user)
+        return refresh_component(project_path, parsed["name"], user=user)
     except Exception as exc:
         log.warning("Component refresh failed for %s: %s", base, exc)
         return None
@@ -895,23 +890,23 @@ def refresh_from_publish(project_path: str | Path, base: str, *, user: str = "")
 # ── what the UI / importer read ──────────────────────────────────────────────
 
 def _set_of(f: dict, sets: dict[str, list[str]]) -> str:
-    """Variant set the importer drives for *f*: its own (on / off), its block's (variant
-    choice) or none (sublayer: always there)."""
-    if f.get("variant"):
-        return f["block"] if f["variant"] in sets.get(f["block"], []) else ""
+    """Variant set the importer drives for *f*: its own (on / off), its block's (choice)
+    or none (sublayer: always there)."""
+    if f.get("choice"):
+        return f["block"] if f["choice"] in sets.get(f["block"], []) else ""
     return f["id"] if cr.toggled(f) and f["id"] in sets else ""
 
 
 def department_layers(entry: Path) -> list[dict]:
     """Layers of a component version, strong -> weak, as its payload sublayers them:
-    one per department (<NAME>_<dept>.usda) plus the links composed as sublayers.
+    one per department (<base>_<dept>.usda) plus the links composed as sublayers.
 
     FLUX Import can compose them itself, each with its own arc (reference, payload or
     sublayer) instead of the component's (ADR 0032)."""
     from pxr import Sdf
 
-    name = entry.stem
-    payload = entry.parent / f"{name}_payload{COMPONENT_EXT}"
+    base = get_base_name(entry.name)
+    payload = entry.parent / f"{base}_payload{COMPONENT_EXT}"
     layer = Sdf.Layer.FindOrOpen(str(payload)) if payload.is_file() else None
     if layer is None:
         return []
@@ -921,17 +916,17 @@ def department_layers(entry: Path) -> list[dict]:
         path = Path(sub) if os.path.isabs(sub) else (entry.parent / sub)
         path = Path(os.path.normpath(str(path)))
         stem = path.stem
-        own = stem.startswith(name + "_") and path.parent == entry.parent
-        dept = stem[len(name) + 1:] if own else stem
+        own = stem.startswith(base + "_") and path.parent == entry.parent
+        dept = stem[len(base) + 1:] if own else stem
         lid = cr.make_id(dept, taken)
         taken.add(lid)
         out.append({"id": lid, "department": dept,
-                    "label": dept.upper() if own else f"{stem} (sublayer du component)",
+                    "label": dept if own else f"{stem} (sublayer du component)",
                     "path": str(path), "link": not own})
     return out
 
 
-def component_files(project_path: str | Path, name: str, version: str = "LAST",
+def component_files(project_path: str | Path, name: str, version: str = LAST_LABEL,
                     active: dict[str, bool] | None = None,
                     previous: dict[str, bool] | None = None) -> dict:
     """Files of a component version for the importer: recipe entries + variant set,
@@ -940,13 +935,14 @@ def component_files(project_path: str | Path, name: str, version: str = "LAST",
     ``active`` in the answer = the toggles after "one shader per geometry, one
     animation per rig" (*previous* = the toggles before the click, so the file just
     checked wins); the importer writes them back on its toggles."""
-    parent = component_dir(project_path, name)
-    if parent is None:
+    loc = _location(project_path, name)
+    if loc is None:
         raise ValueError(f"asset inconnu : {name}")
-    if version in ("", "LAST", "latest"):
-        entry = _latest_entry(parent, name)
-    elif re.fullmatch(r"v\d+", version):
-        entry = parent / f"{name}_{version}" / f"{name}{COMPONENT_EXT}"
+    parent, base = loc
+    if version in ("", LAST_LABEL, "latest"):
+        entry = latest_entry(parent, base)
+    elif is_version_label(version) and version != LAST_LABEL:
+        entry = _version_entry(parent, base, version)
         entry = entry if entry.is_file() else None
     else:
         raise ValueError(f"version invalide : {version!r}")
@@ -954,10 +950,8 @@ def component_files(project_path: str | Path, name: str, version: str = "LAST",
         raise ValueError(f"component {name} {version} introuvable")
     flux = _entry_flux(entry)
     recipe = _json_field(flux, "recipe")
-    if recipe:
-        recipe = cr.normalize(_drop_dangling(recipe), recipe.get("departments", []))
-    else:
-        recipe = _legacy_recipe(project_path, name, flux, available_departments(project_path))
+    recipe = cr.normalize(_drop_dangling({**recipe, "files": recipe.get("files") or []}),
+                          recipe.get("steps") or [])
     sets = entry_variant_sets(entry)
     rows, toggles = assign_rows(recipe["files"], _json_field(flux, "assign"), active, previous)
     active = cr.exclusive_by_target(recipe, active, previous)
@@ -967,8 +961,7 @@ def component_files(project_path: str | Path, name: str, version: str = "LAST",
         row["greyed"] = row["assign_of"] in grey or not (active or {}).get(row["assign_of"], True)
     active = {**active, **{k: v for k, v in toggles.items() if "@" + ASSIGN_SET + ":" in k}}
     return {
-        "name": name, "version": entry.parent.name.rsplit("_", 1)[-1],
-        "legacy": not flux.get("recipe"),
+        "name": name, "version": entry.parent.name,
         "files": [{**f, "variant_set": _set_of(f, sets), "greyed": f["id"] in grey}
                   for f in recipe["files"]] + rows,
         "active": active,

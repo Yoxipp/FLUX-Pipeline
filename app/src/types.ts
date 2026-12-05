@@ -90,7 +90,7 @@ export interface Preset {
   id: string
   name: string
   file: string | null
-  task: string | null   // TASK token (or 'DEFAULT') this preset is assigned to
+  task: string | null   // step token (or a sentinel: default, seq, shot, env, fx) this preset is assigned to
   soft: string | null   // target software key (maya, houdini, nuke…)
   builtin?: boolean     // shipped by FLUX, read-only (sequence render scene, ADR 0036)
   exists?: boolean      // builtin only: its scene is already on disk
@@ -236,8 +236,9 @@ export interface ProductionComment {
   version?: string                // vNNN the comment is about (absent = whole task, old comments)
 }
 
-export interface ProductionTaskDetail {
-  assignee?:   string             // pipeline artist assigned to this task or subtask
+// Progress of a planning row, keyed "<step>" or "<step>|<task>" in step_details.
+export interface ProductionStepDetail {
+  assignee?:   string             // pipeline artist assigned to this step or task
   status?:     string             // explicit review token; completion never implies approval
   notes?:      string
   completion?: number             // 0-100
@@ -245,12 +246,13 @@ export interface ProductionTaskDetail {
   priority?:   'high' | 'low'     // absent = normal (retake 07, Production/taskPriority.ts)
 }
 
-export interface ProductionTask {
+// A planning row of an entity (ADR 0097): one step of the pipe, its known tasks.
+export interface ProductionStep {
   id: string
-  name: string                    // free-form label
+  name: string                    // step token value (lowercase)
   order: number
-  type_tokens: string[]           // TYPE tokens (match key against publishes)
-  known_subtasks: string[]        // INSTANCE values seen/typed for this task
+  step_tokens: string[]           // step tokens (match key against publishes)
+  known_tasks: string[]           // task values seen/typed for this step
   origin?: 'user' | 'auto'
   path_override?: string          // project-relative path replacing token-based matching
 }
@@ -259,32 +261,32 @@ export interface ProductionAsset {
   thumbnail?: ProductionThumbnail
   dependencies?: ProductionDependency[]
   id: string
-  class: string                   // CHAR / PROPS / ENV / FXRIG …
+  type: string                    // char / props / env / fxrig …
   name: string
   group_id: string | null
   order: number
   origin?: 'user' | 'auto'
-  tasks: ProductionTask[]
-  task_details?: Record<string, ProductionTaskDetail>
+  steps: ProductionStep[]
+  step_details?: Record<string, ProductionStepDetail>
 }
 
 export interface ProductionAssetGroup {
   id: string
-  class: string
+  type: string
   name: string
   order: number
 }
 
 export interface ProductionSequence {
   id: string
-  name: string                    // SEQ001
+  name: string                    // seq token value, a bare number ("010")
   label?: string                  // free-form user label (e.g. "opening bar")
   color?: string                  // user-chosen CSS color (auto-derived if absent)
   order: number
   origin?: 'user' | 'auto'
-  tasks: ProductionTask[]
+  steps: ProductionStep[]
   assets: CastingLink[]
-  task_details?: Record<string, ProductionTaskDetail>
+  step_details?: Record<string, ProductionStepDetail>
   notes?: string
   locked?: ProductionLock          // 2026-09-30: blocks edits / rename / delete
 }
@@ -292,14 +294,14 @@ export interface ProductionSequence {
 // Lock of a sequence / shot (backend features/production/lock.py).
 export interface ProductionLock { by: string; at: string }
 
-// Casting link (ADR 0020): count = number of instances in the shot stage (NAME_01, NAME_02...),
+// Casting link (ADR 0020): count = number of instances in the shot stage (name_01, name_02...),
 // origin "auto" = added because an animation was published for that character.
 export interface CastingLink {
   id: string
   ref: string
   count?: number
   origin?: 'user' | 'auto'
-  // ADR 0048: pinned USD version of the asset ("v003"); absent or "" = follows LAST.
+  // ADR 0048: pinned USD version of the asset ("v003"); absent or "" = follows last.
   version?: string
 }
 
@@ -308,21 +310,21 @@ export interface ProductionShot {
   dependencies?: ProductionDependency[]
   id: string
   seq_id: string
-  name: string                    // SHOT010
+  name: string                    // shot token value, a bare number ("0020")
   label?: string                  // free-form user label
   order: number
   origin?: 'user' | 'auto'
-  inherit_tasks: boolean
+  inherit_steps: boolean
   inherit_assets: boolean
-  tasks: ProductionTask[]
+  steps: ProductionStep[]
   assets: CastingLink[]
-  task_details?: Record<string, ProductionTaskDetail>
+  step_details?: Record<string, ProductionStepDetail>
   frame_start?: number            // shot frame range (ADR 0020), written on the shot stage
   frame_end?: number
   locked?: ProductionLock
   preview_source?: string         // department shown for this shot in the Timeline edit (group id); unset = global source
   preview_origin?: 'auto' | 'ref' | 'publish'   // origin of this shot's preview media; unset = global origin
-  preview_version?: string        // vNNN of the preview media; unset = LAST
+  preview_version?: string        // vNNN of the preview media; unset = last
 }
 
 export interface ProductionState {
@@ -335,11 +337,11 @@ export interface ProductionState {
 }
 
 export interface ProductionThumbnail { rel_path: string; file: string }
-export interface ProductionDependency { entity_id: string; task?: string }
+export interface ProductionDependency { entity_id: string; step?: string }
 export interface ProductionDepartment {
   id: string
   name: string
-  task_tokens: string[]
+  step_tokens: string[]
   scope: 'shot' | 'asset'
   active: boolean
   fixed?: boolean
@@ -347,7 +349,7 @@ export interface ProductionDepartment {
   depends_on: string[]
 }
 
-// Publish event enriched by reconcile — carries the parsed INSTANCE for grouping.
+// Publish event enriched by reconcile: carries the parsed step and task for grouping.
 export interface ProductionPublish {
   id: string
   user: string
@@ -355,14 +357,14 @@ export interface ProductionPublish {
   dest_folder: string
   date: string
   time: string
-  instance?: string
-  task_token?: string
+  step?: string
+  task?: string          // "" when the file name gave none
   description?: string   // publish comment, from the folder's modif log
 }
 
 export interface ProductionPayload {
   production: ProductionState
-  publishes_by_task: Record<string, ProductionPublish[]>   // "<entity_id>|<task_id>"
+  publishes_by_step: Record<string, ProductionPublish[]>   // "<entity_id>|<row_id>"
   publishes_unmatched: ActivityEvent[]
   sequences_on_disk?: string[]              // seq names present on disk
   shots_on_disk?: Array<[string, string]>   // [seq_name, shot_name] pairs on disk

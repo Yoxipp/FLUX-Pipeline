@@ -3,21 +3,13 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const ts = require('typescript')
-const cache = {}
-function load(name) {
-  if (cache[name]) return cache[name]
-  const source = fs.readFileSync(path.join(__dirname, '../../app/src/pages/Production', name + '.ts'), 'utf8')
-  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
-  const mod = { exports: {} }
-  cache[name] = mod.exports
-  new Function('exports', 'require', 'module', compiled)(mod.exports, n => n.startsWith('./') ? load(n.slice(2)) : require(n), mod)
-  return mod.exports
-}
+const { loadSrc } = require('./_ts_loader.cjs')
+const load = name => loadSrc('pages/Production/' + name)
 
 const rows = load('tableRows'), tracking = load('tracking'), actions = load('taskActions')
-const task = { id: 'light', name: 'LIGHT', order: 0, type_tokens: ['LIGHT'], known_subtasks: ['PASS'] }
-const dep = { id: 'lighting', scope: 'shot', name: 'Lighting', active: true, fixed: true, task_tokens: ['LIGHT'], statuses: ['TODO', 'WIP', 'WFA', 'RTK', 'APPROVED'], depends_on: [] }
-const fixture = () => ({ version: 1, assets: [], asset_groups: [], sequences: ['a','b'].map((id,order) => ({ id, name: 'SEQ'+id, order, tasks: [task], assets: [] })), shots: [['a','TODO'],['a','RTK'],['b','WIP'],['b','APPROVED']].map(([seq_id,status],order) => ({ id: 'sh'+order, name: 'SHOT'+order, seq_id, order, inherit_tasks: true, tasks: [], assets: [], task_details: { LIGHT: { status, notes: 'Keep', assignee: 'TOM', comments: [{ id: 'c', text: 'Keep' }] } } })) })
+const task = { id: 'light', name: 'light', order: 0, step_tokens: ['light'], known_tasks: ['pass'] }
+const dep = { id: 'lighting', scope: 'shot', name: 'Lighting', active: true, fixed: true, step_tokens: ['light'], statuses: ['TODO', 'WIP', 'WFA', 'RTK', 'APPROVED'], depends_on: [] }
+const fixture = () => ({ version: 1, assets: [], asset_groups: [], sequences: ['a','b'].map((id,order) => ({ id, name: 'SEQ'+id, order, steps: [task], assets: [] })), shots: [['a','TODO'],['a','RTK'],['b','WIP'],['b','APPROVED']].map(([seq_id,status],order) => ({ id: 'sh'+order, name: 'SHOT'+order, seq_id, order, inherit_steps: true, steps: [], assets: [], step_details: { light: { status, notes: 'Keep', assignee: 'TOM', comments: [{ id: 'c', text: 'Keep' }] } } })) })
 
 test('department sort prioritizes the chosen status, preserving sequence blocks and source order metadata', () => {
   const s = fixture(), original = JSON.stringify(s)
@@ -29,11 +21,11 @@ test('department sort prioritizes the chosen status, preserving sequence blocks 
   assert.deepEqual(rows.productionRowGroups(s, s.shots, 'shot', [dep], null).map(g => g.id), ['a','b'])
 })
 test('virtual fixed TODO, optional empty, custom statuses and multiple tasks sort consistently', () => {
-  const s = fixture(), sh = { ...s.shots[0], task_details: {}, inherit_tasks: false }
+  const s = fixture(), sh = { ...s.shots[0], step_details: {}, inherit_steps: false }
   assert.equal(rows.departmentRank(s, sh, dep, 'TODO'), 0)
   assert.equal(rows.departmentRank(s, sh, { ...dep, fixed: false }, 'TODO'), dep.statuses.length + 1)
-  sh.tasks = [{ ...task, id: 'a', name: 'LIGHT_A' }, { ...task, id: 'b', name: 'LIGHT_B' }]
-  sh.task_details = { LIGHT_A: { status: 'CUSTOM' }, LIGHT_B: { status: 'RTK' } }
+  sh.steps = [{ ...task, id: 'a', name: 'lightA' }, { ...task, id: 'b', name: 'lightB' }]
+  sh.step_details = { lightA: { status: 'CUSTOM' }, lightB: { status: 'RTK' } }
   assert.equal(rows.departmentRank(s, sh, { ...dep, statuses: [...dep.statuses, 'CUSTOM'] }, 'CUSTOM'), 0)
 })
 test('empty sequences are retained only when requested; missing sequence rows remain reachable', () => {
@@ -45,7 +37,7 @@ test('empty sequences are retained only when requested; missing sequence rows re
   assert.equal(groups[0].entities.length, 1)
 })
 test('asset sorting uses the same review rules without sequence blocks', () => {
-  const s = fixture(); s.assets = s.shots.map(({ seq_id, ...shot }) => ({ ...shot, class: 'CHAR', group_id: null, tasks: [task] }))
+  const s = fixture(); s.assets = s.shots.map(({ seq_id, ...shot }) => ({ ...shot, type: 'char', group_id: null, steps: [task] }))
   const groups = rows.productionRowGroups(s, s.assets, 'asset', [dep], { id: dep.id, first: 'RTK' })
   assert.equal(groups.length, 1)
   assert.equal(groups[0].sequence, null)
@@ -54,21 +46,21 @@ test('asset sorting uses the same review rules without sequence blocks', () => {
 test('clearing a fixed badge retains task structure, content and artist, including locked templates', () => {
   const s = fixture(); s.shots[0].locked = true
   const next = actions.clearTaskBadge(s, 'sh0', task)
-  assert.deepEqual(next.shots[0].tasks, [])
-  assert.deepEqual(next.shots[0].task_details.LIGHT, { ...s.shots[0].task_details.LIGHT, status: '' })
+  assert.deepEqual(next.shots[0].steps, [])
+  assert.deepEqual(next.shots[0].step_details.light, { ...s.shots[0].step_details.light, status: '' })
   assert.equal(tracking.trackingTaskStatus(next.shots[0], task, dep), '')
   assert.notEqual(tracking.departmentStatus(next, next.shots[0], dep), 'APPROVED')
-  assert.equal(s.shots[0].task_details.LIGHT.status, 'TODO')
+  assert.equal(s.shots[0].step_details.light.status, 'TODO')
   const restored = actions.setTaskStatus(next, next.shots[0], task, '', 'WIP')
   assert.equal(tracking.trackingTaskStatus(restored.shots[0], task, dep), 'WIP')
 })
 test('subtask badge clearing supersedes parent approval and later review restores aggregation', () => {
-  const s = fixture(); s.shots[0].task_details = { LIGHT: { status: 'APPROVED', notes: 'Parent' }, 'LIGHT|PASS': { status: 'APPROVED', assignee: 'TOM', notes: 'Sub' } }
-  const next = actions.clearTaskBadge(s, 'sh0', task, 'PASS')
-  assert.deepEqual(next.shots[0].task_details.LIGHT, { notes: 'Parent' })
-  assert.deepEqual(next.shots[0].task_details['LIGHT|PASS'], { status: '', assignee: 'TOM', notes: 'Sub' })
+  const s = fixture(); s.shots[0].step_details = { light: { status: 'APPROVED', notes: 'Parent' }, 'light|pass': { status: 'APPROVED', assignee: 'TOM', notes: 'Sub' } }
+  const next = actions.clearTaskBadge(s, 'sh0', task, 'pass')
+  assert.deepEqual(next.shots[0].step_details.light, { notes: 'Parent' })
+  assert.deepEqual(next.shots[0].step_details['light|pass'], { status: '', assignee: 'TOM', notes: 'Sub' })
   assert.notEqual(tracking.taskStatus(next.shots[0], task), 'APPROVED')
   const cleared = actions.clearTaskBadge(s, 'sh0', task)
-  const restored = actions.setTaskStatus(cleared, cleared.shots[0], task, 'PASS', 'WIP')
+  const restored = actions.setTaskStatus(cleared, cleared.shots[0], task, 'pass', 'WIP')
   assert.equal(tracking.taskStatus(restored.shots[0], task), 'WIP')
 })

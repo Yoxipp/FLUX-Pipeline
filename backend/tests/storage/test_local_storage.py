@@ -22,10 +22,10 @@ from flux_naming.tokens import build_default_tokens
 from features.publisher.publish_core import resolve_publish_path
 from flux_core import StorageLocator
 
-# Default-token asset combo: CLASS CHAR -> assets/chara, TYPE RIG -> rig, NAME
-# fallback (CLASS_path/NAME) -> assets/chara/CECILE, instance "all".
-_ASSET_FILE = "CHAR_RIG_CECILE_ALL_LAST.ma"
-_ASSET_REL = ("assets", "chara", "CECILE", "rig", "all")
+# ADR 0097 asset name -> assets/{type}/{name}/{step}/{task}/{variant}; the project
+# slot must equal the project folder lowercased.
+_ASSET_FILE = "prodA_char_cecile_rig_rig_main_last.ma"
+_ASSET_REL = ("assets", "char", "cecile", "rig", "rig", "main")
 
 
 def _project_at(root: Path, name: str) -> Path:
@@ -58,12 +58,9 @@ class LocalStorageResolves(unittest.TestCase):
         proj = _project_at(root, "prodA")
         storage = LocalStorage(root)
 
-        # Shot filename drives the CLASS template {seq}/{shot}; reuse whatever the
-        # default tokens produce, and just assert the two resolvers agree.
-        shot_file = "SHOT_LAYOUT_seq010_sh020_NULL_LAST.ma"
+        shot_file = "prodA_sq010_sh0020_layout_layout_main_last.ma"
         expected = resolve_publish_path(proj, shot_file)
-        if expected is None:
-            self.skipTest("default tokens do not resolve this shot combo")
+        self.assertEqual(expected, proj / "shots" / "010" / "0020" / "layout" / "layout" / "main")
         self.assertEqual(Path(storage.resolve_dir("prodA", shot_file)), expected)
 
     def test_root_redirects(self):

@@ -164,10 +164,11 @@ class TractorBackendTest(_Case):
 
 class RenderShotPlanTest(_Case):
     def test_usd_plan_one_task_per_chunk(self) -> None:
-        usd = self.tmp / "PROJ" / "shot" / "light_LAST.usd"
+        folder = self.tmp / "PROJ" / "shot"
+        usd = folder / "last" / "light_last.usd"
         usd.parent.mkdir(parents=True)
         usd.write_text("#usda 1.0\n", encoding="utf-8")
-        frozen = {"usd": str(usd.with_name("light_v002.usd")), "frozen": True, "warnings": []}
+        frozen = {"usd": str(folder / "v002" / "light_v002.usd"), "frozen": True, "warnings": []}
         with mock.patch("features.render.freeze.freeze_usd", return_value=frozen), \
                 mock.patch.object(render_shot, "_usd_range", return_value=(1001, 1012)):
             job, info = render_shot.plan(project="PROJ", project_path=self.tmp / "PROJ", user="ADAM", usd=str(usd),
@@ -177,9 +178,9 @@ class RenderShotPlanTest(_Case):
         args = job.tasks[0].args
         self.assertIn("BRAY_HdKarma", args)
         self.assertTrue(args[-1].endswith("light_v002.usd"))
-        self.assertIn("render/v001/light.$F4.exr", args[args.index("--output") + 1].replace("\\", "/"))
+        self.assertIn("shot/render/v001/light.$F4.exr", args[args.index("--output") + 1].replace("\\", "/"))
         self.assertEqual((info["frames"], info["backend"]), ([1001, 1012], "local"))
-        self.assertFalse((usd.parent / "render").exists())     # the plan writes nothing
+        self.assertFalse((folder / "render").exists())     # the plan writes nothing
 
     def test_missing_range_and_renderer(self) -> None:
         with self.assertRaises(DispatchError):

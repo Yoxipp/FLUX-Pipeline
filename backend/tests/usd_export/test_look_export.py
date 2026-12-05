@@ -14,6 +14,7 @@ from features.usd_assembler.component_auto import add_proposed
 from core import tokens_store as tok
 from features.usd_export import LightAsset, MeshData, SkeletonData, publish_light_asset
 from features.usd_export.look_export import assign_info, author_look_layer, publish_look_asset
+from flux_naming import layout
 from flux_naming import tokens as naming_tokens
 
 
@@ -58,8 +59,8 @@ class LookLayer(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = _source_export(root / "src")
-            dest = root / "CHAR_SHADING_DAVID_null_v001"
-            res = author_look_layer(src, dest, "CHAR_SHADING_DAVID_null", root_name="DAVID")
+            dest = root / "proj_char_david_shading_lookdev_main_v001"
+            res = author_look_layer(src, dest, "proj_char_david_shading_lookdev_main", root_name="david")
 
             self.assertTrue(res["look"].is_file())
             self.assertTrue(res["root"].is_file())
@@ -67,34 +68,34 @@ class LookLayer(unittest.TestCase):
             self.assertEqual(res["bindings"], 1)
 
             stage = Usd.Stage.Open(str(res["root"]))
-            self.assertEqual(stage.GetDefaultPrim().GetName(), "DAVID")
-            mat = stage.GetPrimAtPath("/DAVID/mtl/skin")
+            self.assertEqual(stage.GetDefaultPrim().GetName(), "david")
+            mat = stage.GetPrimAtPath("/david/mtl/skin")
             self.assertTrue(mat and mat.IsA(UsdShade.Material))
             # The binding lands on the prim path the model layer authors (ADR 0019).
-            mesh = stage.GetPrimAtPath("/DAVID/geo/render/body")
+            mesh = stage.GetPrimAtPath("/david/geo/render/body")
             self.assertTrue(mesh)
             bound, _ = UsdShade.MaterialBindingAPI(mesh).ComputeBoundMaterial()
-            self.assertEqual(bound.GetPath(), Sdf.Path("/DAVID/mtl/skin"))
+            self.assertEqual(bound.GetPath(), Sdf.Path("/david/mtl/skin"))
 
     def test_no_geometry_is_defined_in_a_look_layer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = _source_export(root / "src")
             dest = root / "v001"
-            res = author_look_layer(src, dest, "CHAR_SHADING_DAVID_null", root_name="DAVID")
+            res = author_look_layer(src, dest, "proj_char_david_shading_lookdev_main", root_name="david")
             layer = Sdf.Layer.FindOrOpen(str(res["look"]))
             defined = [str(s.path) for s in _specs(layer)
                        if s.specifier == Sdf.SpecifierDef and s.typeName == "Mesh"]
             self.assertEqual(defined, [])
             # The asset root belongs to the model layer: the look only overrides it.
-            self.assertEqual(layer.GetPrimAtPath("/DAVID").specifier, Sdf.SpecifierOver)
+            self.assertEqual(layer.GetPrimAtPath("/david").specifier, Sdf.SpecifierOver)
 
     def test_texture_points_at_the_conformed_tx_relative_to_the_version(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = _source_export(root / "src", with_tx=True)
             dest = root / "v001"
-            res = author_look_layer(src, dest, "CHAR_SHADING_DAVID_null", root_name="DAVID")
+            res = author_look_layer(src, dest, "proj_char_david_shading_lookdev_main", root_name="david")
             self.assertEqual(res["textures"], 1)
             path = _texture_path(res["look"])
             self.assertTrue(path.endswith(".tx"), path)
@@ -106,7 +107,7 @@ class LookLayer(unittest.TestCase):
             root = Path(tmp)
             src = _source_export(root / "src", with_tx=False)
             dest = root / "v001"
-            res = author_look_layer(src, dest, "CHAR_SHADING_DAVID_null", root_name="DAVID")
+            res = author_look_layer(src, dest, "proj_char_david_shading_lookdev_main", root_name="david")
             self.assertTrue(_texture_path(res["look"]).endswith(".png"))
 
     def test_an_export_without_material_is_refused(self) -> None:
@@ -117,7 +118,7 @@ class LookLayer(unittest.TestCase):
             UsdGeom.Mesh.Define(stage, "/Root/body")
             stage.GetRootLayer().Save()
             with self.assertRaises(ValueError):
-                author_look_layer(src, root / "v001", "CHAR_SHADING_DAVID_null", root_name="DAVID")
+                author_look_layer(src, root / "v001", "proj_char_david_shading_lookdev_main", root_name="david")
 
 
 def _variant_export(folder: Path) -> Path:
@@ -172,28 +173,28 @@ class AssignVariants(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             res = author_look_layer(_variant_export(root / "src"), root / "v001",
-                                    "CHAR_SHADING_DAVID_null", root_name="DAVID")
+                                    "proj_char_david_shading_lookdev_main", root_name="david")
             self.assertEqual((res["assign_variants"], res["assign_default"]), (["blue", "red"], "blue"))
             self.assertEqual(res["materials"], 3)
 
             # Shaders layer: every material, no binding, no variant.
             mtl = Sdf.Layer.FindOrOpen(str(res["mtl"]))
-            self.assertEqual(sorted(mtl.GetPrimAtPath("/DAVID/mtl").nameChildren.keys()),
+            self.assertEqual(sorted(mtl.GetPrimAtPath("/david/mtl").nameChildren.keys()),
                              ["blue", "horn", "red"])
-            self.assertIsNone(mtl.GetPrimAtPath("/DAVID/geo"))
+            self.assertIsNone(mtl.GetPrimAtPath("/david/geo"))
             # Assign layer: only the assign variantSet, the beak outside it.
             assign = Sdf.Layer.FindOrOpen(str(res["assign"]))
-            self.assertEqual(list(assign.GetPrimAtPath("/DAVID").variantSets.keys()), ["assign"])
-            self.assertIsNotNone(assign.GetPrimAtPath("/DAVID/geo/render/beak"))
-            self.assertIsNone(assign.GetPrimAtPath("/DAVID/geo/render/body"))
+            self.assertEqual(list(assign.GetPrimAtPath("/david").variantSets.keys()), ["assign"])
+            self.assertIsNotNone(assign.GetPrimAtPath("/david/geo/render/beak"))
+            self.assertIsNone(assign.GetPrimAtPath("/david/geo/render/body"))
 
             stage = Usd.Stage.Open(str(res["root"]))
-            UsdGeom.Mesh.Define(stage, "/DAVID/geo/render/body")      # the model layer's job
-            UsdGeom.Mesh.Define(stage, "/DAVID/geo/render/beak")
-            self.assertEqual(_bound(stage, "/DAVID/geo/render/body"), "/DAVID/mtl/blue")
-            stage.GetPrimAtPath("/DAVID").GetVariantSet("assign").SetVariantSelection("red")
-            self.assertEqual(_bound(stage, "/DAVID/geo/render/body"), "/DAVID/mtl/red")
-            self.assertEqual(_bound(stage, "/DAVID/geo/render/beak"), "/DAVID/mtl/horn")
+            UsdGeom.Mesh.Define(stage, "/david/geo/render/body")      # the model layer's job
+            UsdGeom.Mesh.Define(stage, "/david/geo/render/beak")
+            self.assertEqual(_bound(stage, "/david/geo/render/body"), "/david/mtl/blue")
+            stage.GetPrimAtPath("/david").GetVariantSet("assign").SetVariantSelection("red")
+            self.assertEqual(_bound(stage, "/david/geo/render/body"), "/david/mtl/red")
+            self.assertEqual(_bound(stage, "/david/geo/render/beak"), "/david/mtl/horn")
             self.assertEqual(assign_info(res["root"]), {"variants": ["blue", "red"], "default": "blue"})
 
     def test_one_flattened_export_per_variant(self) -> None:
@@ -209,16 +210,16 @@ class AssignVariants(unittest.TestCase):
                 out = root / "src" / f"export__{v}.usda"
                 stage.Flatten().Export(str(out))
                 files[v] = out
-            res = author_look_layer(files["red"], root / "v001", "CHAR_SHADING_DAVID_null",
-                                    root_name="DAVID", variant_sources=files, variant_default="blue")
+            res = author_look_layer(files["red"], root / "v001", "proj_char_david_shading_lookdev_main",
+                                    root_name="david", variant_sources=files, variant_default="blue")
             self.assertEqual((res["assign_variants"], res["assign_default"]), (["red", "blue"], "blue"))
             stage = Usd.Stage.Open(str(res["root"]))
-            UsdGeom.Mesh.Define(stage, "/DAVID/geo/render/body")
-            UsdGeom.Mesh.Define(stage, "/DAVID/geo/render/beak")
-            self.assertEqual(_bound(stage, "/DAVID/geo/render/body"), "/DAVID/mtl/blue")
-            stage.GetPrimAtPath("/DAVID").GetVariantSet("assign").SetVariantSelection("red")
-            self.assertEqual(_bound(stage, "/DAVID/geo/render/body"), "/DAVID/mtl/red")
-            self.assertEqual(_bound(stage, "/DAVID/geo/render/beak"), "/DAVID/mtl/horn")
+            UsdGeom.Mesh.Define(stage, "/david/geo/render/body")
+            UsdGeom.Mesh.Define(stage, "/david/geo/render/beak")
+            self.assertEqual(_bound(stage, "/david/geo/render/body"), "/david/mtl/blue")
+            stage.GetPrimAtPath("/david").GetVariantSet("assign").SetVariantSelection("red")
+            self.assertEqual(_bound(stage, "/david/geo/render/body"), "/david/mtl/red")
+            self.assertEqual(_bound(stage, "/david/geo/render/beak"), "/david/mtl/horn")
 
     def test_no_material_error_says_what_the_export_holds(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -227,10 +228,10 @@ class AssignVariants(unittest.TestCase):
             UsdGeom.Mesh.Define(stage, "/Root/body")
             stage.GetRootLayer().Save()
             with self.assertRaisesRegex(ValueError, "racines : Root.*Mesh"):
-                author_look_layer(src, Path(tmp) / "v001", "CHAR_SHADING_DAVID_null", root_name="DAVID")
+                author_look_layer(src, Path(tmp) / "v001", "proj_char_david_shading_lookdev_main", root_name="david")
 
     def test_layer_break_export_binds_the_asset_paths(self) -> None:
-        """2026-09-26 (UTAH): Layer Break before the look, so no geometry in the
+        """2026-09-26 (utah): Layer Break before the look, so no geometry in the
         export: only "over" prims at /Utah/geo/render/... with the Assign Material
         bindings, per variant (mtl: Hunter / Victim)."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -250,20 +251,20 @@ class AssignVariants(unittest.TestCase):
                 out = root / f"export__{v}.usda"
                 stage.GetRootLayer().Export(str(out))
                 files[v] = out
-            res = author_look_layer(files["Hunter"], root / "v001", "CHAR_SHADING_UTAH_null",
-                                    root_name="UTAH", variant_sources=files, variant_default="Hunter")
+            res = author_look_layer(files["Hunter"], root / "v001", "proj_char_utah_shading_lookdev_main",
+                                    root_name="utah", variant_sources=files, variant_default="Hunter")
             self.assertGreater(res["bindings"], 0)
             stage = Usd.Stage.Open(str(res["root"]))
             for rel in ("geo/render/body", "geo/render/beak", "geo/render/feathers"):
-                UsdGeom.Mesh.Define(stage, f"/UTAH/{rel}")
-            self.assertEqual(_bound(stage, "/UTAH/geo/render/body"), "/UTAH/mtl/red")
-            self.assertEqual(_bound(stage, "/UTAH/geo/render/feathers"), "/UTAH/mtl/red")
-            stage.GetPrimAtPath("/UTAH").GetVariantSet("assign").SetVariantSelection("Victim")
-            self.assertEqual(_bound(stage, "/UTAH/geo/render/body"), "/UTAH/mtl/blue")
-            self.assertEqual(_bound(stage, "/UTAH/geo/render/beak"), "/UTAH/mtl/horn")
+                UsdGeom.Mesh.Define(stage, f"/utah/{rel}")
+            self.assertEqual(_bound(stage, "/utah/geo/render/body"), "/utah/mtl/red")
+            self.assertEqual(_bound(stage, "/utah/geo/render/feathers"), "/utah/mtl/red")
+            stage.GetPrimAtPath("/utah").GetVariantSet("assign").SetVariantSelection("Victim")
+            self.assertEqual(_bound(stage, "/utah/geo/render/body"), "/utah/mtl/blue")
+            self.assertEqual(_bound(stage, "/utah/geo/render/beak"), "/utah/mtl/horn")
 
     def test_sop_import_paths_follow_the_model_naming(self) -> None:
-        """2026-09-26 (UTAH): geometry from a SOP Import lives at /geo/skin/utah_SBD3
+        """2026-09-26 (utah): geometry from a SOP Import lives at /geo/skin/utah_SBD3
         (a root /geo, not /<NAME>/geo): it lands under geo/render by its leaf name, like
         the model layer, instead of crashing on a missing name."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -280,13 +281,13 @@ class AssignVariants(unittest.TestCase):
                 out = root / f"export__{v}.usda"
                 stage.GetRootLayer().Export(str(out))
                 files[v] = out
-            res = author_look_layer(files["Hunter"], root / "v001", "CHAR_SHADING_UTAH_null",
-                                    root_name="UTAH", variant_sources=files, variant_default="Hunter")
+            res = author_look_layer(files["Hunter"], root / "v001", "proj_char_utah_shading_lookdev_main",
+                                    root_name="utah", variant_sources=files, variant_default="Hunter")
             stage = Usd.Stage.Open(str(res["root"]))
-            UsdGeom.Mesh.Define(stage, "/UTAH/geo/render/utah_SBD3")
-            self.assertEqual(_bound(stage, "/UTAH/geo/render/utah_SBD3"), "/UTAH/mtl/red")
-            stage.GetPrimAtPath("/UTAH").GetVariantSet("assign").SetVariantSelection("Victim")
-            self.assertEqual(_bound(stage, "/UTAH/geo/render/utah_SBD3"), "/UTAH/mtl/blue")
+            UsdGeom.Mesh.Define(stage, "/utah/geo/render/utah_SBD3")
+            self.assertEqual(_bound(stage, "/utah/geo/render/utah_SBD3"), "/utah/mtl/red")
+            stage.GetPrimAtPath("/utah").GetVariantSet("assign").SetVariantSelection("Victim")
+            self.assertEqual(_bound(stage, "/utah/geo/render/utah_SBD3"), "/utah/mtl/blue")
 
     def _utah_exports(self, root: Path, targets: list[str]) -> dict:
         files = {}
@@ -306,19 +307,19 @@ class AssignVariants(unittest.TestCase):
 
     def test_asset_root_paths_are_kept_grooms_included(self) -> None:
         """Lookdev on the asset loaded by FLUX Import: /Utah/... (any case) keeps its
-        path, grooms too (UTAH v024: /UTAH/groom/groom_procedural_WINGS/...)."""
+        path, grooms too (utah v024: /utah/groom/groom_procedural_WINGS/...)."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             files = self._utah_exports(root, ["/Utah/geo/render/transform1",
                                               "/Utah/groom/groom_procedural_WINGS"])
-            res = author_look_layer(files["Hunter"], root / "v001", "CHAR_SHADING_UTAH_null",
-                                    root_name="UTAH", variant_sources=files, variant_default="Hunter",
+            res = author_look_layer(files["Hunter"], root / "v001", "proj_char_utah_shading_lookdev_main",
+                                    root_name="utah", variant_sources=files, variant_default="Hunter",
                                     asset_prims=["geo/render/transform1", "groom/groom_procedural_WINGS"])
             stage = Usd.Stage.Open(str(res["root"]))
-            UsdGeom.Mesh.Define(stage, "/UTAH/geo/render/transform1")
-            UsdGeom.BasisCurves.Define(stage, "/UTAH/groom/groom_procedural_WINGS/curves")
-            self.assertEqual(_bound(stage, "/UTAH/geo/render/transform1"), "/UTAH/mtl/red")
-            self.assertEqual(_bound(stage, "/UTAH/groom/groom_procedural_WINGS/curves"), "/UTAH/mtl/red")
+            UsdGeom.Mesh.Define(stage, "/utah/geo/render/transform1")
+            UsdGeom.BasisCurves.Define(stage, "/utah/groom/groom_procedural_WINGS/curves")
+            self.assertEqual(_bound(stage, "/utah/geo/render/transform1"), "/utah/mtl/red")
+            self.assertEqual(_bound(stage, "/utah/groom/groom_procedural_WINGS/curves"), "/utah/mtl/red")
 
     def test_asset_root_under_any_name(self) -> None:
         """2026-09-26: must work whatever the root is called (not only /Utah): a root
@@ -327,11 +328,11 @@ class AssignVariants(unittest.TestCase):
             root = Path(tmp)
             files = self._utah_exports(root, ["/Hero_asset/geo/render/transform1",
                                               "/Hero_asset/groom/groom_procedural_TAIL"])
-            res = author_look_layer(files["Hunter"], root / "v001", "CHAR_SHADING_UTAH_null",
-                                    root_name="UTAH", variant_sources=files, variant_default="Hunter")
+            res = author_look_layer(files["Hunter"], root / "v001", "proj_char_utah_shading_lookdev_main",
+                                    root_name="utah", variant_sources=files, variant_default="Hunter")
             assign = Sdf.Layer.FindOrOpen(str(res["assign"]))
-            self.assertIsNotNone(assign.GetPrimAtPath("/UTAH{assign=Hunter}geo/render/transform1"))
-            self.assertIsNotNone(assign.GetPrimAtPath("/UTAH{assign=Hunter}groom/groom_procedural_TAIL"))
+            self.assertIsNotNone(assign.GetPrimAtPath("/utah{assign=Hunter}geo/render/transform1"))
+            self.assertIsNotNone(assign.GetPrimAtPath("/utah{assign=Hunter}groom/groom_procedural_TAIL"))
 
     def test_other_hierarchy_matches_the_published_prim_by_name(self) -> None:
         """A SOP Import scene (/geo/skin/...) is matched to the asset by prim name; a
@@ -339,28 +340,28 @@ class AssignVariants(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             files = self._utah_exports(root, ["/geo/skin/transform1", "/geo/skin/utah_SBD3"])
-            res = author_look_layer(files["Hunter"], root / "v001", "CHAR_SHADING_UTAH_null",
-                                    root_name="UTAH", variant_sources=files, variant_default="Hunter",
+            res = author_look_layer(files["Hunter"], root / "v001", "proj_char_utah_shading_lookdev_main",
+                                    root_name="utah", variant_sources=files, variant_default="Hunter",
                                     asset_prims=["geo/render/transform1", "geo/proxy/transform1"])
             assign = Sdf.Layer.FindOrOpen(str(res["assign"]))
-            self.assertIsNotNone(assign.GetPrimAtPath("/UTAH{assign=Hunter}geo/render/transform1"))
-            self.assertIsNone(assign.GetPrimAtPath("/UTAH{assign=Hunter}geo/render/utah_SBD3"))
+            self.assertIsNotNone(assign.GetPrimAtPath("/utah{assign=Hunter}geo/render/transform1"))
+            self.assertIsNone(assign.GetPrimAtPath("/utah{assign=Hunter}geo/render/utah_SBD3"))
             self.assertTrue(any("utah_SBD3" in w and "transform1" in w for w in res["warnings"]))
 
     def test_shape_under_its_transform_finds_the_mesh_named_after_the_transform(self) -> None:
-        """Live UTAH 2026-09-26: FBX lookdev binds .../Utah_Skin_SB1_V3/Mesh, the model
+        """Live utah 2026-09-26: FBX lookdev binds .../Utah_Skin_SB1_V3/Mesh, the model
         publish names the mesh from the geo name attribute (Utah_Skin_SB1_V3)."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             files = self._utah_exports(root, ["/Utah_Geo_Skin_SB1_V3/Utah_Skin_SB1_V3/Mesh"])
-            res = author_look_layer(files["Hunter"], root / "v001", "CHAR_SHADING_UTAH_null",
-                                    root_name="UTAH", variant_sources=files, variant_default="Hunter",
+            res = author_look_layer(files["Hunter"], root / "v001", "proj_char_utah_shading_lookdev_main",
+                                    root_name="utah", variant_sources=files, variant_default="Hunter",
                                     asset_prims=["geo/render/Utah_Skin_SB1_V3",
                                                  "geo/proxy/Utah_Skin_SB1_V3"])
             assign = Sdf.Layer.FindOrOpen(str(res["assign"]))
             self.assertIsNotNone(
-                assign.GetPrimAtPath("/UTAH{assign=Victim}geo/render/Utah_Skin_SB1_V3"))
-            self.assertIsNone(assign.GetPrimAtPath("/UTAH{assign=Victim}geo/render/Mesh"))
+                assign.GetPrimAtPath("/utah{assign=Victim}geo/render/Utah_Skin_SB1_V3"))
+            self.assertIsNone(assign.GetPrimAtPath("/utah{assign=Victim}geo/render/Mesh"))
 
     def test_bindings_listed_by_houdini_win_over_the_export(self) -> None:
         """Houdini lists each variant's bindings on its live stage: used even when the
@@ -370,14 +371,14 @@ class AssignVariants(unittest.TestCase):
             files = self._utah_exports(root, [])            # materials only, no binding
             listed = {"Hunter": {"/Utah/geo/render/transform1": "/materials/red"},
                       "Victim": {"/Utah/geo/render/transform1": "/materials/blue"}}
-            res = author_look_layer(files["Hunter"], root / "v001", "CHAR_SHADING_UTAH_null",
-                                    root_name="UTAH", variant_sources=files, variant_default="Hunter",
+            res = author_look_layer(files["Hunter"], root / "v001", "proj_char_utah_shading_lookdev_main",
+                                    root_name="utah", variant_sources=files, variant_default="Hunter",
                                     variant_bindings=listed, variant_prim="/Utah")
             stage = Usd.Stage.Open(str(res["root"]))
-            UsdGeom.Mesh.Define(stage, "/UTAH/geo/render/transform1")
-            self.assertEqual(_bound(stage, "/UTAH/geo/render/transform1"), "/UTAH/mtl/red")
-            stage.GetPrimAtPath("/UTAH").GetVariantSet("assign").SetVariantSelection("Victim")
-            self.assertEqual(_bound(stage, "/UTAH/geo/render/transform1"), "/UTAH/mtl/blue")
+            UsdGeom.Mesh.Define(stage, "/utah/geo/render/transform1")
+            self.assertEqual(_bound(stage, "/utah/geo/render/transform1"), "/utah/mtl/red")
+            stage.GetPrimAtPath("/utah").GetVariantSet("assign").SetVariantSelection("Victim")
+            self.assertEqual(_bound(stage, "/utah/geo/render/transform1"), "/utah/mtl/blue")
 
     def test_variant_block_outside_the_assigned_prims_is_explained(self) -> None:
         """2026-09-26: variantSet on /Utah, the only binding on /geo/skin/utah_SBD3
@@ -387,13 +388,13 @@ class AssignVariants(unittest.TestCase):
             files = self._utah_exports(root, [])
             same = {"/geo/skin/utah_SBD3": "/materials/red"}
             with self.assertRaisesRegex(ValueError, "variantSet est sur /Utah.*regle USD.*/geo/skin/utah_SBD3"):
-                author_look_layer(files["Hunter"], root / "v001", "CHAR_SHADING_UTAH_null",
-                                  root_name="UTAH", variant_sources=files, variant_default="Hunter",
+                author_look_layer(files["Hunter"], root / "v001", "proj_char_utah_shading_lookdev_main",
+                                  root_name="utah", variant_sources=files, variant_default="Hunter",
                                   variant_bindings={"Hunter": same, "Victim": same}, variant_prim="/Utah",
                                   asset_prims=["geo/render/transform1"])
 
     def test_utah_assign_material_parms_land_on_the_published_grooms(self) -> None:
-        """Live 2026-09-26 (UTAH): assignmaterial2 in branch Hunter asks
+        """Live 2026-09-26 (utah): assignmaterial2 in branch Hunter asks
         Utah/groom/feathersGroom/body/bodyGroom_procedural -> /Utah/mtl/KMA_FTH_Body_Hunter,
         the export holds /materials/KMA_FTH_Body_Hunter and the published groom is
         groom/groom_procedural_BODY/groom/feathersGroom/body/bodyGroom_procedural."""
@@ -414,16 +415,16 @@ class AssignVariants(unittest.TestCase):
                       "Victim": {"/Utah/groom/feathersGroom/body/bodyGroom_procedural":
                                  "/Utah/mtl/KMA_FTH_Body0"}}
             groom = "groom/groom_procedural_BODY/groom/feathersGroom/body/bodyGroom_procedural"
-            res = author_look_layer(files["Hunter"], root / "v001", "CHAR_SHADING_UTAH_FEATHERS_MATERIAL",
-                                    root_name="UTAH", variant_sources=files, variant_default="Victim",
+            res = author_look_layer(files["Hunter"], root / "v001", "proj_char_utah_shading_feathers_material",
+                                    root_name="utah", variant_sources=files, variant_default="Victim",
                                     variant_bindings=listed, variant_prim="/Utah",
                                     asset_prims=["geo/render/transform1", groom])
             self.assertTrue(any("KMA_FTH_Body0 -> KMA_FTH_Body" in w for w in res["warnings"]))
             stage = Usd.Stage.Open(str(res["root"]))
-            UsdGeom.BasisCurves.Define(stage, f"/UTAH/{groom}")
-            self.assertEqual(_bound(stage, f"/UTAH/{groom}"), "/UTAH/mtl/KMA_FTH_Body")
-            stage.GetPrimAtPath("/UTAH").GetVariantSet("assign").SetVariantSelection("Hunter")
-            self.assertEqual(_bound(stage, f"/UTAH/{groom}"), "/UTAH/mtl/KMA_FTH_Body_Hunter")
+            UsdGeom.BasisCurves.Define(stage, f"/utah/{groom}")
+            self.assertEqual(_bound(stage, f"/utah/{groom}"), "/utah/mtl/KMA_FTH_Body")
+            stage.GetPrimAtPath("/utah").GetVariantSet("assign").SetVariantSelection("Hunter")
+            self.assertEqual(_bound(stage, f"/utah/{groom}"), "/utah/mtl/KMA_FTH_Body_Hunter")
 
     def test_referenced_variant_sets_are_not_assignments(self) -> None:
         """A component brought by FLUX Import carries its own variant sets: never read
@@ -448,16 +449,17 @@ class AssignVariants(unittest.TestCase):
             stage = Usd.Stage.CreateNew(str(src))
             stage.DefinePrim("/Root").GetReferences().AddReference(str(comp), "/C")
             stage.GetRootLayer().Save()
-            res = author_look_layer(src, root / "v001", "CHAR_SHADING_DAVID_null", root_name="DAVID")
+            res = author_look_layer(src, root / "v001", "proj_char_david_shading_lookdev_main", root_name="david")
             self.assertNotIn("assign_variants", res)
             self.assertEqual(assign_info(res["root"]), {})
 
 
 class LookPublish(unittest.TestCase):
-    """The look publish lands in the token tree and feeds the asset (component)."""
+    """The look publish lands in its {variant} folder and feeds the asset (component)."""
 
     _ID = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
-    _REL = "assets/chara/DAVID"
+    _LOOK = "proj_char_david_shading_lookdev_main"
+    _COMP = "proj_char_david_component"
 
     def setUp(self) -> None:
         env = mock.patch.dict(os.environ, {"FLUX_PROXY_USD": "1"})
@@ -465,11 +467,16 @@ class LookPublish(unittest.TestCase):
         self.addCleanup(env.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.project = Path(self._tmp.name) / "PROJ"
+        self.project = Path(self._tmp.name) / "proj"
         self.project.mkdir()
         tokens = naming_tokens.build_default_tokens()
-        tokens["NAME"]["DAVID"] = self._REL
+        tokens["name"]["david"] = "char"
         tok.save_tokens(self.project, tokens)
+        self.usd_dir = self.project / "assets" / "char" / "david" / "usd" / "component"
+
+    def _dest(self, step: str, task: str) -> Path:
+        return layout.variant_dir(self.project, {"project": "proj", "type": "char", "name": "david",
+                                                 "step": step, "task": task, "variant": "main"})
 
     def _publish_geo(self) -> None:
         asset = LightAsset(
@@ -479,37 +486,37 @@ class LookPublish(unittest.TestCase):
             meshes=[MeshData(name="body", points=[(0, 0, 0), (1, 0, 0), (1, 1, 0)],
                              face_vertex_counts=[3], face_vertex_indices=[0, 1, 2])],
         )
-        publish_light_asset(asset, self.project, fmt="usda",
-                            dest_dir=self.project / self._REL / "model" / "null",
-                            base_name="CHAR_GEO_DAVID_null", user="adam")
-        add_proposed(self.project, "DAVID", ["GEO", "SHADING"])   # created by hand (ADR 0023)
+        publish_light_asset(asset, self.project, fmt="usda", dest_dir=self._dest("geo", "modeling"),
+                            base_name="proj_char_david_geo_modeling_main", user="adam")
+        add_proposed(self.project, "david", ["geo", "shading"])   # created by hand (ADR 0023)
+
+    def _component_last(self) -> Path:
+        return self.usd_dir / "last" / f"{self._COMP}_last.usda"
 
     def test_look_publish_feeds_the_component_between_model_and_rig(self) -> None:
         self._publish_geo()
         src = _source_export(Path(self._tmp.name) / "src")
-        dest = self.project / self._REL / "shading" / "null"
+        dest = self._dest("shading", "lookdev")
         res = publish_look_asset(src, self.project, fmt="usda", dest_dir=dest,
-                                 base_name="CHAR_SHADING_DAVID_null", user="adam")
+                                 base_name=self._LOOK, user="adam")
 
         self.assertEqual(res["version"], "v001")
-        self.assertTrue((dest / "CHAR_SHADING_DAVID_null_v001"
-                         / "CHAR_SHADING_DAVID_null_look.usda").is_file())
-        self.assertTrue((dest / "CHAR_SHADING_DAVID_null_LAST.usda").is_file())
+        self.assertTrue((dest / "v001" / f"{self._LOOK}_look.usda").is_file())
+        self.assertTrue((dest / "last" / f"{self._LOOK}_last.usda").is_file())
         self.assertIsNone(res["component"])          # a new publish is proposed, never added
-        res["component"] = add_proposed(self.project, "DAVID")["version"]
+        version = add_proposed(self.project, "david")["version"]
         # A look carries no render mesh: no proxy file may be written beside it.
-        self.assertEqual(list((dest / "CHAR_SHADING_DAVID_null_v001").glob("*.proxy.usda")), [])
+        self.assertEqual(list((dest / "v001").glob("*.proxy.usda")), [])
 
-        usd_dir = self.project / self._REL / "usd"
-        payload = Sdf.Layer.FindOrOpen(str(usd_dir / f"DAVID_{res['component']}"
-                                           / "DAVID_payload.usda"))
-        self.assertEqual(list(payload.subLayerPaths), ["./DAVID_look.usda", "./DAVID_model.usda"])
+        payload = Sdf.Layer.FindOrOpen(str(self.usd_dir / version / f"{self._COMP}_payload.usda"))
+        self.assertEqual([p.rsplit("/", 1)[-1] for p in payload.subLayerPaths],
+                         [f"{self._COMP}_look.usda", f"{self._COMP}_model.usda"])
 
-        stage = Usd.Stage.Open(str(usd_dir / "DAVID_LAST.usda"))
-        mesh = stage.GetPrimAtPath("/DAVID/geo/render/body")
+        stage = Usd.Stage.Open(str(self._component_last()))
+        mesh = stage.GetPrimAtPath("/david/geo/render/body")
         self.assertTrue(mesh.IsValid())
         bound, _ = UsdShade.MaterialBindingAPI(mesh).ComputeBoundMaterial()
-        self.assertEqual(bound.GetPath(), Sdf.Path("/DAVID/mtl/skin"))
+        self.assertEqual(bound.GetPath(), Sdf.Path("/david/mtl/skin"))
 
     def test_assign_variants_reach_the_component_and_the_importer(self) -> None:
         """ADR 0035: one publish, variantSet "assign" selectable on the asset, one
@@ -517,28 +524,28 @@ class LookPublish(unittest.TestCase):
         from features.usd_assembler import component_auto as ca
 
         self._publish_geo()
-        dest = self.project / self._REL / "shading" / "null"
         res = publish_look_asset(_variant_export(Path(self._tmp.name) / "src"), self.project,
-                                 fmt="usda", dest_dir=dest, base_name="CHAR_SHADING_DAVID_null")
+                                 fmt="usda", dest_dir=self._dest("shading", "lookdev"),
+                                 base_name=self._LOOK)
         self.assertEqual(res["assign_variants"], ["blue", "red"])
-        version = add_proposed(self.project, "DAVID")["version"]
-        entry = self.project / self._REL / "usd" / f"DAVID_{version}" / "DAVID.usda"
+        version = add_proposed(self.project, "david")["version"]
+        entry = self.usd_dir / version / f"{self._COMP}_{version}.usda"
         self.assertEqual(ca.entry_variant_sets(entry)["assign"], ["blue", "red"])
 
-        stage = Usd.Stage.Open(str(self.project / self._REL / "usd" / "DAVID_LAST.usda"))
-        self.assertEqual(_bound(stage, "/DAVID/geo/render/body"), "/DAVID/mtl/blue")
-        stage.GetPrimAtPath("/DAVID").GetVariantSet("assign").SetVariantSelection("red")
-        self.assertEqual(_bound(stage, "/DAVID/geo/render/body"), "/DAVID/mtl/red")
+        stage = Usd.Stage.Open(str(self._component_last()))
+        self.assertEqual(_bound(stage, "/david/geo/render/body"), "/david/mtl/blue")
+        stage.GetPrimAtPath("/david").GetVariantSet("assign").SetVariantSelection("red")
+        self.assertEqual(_bound(stage, "/david/geo/render/body"), "/david/mtl/red")
 
-        got = ca.component_files(self.project, "DAVID")
+        got = ca.component_files(self.project, "david")
         rows = {f["id"]: f for f in got["files"] if f.get("assign_of")}
         look = next(iter(rows.values()))["assign_of"]
         blue, red = f"{look}@assign:blue", f"{look}@assign:red"
         self.assertEqual(sorted(rows), [blue, red])
         self.assertEqual((got["active"][blue], got["active"][red]), (True, False))   # default
-        self.assertEqual({rows[blue]["variant_set"], rows[red]["variant"]}, {"assign", "red"})
+        self.assertEqual({rows[blue]["variant_set"], rows[red]["choice"]}, {"assign", "red"})
         before = dict(got["active"])
-        got = ca.component_files(self.project, "DAVID", active={**before, red: True},
+        got = ca.component_files(self.project, "david", active={**before, red: True},
                                  previous=before)
         self.assertEqual((got["active"][blue], got["active"][red]), (False, True))
 
@@ -552,42 +559,44 @@ class LookPublish(unittest.TestCase):
         src = Path(self._tmp.name) / "dead" / "export.usda"
         src.parent.mkdir(parents=True)
         stage = Usd.Stage.CreateNew(str(src))
-        mesh = UsdGeom.Mesh.Define(stage, "/DAVID/geo/render/Mesh")
-        material = UsdShade.Material.Define(stage, "/DAVID/mtl/skin")
+        mesh = UsdGeom.Mesh.Define(stage, "/david/geo/render/Mesh")
+        material = UsdShade.Material.Define(stage, "/david/mtl/skin")
         UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
         stage.GetRootLayer().Save()
-        publish_look_asset(src, self.project, fmt="usda",
-                           dest_dir=self.project / self._REL / "shading" / "null",
-                           base_name="CHAR_SHADING_DAVID_null", user="adam")
-        add_proposed(self.project, "DAVID")
+        publish_look_asset(src, self.project, fmt="usda", dest_dir=self._dest("shading", "lookdev"),
+                           base_name=self._LOOK, user="adam")
+        add_proposed(self.project, "david")
 
-        prims = asset_prim_paths(self.project, "DAVID")
+        prims = asset_prim_paths(self.project, "david")
         self.assertIn("geo/render/body", prims)
         self.assertIn("mtl/skin", prims)
         self.assertNotIn("geo/render/Mesh", prims)
 
-    def test_latest_follows_the_newest_pointer_when_the_format_changed(self) -> None:
-        """Live UTAH 2026-09-26: skin look v010 in .usd, v011 in .usda left two LAST
-        pointers; the component kept v010 because _LAST.usd was read first."""
+    def test_asset_prim_paths_is_none_without_a_component(self) -> None:
+        from features.usd_export.look_export import asset_prim_paths
+
+        self.assertIsNone(asset_prim_paths(self.project, "david"))
+
+    def test_last_follows_the_newest_pointer_when_the_format_changed(self) -> None:
+        """Live UTAH 2026-09-26: skin look v010 in .usd, v011 in .usda left two last
+        pointers; the component kept v010 because the .usd pointer was read first."""
         from features.usd_assembler.resolve.flux_resolver import FluxResolver
 
         self._publish_geo()
-        dest = self.project / self._REL / "shading" / "null"
+        dest = self._dest("shading", "lookdev")
         for i, fmt in enumerate(("usd", "usda")):
             publish_look_asset(_source_export(Path(self._tmp.name) / f"src{i}"), self.project,
-                               fmt=fmt, dest_dir=dest, base_name="CHAR_SHADING_DAVID_null")
-        self.assertTrue((dest / "CHAR_SHADING_DAVID_null_LAST.usd").is_file())
-        hit = FluxResolver(self.project).resolve_root("DAVID", "SHADING", "latest",
-                                                      base_name="CHAR_SHADING_DAVID_null")
+                               fmt=fmt, dest_dir=dest, base_name=self._LOOK)
+        self.assertTrue((dest / "last" / f"{self._LOOK}_last.usd").is_file())
+        hit = FluxResolver(self.project).resolve_root("david", "shading", "last", base_name=self._LOOK)
         self.assertEqual(hit.version, "v002")
         self.assertEqual(hit.path.suffix, ".usda")
 
     def test_a_non_look_base_is_refused(self) -> None:
         src = _source_export(Path(self._tmp.name) / "src2")
         with self.assertRaises(ValueError):
-            publish_look_asset(src, self.project, fmt="usda",
-                               dest_dir=self.project / self._REL / "model" / "null",
-                               base_name="CHAR_GEO_DAVID_null")
+            publish_look_asset(src, self.project, fmt="usda", dest_dir=self._dest("geo", "modeling"),
+                               base_name="proj_char_david_geo_modeling_main")
 
 
 def _specs(layer: Sdf.Layer):
@@ -605,7 +614,7 @@ def _specs(layer: Sdf.Layer):
 
 def _texture_path(look: Path) -> str:
     stage = Usd.Stage.Open(str(look))
-    shader = UsdShade.Shader(stage.GetPrimAtPath("/DAVID/mtl/skin/tex"))
+    shader = UsdShade.Shader(stage.GetPrimAtPath("/david/mtl/skin/tex"))
     return shader.GetInput("file").Get().path
 
 

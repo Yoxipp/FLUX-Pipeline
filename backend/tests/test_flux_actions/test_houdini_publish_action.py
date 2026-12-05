@@ -40,25 +40,25 @@ class SelectHoudiniPublishTests(unittest.TestCase):
 
     def test_emits_stem_without_extension(self):
         # publish_houdini_rop appends the extension itself, so select emits the stem.
-        out = self._run("CHAR_RIG_HERO_null", ".abc")
-        self.assertEqual(out["base_name"], "CHAR_RIG_HERO_null")
+        out = self._run("testproj_char_hero_rig_rigging_main", ".abc")
+        self.assertEqual(out["base_name"], "testproj_char_hero_rig_rigging_main")
         self.assertEqual(out["extension"], ".abc")
 
     def test_extension_without_dot_is_normalised(self):
-        out = self._run("CHAR_RIG_HERO_null", "bgeo")
+        out = self._run("testproj_char_hero_rig_rigging_main", "bgeo")
         self.assertEqual(out["extension"], ".bgeo")
 
     def test_base_name_extension_is_stripped(self):
-        out = self._run("CHAR_RIG_HERO_null.abc", ".abc")
-        self.assertEqual(out["base_name"], "CHAR_RIG_HERO_null")
+        out = self._run("testproj_char_hero_rig_rigging_main.abc", ".abc")
+        self.assertEqual(out["base_name"], "testproj_char_hero_rig_rigging_main")
 
     def test_empty_rop_becomes_none(self):
         # A blank field from the UI means "use the selected node".
-        out = self._run("CHAR_RIG_HERO_null", ".abc", rop_node_path="  ")
+        out = self._run("testproj_char_hero_rig_rigging_main", ".abc", rop_node_path="  ")
         self.assertIsNone(out["rop_node_path"])
 
     def test_rop_and_sequence_pass_through(self):
-        out = self._run("CHAR_RIG_HERO_null", ".abc", rop_node_path="/out/geo1", is_sequence=True)
+        out = self._run("testproj_char_hero_rig_rigging_main", ".abc", rop_node_path="/out/geo1", is_sequence=True)
         self.assertEqual(out["rop_node_path"], "/out/geo1")
         self.assertTrue(out["is_sequence"])
 
@@ -94,7 +94,7 @@ class HoudiniPublishActionEndToEndTests(unittest.TestCase):
     def test_publish_returns_result_and_forwards_intent(self):
         self._tmp = tempfile.TemporaryDirectory()
         project = Path(self._tmp.name)
-        landed = project / "assets/chara/HERO/rig/null/CHAR_RIG_HERO_null_LAST.abc"
+        landed = project / "assets/char/hero/rig/rigging/main/last/testproj_char_hero_rig_rigging_main_last.abc"
 
         captured = {}
 
@@ -118,12 +118,12 @@ class HoudiniPublishActionEndToEndTests(unittest.TestCase):
             side_effect=fake_cook,
         ):
             result = run_houdini_publish_action(
-                base_name="CHAR_RIG_HERO_null",
+                base_name="testproj_char_hero_rig_rigging_main",
                 extension=".abc",
                 project_path=project,
                 description="e2e",
                 user="tester",
-                project_name="TestProj",
+                project_name="testproj",
                 rop_node_path="/out/geo1",
                 is_sequence=False,
             )
@@ -135,10 +135,10 @@ class HoudiniPublishActionEndToEndTests(unittest.TestCase):
         self.assertEqual(result["rop_node"], "/out/geo1")
         dest = Path(result["path"])
         self.assertTrue(dest.exists())
-        self.assertEqual(dest.name, "CHAR_RIG_HERO_null_LAST.abc")
+        self.assertEqual(dest.name, "testproj_char_hero_rig_rigging_main_last.abc")
         self.assertEqual(dest.read_bytes(), b"houdini-cache-bytes")
         # The select intent reached the reused publish block unchanged.
-        self.assertEqual(captured["filename"], "CHAR_RIG_HERO_null")
+        self.assertEqual(captured["filename"], "testproj_char_hero_rig_rigging_main")
         self.assertEqual(captured["extension"], ".abc")
         self.assertEqual(captured["rop_node_path"], "/out/geo1")
         self.assertEqual(captured["user"], "tester")
@@ -150,7 +150,7 @@ class HoudiniPublishActionEndToEndTests(unittest.TestCase):
         # The engine path must thread frame_padding through to publish_houdini_rop,
         # so sequences keep the caller's token width instead of the default.
         project = Path(tempfile.mkdtemp())
-        landed = project / "assets/chara/HERO/rig/null/CHAR_RIG_HERO_null_LAST.abc"
+        landed = project / "assets/char/hero/rig/rigging/main/last/testproj_char_hero_rig_rigging_main_last.abc"
         captured = {}
 
         def fake_cook(project_path, filename, extension, **kwargs):
@@ -172,7 +172,7 @@ class HoudiniPublishActionEndToEndTests(unittest.TestCase):
                 side_effect=fake_cook,
             ):
                 run_houdini_publish_action(
-                    base_name="CHAR_RIG_HERO_null",
+                    base_name="testproj_char_hero_rig_rigging_main",
                     extension=".abc",
                     project_path=project,
                     description="",
@@ -189,7 +189,7 @@ class HoudiniPublishActionEndToEndTests(unittest.TestCase):
         # When no padding is given, the engine must NOT pass one, so the publish
         # block applies its own FRAME_PADDING (single source of truth).
         project = Path(tempfile.mkdtemp())
-        landed = project / "assets/chara/HERO/rig/null/CHAR_RIG_HERO_null_LAST.abc"
+        landed = project / "assets/char/hero/rig/rigging/main/last/testproj_char_hero_rig_rigging_main_last.abc"
         captured = {}
 
         def fake_cook(project_path, filename, extension, **kwargs):
@@ -205,7 +205,7 @@ class HoudiniPublishActionEndToEndTests(unittest.TestCase):
                 side_effect=fake_cook,
             ):
                 run_houdini_publish_action(
-                    base_name="CHAR_RIG_HERO_null",
+                    base_name="testproj_char_hero_rig_rigging_main",
                     extension=".abc",
                     project_path=project,
                     description="",
@@ -224,7 +224,7 @@ class HoudiniPublishActionEndToEndTests(unittest.TestCase):
                 return_value={"ok": False, "error": "No ROP node selected in Houdini"},
             ):
                 result = run_houdini_publish_action(
-                    base_name="CHAR_RIG_HERO_null",
+                    base_name="testproj_char_hero_rig_rigging_main",
                     extension=".abc",
                     project_path=project,
                     description="",

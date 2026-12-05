@@ -36,11 +36,11 @@ class PublishActionWiringTests(unittest.TestCase):
     """The action calls the legacy copy half with the folder the resolve step produced."""
 
     def test_calls_copy_half_with_resolved_folder(self):
-        project_path = Path("/projects/TestProj")
-        source_path = Path("/scenes/CHAR_RIG_HERO_null_LAST.mb")
-        # Default tokens: CHAR -> assets/chara, RIG -> rig, instance null.
-        resolved_folder = project_path / "assets/chara/HERO/rig/null"
-        sentinel = resolved_folder / "CHAR_RIG_HERO_null_LAST.mb"
+        project_path = Path("/projects/testproj")
+        source_path = Path("/scenes/testproj_char_hero_rig_rigging_main.mb")
+        # Default tokens: type char, step rig (default task rigging), variant main.
+        resolved_folder = project_path / "assets/char/hero/rig/rigging/main"
+        sentinel = resolved_folder / "last" / "testproj_char_hero_rig_rigging_main_last.mb"
 
         with mock.patch(
             "flux_actions.commands.copy_publish.run_copy_publish",
@@ -51,7 +51,7 @@ class PublishActionWiringTests(unittest.TestCase):
                 project_path=project_path,
                 description="first pass",
                 user="tester",
-                project_name="TestProj",
+                project_name="testproj",
             )
 
         self.assertEqual(dest, sentinel)
@@ -60,10 +60,10 @@ class PublishActionWiringTests(unittest.TestCase):
         # Copy contract: source, the ALREADY-RESOLVED folder, logical name, ...
         self.assertEqual(args[0], source_path)                          # source_path
         self.assertEqual(args[1], resolved_folder)                       # output_path (from resolve)
-        self.assertEqual(args[2], "CHAR_RIG_HERO_null_LAST.mb")          # filename
+        self.assertEqual(args[2], "testproj_char_hero_rig_rigging_main.mb")          # filename
         self.assertEqual(args[3], "first pass")                          # description
         self.assertEqual(args[4], "tester")                              # user
-        self.assertEqual(args[5], "TestProj")                            # project_name
+        self.assertEqual(args[5], "testproj")                            # project_name
 
     def test_unparseable_source_fails_cleanly(self):
         with mock.patch(
@@ -87,8 +87,10 @@ class PublishActionEndToEndTests(unittest.TestCase):
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.project = Path(self._tmp.name)
-        self.source = self.project.parent / "CHAR_RIG_HERO_null_LAST.mb"
+        # The project folder name is the project token (lowercase, no '_').
+        self.project = Path(self._tmp.name) / "testproj"
+        self.project.mkdir()
+        self.source = Path(self._tmp.name) / "testproj_char_hero_rig_rigging_main.mb"
         self.source.write_bytes(b"maya-scene-bytes")
 
     def tearDown(self):
@@ -105,15 +107,14 @@ class PublishActionEndToEndTests(unittest.TestCase):
                 project_path=self.project,
                 description="e2e",
                 user="tester",
-                project_name="TestProj",
+                project_name="testproj",
             )
 
         self.assertIsNotNone(dest)
         self.assertTrue(dest.exists())
-        # Default tokens: CHAR -> assets/chara, RIG -> rig, instance null.
-        expected_folder = self.project / "assets/chara/HERO/rig/null"
+        expected_folder = self.project / "assets/char/hero/rig/rigging/main" / "last"
         self.assertEqual(dest.parent, expected_folder)
-        self.assertEqual(dest.name, "CHAR_RIG_HERO_null_LAST.mb")
+        self.assertEqual(dest.name, "testproj_char_hero_rig_rigging_main_last.mb")
         self.assertEqual(dest.read_bytes(), b"maya-scene-bytes")
 
 

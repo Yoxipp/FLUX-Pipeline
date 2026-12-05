@@ -32,13 +32,9 @@ async function openInHoudini(project: string, rel_path: string, name: string) {
   const id = toast.loading(trNow(`Import de ${name} dans Houdini…`, `Importing ${name} into Houdini…`))
   try {
     const tok = await api.getFluxTokensFromPath(project, rel_path)
+    // Entity keys read from the path (ADR 0097 template), version of the file or last.
     const res = await api.createFluxImporterNode({
-      project,
-      flux_class:    tok.CLASS,
-      flux_type:     tok.TYPE,
-      flux_name:     tok.NAME,
-      flux_instance: tok.INSTANCE,
-      flux_iter:     'LAST',
+      project, ...tok, version: tok.version || 'last',
       rel_path,   // exact file selected → used to re-path a selected node
     })
     // Node is created but resolve can still find nothing (asset missing for these
@@ -119,25 +115,14 @@ async function openInPhotoshop(project: string, rel_path: string, name: string) 
   }
 }
 
-async function deleteLegacy(project: string, rel_path: string, name: string, onDone: () => void) {
-  try {
-    const res = await api.deleteUsdLegacy(project, rel_path)
-    toast.success(trNow(`${name} deplace dans le backup du projet`, `${name} moved to the project backup`), { description: res.backup })
-    onDone()
-  } catch (e) {
-    toast.error(e instanceof Error ? e.message : String(e))
-  }
-}
-
 export function buildOpenInTargets(args: {
   project:     string
   subpath:     string[]
   items:       ExplorerItem[]
   dccStatus:   DccStatusMap
   loadTargets: { name: string; lt: LoadTargets } | null
-  onChanged:   () => void   // a file moved on disk (legacy file backed up)
 }): { dcc: string; onClick: () => void }[] {
-  const { project, subpath, items, dccStatus, loadTargets, onChanged } = args
+  const { project, subpath, items, dccStatus, loadTargets } = args
   if (items.length !== 1) return []
   const item = items[0]
   if (item.isDir) return []
@@ -147,7 +132,7 @@ export function buildOpenInTargets(args: {
   const maya    = !!dccStatus['Maya']?.connected
   const targets: { dcc: string; onClick: () => void }[] = []
   // V4 (ADR 0019 points 5 and 7): a USD file opens what the pipeline loads (the asset,
-  // the decor or the shot), the department layer alone comes second, an old file never.
+  // the decor or the shot), the department layer alone comes second.
   const lt = loadTargets?.name === item.name ? loadTargets.lt : null
   // Houdini LOP: this exact file as Reference / Payload / Sublayer, into the
   // selected LOP of that kind or a new one (any USD-readable format).
@@ -170,11 +155,7 @@ export function buildOpenInTargets(args: {
         }
       }
     }
-    if (lt.legacy) {
-      targets.push({ dcc: trNow('Ancien fichier : supprimer (backup)', 'Old file: delete (backup)'), onClick: () => void deleteLegacy(project, rel, item.name, onChanged) })
-    } else {
-      targets.push(...lopTargets)
-    }
+    targets.push(...lopTargets)
     return targets
   }
   if (houdini) {

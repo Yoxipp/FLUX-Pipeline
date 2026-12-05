@@ -138,7 +138,7 @@ def open_proxy(file_path: str | Path) -> list[str] | None:
         log.error("proxy USD: plugin mayaUsdPlugin indisponible")
         return None
     try:
-        name = re.sub(r"[^A-Za-z0-9_]", "_", src.stem.replace("_LAST", "")) or "usd"
+        name = re.sub(r"[^A-Za-z0-9_]", "_", src.stem.removesuffix("_last")) or "usd"
         tr = cmds.createNode("transform", name=f"{name}_usd")
         shape = cmds.createNode("mayaUsdProxyShape", parent=tr, name=f"{name}_usdShape")
         cmds.setAttr(f"{shape}.filePath", str(src).replace("\\", "/"), type="string")

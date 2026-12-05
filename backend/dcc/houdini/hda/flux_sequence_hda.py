@@ -4,15 +4,17 @@ FLUX - Houdini "FLUX Sequence" HDA for Solaris (2026-09-27).
 The settings node at the top of a sequence render scene (above STRUCTURE): how many shot
 branches the scene shows. "Appliquer" clones the block of the last shot as it is in the
 scene (the maintainer's layout, ADR 0037): its backdrops shifted like the others, cameras / lights /
-env / char branches, grafts, the SHOT_NNN null, the render chain CRYPTO -> RENDER_SETTINGS
+env / char branches, grafts, the shot_nnn null, the render chain crypto -> render_settings
 -> FLUX Render and its ROP in /out. Everything stays visible and editable.
 
 It never deletes a branch: a lower count only reports the extra shots (a shot removed by
 mistake in Production must not take the lighting work of the scene with it).
 
-Naming read from the scene: a shot block is every /stage node whose name holds SHOTnnn
-(``cam_SHOT003``, ``graft_env_SHOT003``) or SHOT_nnn (the ``SHOT_003`` null), plus the
-backdrop whose comment starts with SHOT and holds ``cam_SHOTnnn``.
+Naming read from the scene (lowercase, ADR 0097 commit 4): a shot block is every /stage
+node whose name holds shotnnn (``cam_shot003``, ``graft_env_shot003``) or shot_nnn (the
+``shot_003`` null), plus the backdrop whose comment starts with shot and holds
+``cam_shotnnn``. nnn is the block number, not a shot token: the block's FLUX Render
+carries the shot (bare number, ``0040``).
 
 The PythonModule is fetched from GET /dcc/houdini/flux_sequence/module (no rebuild on
 fix); the scene generator (houdini_render_scene.py) runs the same code in hython.
@@ -21,6 +23,7 @@ fix); the scene generator (houdini_render_scene.py) runs the same code in hython
 from __future__ import annotations
 
 from core.logger import get_logger
+from flux_naming.constants import SHOT_PADDING
 from dcc.houdini.client import houdini_client
 
 log = get_logger(__name__)
@@ -56,13 +59,21 @@ except Exception:
 '''
 
 # Served by GET /dcc/houdini/flux_sequence/module; also exec()'d by the render scene
-# generator in hython. Pure hou, no FLUX call.
+# generator and the FLUX Work in hython. Pure hou, no FLUX call.
 MODULE_FUNCTIONS: str = '''
 import re
 import hou
 
 # Horizontal step between two shot blocks when the scene has a single one to measure.
 DEFAULT_STEP = 30.0
+# Shot token padding (flux_naming SHOT_PADDING): a new block's shot is the next ten.
+SHOT_PADDING = __SHOT_PADDING__
+# Nodes of a block that carry project / seq / shot (imports and FLUX Render).
+BLOCK_PARMS = ("import_env", "import_char", "flux_render")
+
+def block_node(prefix, n):
+    """Name of the *prefix* node of block n: block_node("flux_render", 2) = flux_render_shot002."""
+    return "%s_shot%03d" % (prefix, n)
 
 def _status(node, msg):
     p = node.parm("status_msg")
@@ -70,13 +81,13 @@ def _status(node, msg):
         p.set(msg)
 
 def _num_re(n):
-    return re.compile(r"SHOT_?%03d(?!\\d)" % n)
+    return re.compile(r"shot_?%03d(?!\\d)" % n)
 
 def shot_numbers(stage):
-    """Shot numbers present in /stage (SHOTnnn / SHOT_nnn in node names)."""
+    """Block numbers present in /stage (shotnnn / shot_nnn in node names)."""
     found = set()
     for c in stage.children():
-        for m in re.finditer(r"SHOT_?(\\d{3})(?!\\d)", c.name()):
+        for m in re.finditer(r"shot_?(\\d{3})(?!\\d)", c.name()):
             found.add(int(m.group(1)))
     return sorted(found)
 
@@ -85,11 +96,11 @@ def _block_nodes(stage, n):
     return [c for c in stage.children() if rx.search(c.name())]
 
 def _shot_box(stage, n):
-    """Backdrop of shot n: the smallest box commented SHOT* holding cam_SHOTnnn."""
-    cam = stage.node("cam_SHOT%03d" % n)
+    """Backdrop of block n: the smallest box commented shot* holding cam_shotnnn."""
+    cam = stage.node(block_node("cam", n))
     best = None
     for b in stage.networkBoxes():
-        if not b.comment().upper().startswith("SHOT"):
+        if not b.comment().startswith("shot"):
             continue
         items = b.items()
         if cam is not None and cam in items:
@@ -101,9 +112,9 @@ def _sub_boxes(stage, box):
     return [b for b in stage.networkBoxes() if b is not box and b in box.items()]
 
 def _retarget_parms(node, src, dst):
-    """SHOTsrc -> SHOTdst in the node's string parms and expressions."""
-    a, b = "SHOT%03d" % src, "SHOT%03d" % dst
-    a2, b2 = "SHOT_%03d" % src, "SHOT_%03d" % dst
+    """shotsrc -> shotdst in the node's string parms and expressions."""
+    a, b = "shot%03d" % src, "shot%03d" % dst
+    a2, b2 = "shot_%03d" % src, "shot_%03d" % dst
     for p in node.parms():
         try:
             try:
@@ -119,7 +130,9 @@ def _retarget_parms(node, src, dst):
             raw = p.unexpandedString()
             new = raw.replace(a, b).replace(a2, b2)
             if new != raw:
-                p.set(new)
+                # A `chs()` value is a parm reference: a plain set() would write
+                # into the referenced parm (another block's FLUX Render).
+                p.set(new, follow_parm_reference=False)
         except Exception:
             pass
 
@@ -138,7 +151,7 @@ def _outer_boxes(stage, nodes, shot_box):
     for b in stage.networkBoxes():
         if b is shot_box or (shot_box is not None and b in _sub_boxes(stage, shot_box)):
             continue
-        if any(n in b.items() for n in nodes) and not b.comment().upper().startswith("SHOT"):
+        if any(n in b.items() for n in nodes) and not b.comment().startswith("shot"):
             out.append(b)
     return out
 
@@ -162,7 +175,7 @@ def clone_shot(stage, src, dst):
     """Copy the block of shot *src* as shot *dst*, shifted right like the others."""
     nodes = _block_nodes(stage, src)
     if not nodes:
-        raise RuntimeError("pas de bloc SHOT%03d a copier" % src)
+        raise RuntimeError("pas de bloc shot%03d a copier" % src)
     box = _shot_box(stage, src)
     boxes = ([box] + _sub_boxes(stage, box)) if box is not None else []
     dx = _step(stage, src) * (dst - src)
@@ -195,7 +208,7 @@ def clone_shot(stage, src, dst):
     new_boxes = {}
     for old in boxes:
         nb = stage.createNetworkBox()
-        nb.setComment("SHOT_%03d" % dst if old is box else old.comment())
+        nb.setComment("shot_%03d" % dst if old is box else old.comment())
         nb.setColor(old.color())
         nb.setPosition(old.position() + hou.Vector2(dx, 0))
         nb.setSize(old.size())
@@ -234,58 +247,57 @@ def clone_shot(stage, src, dst):
     return list(by_old.values())
 
 def _find(stage, prefix, n):
-    return stage.node("%s%03d" % (prefix, n))
+    return stage.node(block_node(prefix, n))
 
-def ensure_render_chain(stage, n, project="", seq="", frame_range=None):
-    """CRYPTO -> RENDER_SETTINGS -> FLUX Render for shot n (one render chain per
-    shot). An existing chain is kept; missing pieces are copied from shot 1's."""
-    fr = _find(stage, "FLUX_RENDER_SHOT", n)
+def ensure_render_chain(stage, n, project="", seq=""):
+    """crypto -> render_settings -> FLUX Render for block n (one render chain per
+    block). An existing chain is kept; missing pieces are copied from block 1's. The
+    shot is left empty: the caller sets it (Production shot, or the next free one)."""
+    fr = _find(stage, "flux_render", n)
     if fr is not None:
         return fr
-    rs = _find(stage, "RENDER_SETTINGS_SHOT", n)
+    rs = _find(stage, "render_settings", n)
     if rs is None:
-        head = stage.node("SHOT_%03d" % n)
+        head = stage.node("shot_%03d" % n)
         if head is None:
-            raise RuntimeError("pas de null SHOT_%03d" % n)
-        crypto = _find(stage, "CRYPTO_SHOT", n)
+            raise RuntimeError("pas de null shot_%03d" % n)
+        crypto = _find(stage, "crypto", n)
         if crypto is None:
-            model = _find(stage, "CRYPTO_SHOT", 1)
+            model = _find(stage, "crypto", 1)
             crypto = (stage.copyItems([model])[0] if model is not None
                       else stage.createNode("karmacryptomatte"))
-            crypto.setName("CRYPTO_SHOT%03d" % n, unique_name=True)
+            crypto.setName(block_node("crypto", n), unique_name=True)
         crypto.setInput(0, head)
         crypto.setPosition(head.position() + hou.Vector2(0, -1.5))
-        model = _find(stage, "RENDER_SETTINGS_SHOT", 1)
+        model = _find(stage, "render_settings", 1)
         rs = stage.copyItems([model])[0] if model is not None else stage.createNode("karmarendersettings")
-        rs.setName("RENDER_SETTINGS_SHOT%03d" % n, unique_name=True)
+        rs.setName(block_node("render_settings", n), unique_name=True)
         rs.setInput(0, crypto)
         rs.setPosition(crypto.position() + hou.Vector2(0, -1.5))
     if rs.parm("camera") is not None:
-        rs.parm("camera").set("/cameras/cam_SHOT%03d" % n)
-    # Beside what already hangs under the settings (shot 1: the maintainer's renderpass).
+        rs.parm("camera").set("/cameras/" + block_node("cam", n))
+    # Beside what already hangs under the settings (block 1: the maintainer's renderpass).
     side = -2.5 if rs.outputs() else 0.0
-    fr = stage.createNode("flux_render", "FLUX_RENDER_SHOT%03d" % n)
+    fr = stage.createNode("flux_render", block_node("flux_render", n))
     fr.setInput(0, rs)
     fr.setPosition(rs.position() + hou.Vector2(side, -1.5))
-    for name, value in (("project", project), ("seq", seq), ("shot", "SHOT%03d" % n)):
+    for name, value in (("project", project), ("seq", seq)):
         if value and fr.parm(name) is not None:
             fr.parm(name).set(value)
-    if frame_range and fr.parmTuple("frame_range") is not None:
-        fr.parmTuple("frame_range").set(tuple(int(v) for v in frame_range))
     if rs.parm("picture") is not None:
-        rs.parm("picture").set('`chs("%s/render_picture")`' % fr.path())
+        rs.parm("picture").set('`chs("%s/render_picture")`' % fr.path(), follow_parm_reference=False)
     return fr
 
 def link_rop(fr, seq):
     """The ROP of a FLUX Render: the usdrender_rop LOP wired under it in /stage (the maintainer's
-    render scene, 2026-09-28), else /out/RENDER_<SEQ>_SHOTnnn, created when missing."""
+    render scene, 2026-09-28), else /out/render_<seq>_shotnnn, created when missing."""
     rop = next((o for o in fr.outputs() if o.type().name().split("::")[0] in ("usdrender_rop", "usdrender")), None)
     if rop is None:
-        shot = fr.name().replace("FLUX_RENDER_", "")
+        block = fr.name().replace("flux_render_", "")
         out = hou.node("/out") or hou.node("/").createNode("ropnet", "out")
-        rop = out.node("RENDER_%s_%s" % (seq, shot)) if seq else None
+        rop = out.node("render_%s_%s" % (seq, block)) if seq else None
         if rop is None:
-            rop = out.createNode("usdrender", "RENDER_%s_%s" % (seq or "SEQ", shot))
+            rop = out.createNode("usdrender", "render_%s_%s" % (seq or "seq", block))
     me = fr.path()
     if rop.parent() != fr.parent() and rop.parm("loppath") is not None:
         rop.parm("loppath").set(me)
@@ -297,45 +309,40 @@ def link_rop(fr, seq):
     if rop.parm("override_camera") is not None:
         rop.parm("override_camera").setExpression('chs("%s/camera")' % me, hou.exprLanguage.Hscript)
     if rop.parm("outputimage") is not None:
-        rop.parm("outputimage").set('`chs("%s/render_picture")`' % me)
+        rop.parm("outputimage").set('`chs("%s/render_picture")`' % me, follow_parm_reference=False)
     if fr.parm("render_rop") is not None:
         fr.parm("render_rop").set(rop.path())
     return rop
 
-def grow_to(stage, count, project="", seq="", ranges=None):
-    """Shot blocks 1..count: clone the last one until there are enough, and give each
-    shot its render chain. Never deletes. Returns (added, extra) shot numbers."""
-    ranges = ranges or {}
+def grow_to(stage, count, project="", seq=""):
+    """Blocks 1..count: clone the last one until there are enough, and give each block
+    its render chain. Never deletes. Returns (added, extra) block numbers. A clone keeps
+    the shot of the block it was copied from until its caller names it."""
     have = shot_numbers(stage)
     if not have:
-        raise RuntimeError("aucun bloc SHOTnnn dans /stage a dupliquer")
+        raise RuntimeError("aucun bloc shotnnn dans /stage a dupliquer")
     added = []
     last = max(have)
     for n in range(1, count + 1):
         if n in have:
             continue
         clone_shot(stage, last, n)
-        # A clone of a finished block carries its render chain: point it at its shot.
-        fr = _find(stage, "FLUX_RENDER_SHOT", n)
-        if fr is not None and fr.parm("shot") is not None and not fr.parm("shot_node").eval():
-            fr.parm("shot").set("SHOT%03d" % n)
         added.append(n)
         last = n
     for n in shot_numbers(stage):
         if n > count:
             continue
-        fr = ensure_render_chain(stage, n, project, seq, ranges.get("SHOT%03d" % n))
-        link_rop(fr, seq)
+        link_rop(ensure_render_chain(stage, n, project, seq), seq)
     extra = [n for n in shot_numbers(stage) if n > count]
     return added, extra
 
 def _block_shot(stage, n):
-    fr = _find(stage, "FLUX_RENDER_SHOT", n)
+    fr = _find(stage, "flux_render", n)
     p = fr.parm("shot") if fr is not None else None
-    return p.evalAsString().strip().upper() if p is not None else ""
+    return p.evalAsString().strip() if p is not None else ""
 
 def _block_range(stage, n):
-    fr = _find(stage, "FLUX_RENDER_SHOT", n)
+    fr = _find(stage, "flux_render", n)
     try:
         rng = (int(fr.evalParm("frame_rangex")), int(fr.evalParm("frame_rangey")))
     except Exception:
@@ -345,8 +352,8 @@ def _block_range(stage, n):
 def name_new_blocks(stage, added, default_start=1001, default_length=50):
     """Blocks added by hand (Nombre de shots): a clone still points at the shot it was
     copied from, so a Save of the render Work saw nothing new. Each one gets the next
-    shot name of the FLUX convention (next ten, 4 digits: SHOT0040, as Production's New
-    shot) and the previous block's range, as plain values:
+    shot token (next ten, SHOT_PADDING digits: 0040, as Production's New shot) and the
+    previous block's range, as plain values:
     the Save then offers to create the shot in Production (render_sync)."""
     used, nums = set(), []
     for n in shot_numbers(stage):
@@ -362,12 +369,12 @@ def name_new_blocks(stage, added, default_start=1001, default_length=50):
     named = []
     for n in sorted(added):
         k = (last // 10 + 1) * 10
-        while "SHOT%04d" % k in used:
+        while "%0*d" % (SHOT_PADDING, k) in used:
             k += 10
-        name = "SHOT%04d" % k
+        name = "%0*d" % (SHOT_PADDING, k)
         last = k
         used.add(name)
-        for prefix in ("IMPORT_ENV_SHOT", "IMPORT_CHAR_SHOT", "FLUX_RENDER_SHOT"):
+        for prefix in BLOCK_PARMS:
             block = _find(stage, prefix, n)
             p = block.parm("shot") if block is not None else None
             if p is None:
@@ -377,12 +384,12 @@ def name_new_blocks(stage, added, default_start=1001, default_length=50):
                 continue
             except hou.OperationFailed:
                 pass
-            p.set(name)
+            p.set(name, follow_parm_reference=False)
         # Every FLUX shot has its own range (1001-...): same as the previous block.
         before = [b for b in shot_numbers(stage) if b < n]
         prev = _block_range(stage, before[-1]) if before else None
         rng = prev or (default_start, default_start + default_length - 1)
-        fr = _find(stage, "FLUX_RENDER_SHOT", n)
+        fr = _find(stage, "flux_render", n)
         for comp, value in zip(("x", "y"), rng):
             p = fr.parm("frame_range" + comp) if fr is not None else None
             if p is not None:
@@ -401,10 +408,10 @@ def apply_shot_count(node):
         _status(node, "Impossible : %s" % exc); return
     msg = "%d shot(s)" % count
     if added:
-        msg += ", ajoutes : " + ", ".join("SHOT%03d = %s" % (n, s) for n, s in zip(added, named))
-        msg += " (Sauver le Work RENDER pour les creer dans FLUX)"
+        msg += ", ajoutes : " + ", ".join("shot%03d = %s" % (n, s) for n, s in zip(added, named))
+        msg += " (Sauver le Work render pour les creer dans FLUX)"
     if extra:
-        msg += "  |  en trop (gardes, a supprimer a la main) : " + ", ".join("SHOT%03d" % n for n in extra)
+        msg += "  |  en trop (gardes, a supprimer a la main) : " + ", ".join("shot%03d" % n for n in extra)
     _status(node, msg)
 
 def on_created(node):
@@ -413,6 +420,8 @@ def on_created(node):
 def on_loaded(node):
     pass
 '''
+
+MODULE_FUNCTIONS = MODULE_FUNCTIONS.replace("__SHOT_PADDING__", str(SHOT_PADDING))
 
 
 def _build_code(hda_path: str) -> str:

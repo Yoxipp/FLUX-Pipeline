@@ -10,7 +10,7 @@ import {
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { FolderIcon } from '../components/shared/ui'
 import { PublishNote } from '../components/shared/PublishNote'
-import { api } from '../api/client'
+import { api, type FluxTokens } from '../api/client'
 import type { Preset } from '../types'
 import { useProject } from '../ProjectContext'
 import { useSettings } from '../hooks/useSettings'
@@ -72,17 +72,10 @@ const EMPTY_REPORT: PaneReport = { nav: { kind: 'root' }, selectedNames: new Set
 
 type FinderMode = 'asset' | 'shot'
 
-interface TokenSel { category: string; name: string; task: string; instance: string; variante: string; seq: string; shot: string; mode: FinderMode }
-const EMPTY_TOKEN_SEL: TokenSel = { category: '', name: '', task: '', instance: '', variante: '', seq: '', shot: '', mode: 'asset' }
-
-
-
-// Finder — same fixed lists as the Publisher composer (Category / Task predefined,
-// FX is the display label for the FXRIG class). Name/Instance/Variante come from disk.
-const FINDER_CATEGORIES = ['CHAR', 'PROPS', 'ENV', 'FX']
-const FINDER_CATEGORY_TO_CLASS: Record<string, string> = { CHAR: 'CHAR', PROPS: 'PROPS', ENV: 'ENV', FX: 'FXRIG' }
-// One task = one USD department (ADR 0019); MULT is kept on disk for old publishes only.
-const FINDER_TASKS = ['GEO', 'SHADING', 'GROOM', 'RIG', 'CFX', 'ANIM']
+// ADR 0097 slots: asset assets/{type}/{name}/{step}/{task}/{variant},
+// shot shots/[{ep}/]{seq}/{shot}/{step}/{task}/{variant}.
+interface TokenSel { type: string; name: string; seq: string; shot: string; step: string; task: string; variant: string; mode: FinderMode }
+const EMPTY_TOKEN_SEL: TokenSel = { type: '', name: '', seq: '', shot: '', step: '', task: '', variant: '', mode: 'asset' }
 
 const SIDEBAR_TABS: { id: SidebarTab; label: string; labelEn: string; icon: typeof Star }[] = [
   { id: 'favoris',  label: 'Favoris',  labelEn: 'Favorites', icon: Star },
@@ -102,14 +95,16 @@ function TokenFinder({ project, onChange }: {
   const [open, setOpen] = useState<number | null>(null)
   const [seqs,  setSeqs]  = useState<string[]>([])
   const [shots, setShots] = useState<string[]>([])
-  const [nameSug, setNameSug]         = useState<string[]>([])
-  const [instSug, setInstSug]         = useState<string[]>([])
-  const [varSug,  setVarSug]          = useState<string[]>([])
-  const [shotNameSug, setShotNameSug] = useState<string[]>([])
+  const [types, setTypes] = useState<string[]>([])
+  // Scanned suggestions of the name / step / task / variant slots (GET /folder/suggest).
+  const [sug, setSug] = useState<Record<'name' | 'step' | 'task' | 'variant', string[]>>({ name: [], step: [], task: [], variant: [] })
   const rootRef           = useRef<HTMLDivElement>(null)
   const { tr }            = useTr()
 
-  const cls = FINDER_CATEGORY_TO_CLASS[sel.category] ?? ''
+  useEffect(() => {
+    if (!project) { setTypes([]); return }
+    api.getTokens(project).then(d => setTypes(d.tokens.type ?? [])).catch(() => setTypes([]))
+  }, [project])
 
   // SHOT: sequences
   useEffect(() => {
@@ -117,53 +112,25 @@ function TokenFinder({ project, onChange }: {
     api.getSequences(project).then(d => setSeqs(d.sequences)).catch(() => setSeqs([]))
   }, [project, mode])
 
-  // SHOT: shots for selected SEQ
+  // SHOT: shots for selected seq
   useEffect(() => {
     if (!project || mode !== 'shot' || !sel.seq) { setShots([]); return }
     api.getShots(project, sel.seq).then(d => setShots(d.shots.map(s => s.split('/')[1] ?? s))).catch(() => setShots([]))
   }, [project, mode, sel.seq])
 
-  // ASSET: Name = asset folders under the category class (scanned)
-  useEffect(() => {
-    if (!project || mode !== 'asset' || !sel.category) { setNameSug([]); return }
-    let ok = true
-    api.suggestTokens({ project, field: 'name', mode: 'asset', class_token: cls })
-      .then(d => { if (ok) setNameSug(d.suggestions) }).catch(() => { if (ok) setNameSug([]) })
-    return () => { ok = false }
-  }, [project, mode, cls, sel.category])
-
-  // ASSET: Instance = subfolders under name/task (scanned)
-  useEffect(() => {
-    if (!project || mode !== 'asset' || !sel.category || !sel.name || !sel.task) { setInstSug([]); return }
-    let ok = true
-    api.suggestTokens({ project, field: 'instance', mode: 'asset', class_token: cls, name: sel.name, type_token: sel.task })
-      .then(d => { if (ok) setInstSug(d.suggestions) }).catch(() => { if (ok) setInstSug([]) })
-    return () => { ok = false }
-  }, [project, mode, cls, sel.category, sel.name, sel.task])
-
-  // SHOT: Name = task folders under shot/seq/shot (scanned)
-  useEffect(() => {
-    if (!project || mode !== 'shot' || !sel.seq || !sel.shot) { setShotNameSug([]); return }
-    let ok = true
-    api.suggestTokens({ project, field: 'name', mode: 'shot', seq: sel.seq, shot: sel.shot })
-      .then(d => { if (ok) setShotNameSug(d.suggestions) }).catch(() => { if (ok) setShotNameSug([]) })
-    return () => { ok = false }
-  }, [project, mode, sel.seq, sel.shot])
-
-  // Variante = distinct variantes parsed from published files (both modes, scanned)
+  // name / step / task / variant: folders on disk under the selection so far.
   useEffect(() => {
     let ok = true
-    if (mode === 'asset') {
-      if (!project || !sel.category || !sel.name || !sel.task) { setVarSug([]); return }
-      api.suggestTokens({ project, field: 'variante', mode: 'asset', class_token: cls, name: sel.name, type_token: sel.task, instance: sel.instance || 'null' })
-        .then(d => { if (ok) setVarSug(d.suggestions) }).catch(() => { if (ok) setVarSug([]) })
-    } else {
-      if (!project || !sel.seq || !sel.shot || !sel.name) { setVarSug([]); return }
-      api.suggestTokens({ project, field: 'variante', mode: 'shot', seq: sel.seq, shot: sel.shot, name: sel.name })
-        .then(d => { if (ok) setVarSug(d.suggestions) }).catch(() => { if (ok) setVarSug([]) })
-    }
+    const fields = ['name', 'step', 'task', 'variant'] as const
+    const ready = (f: typeof fields[number]) => mode === 'asset'
+      ? !!sel.type && (f === 'name' || (!!sel.name && (f === 'step' || (!!sel.step && (f === 'task' || !!sel.task)))))
+      : f !== 'name' && !!sel.seq && !!sel.shot && (f === 'step' || (!!sel.step && (f === 'task' || !!sel.task)))
+    void Promise.all(fields.map(f => !project || !ready(f) ? Promise.resolve([] as string[])
+      : api.suggestTokens({ project, field: f, mode, type: sel.type, name: sel.name, step: sel.step, task: sel.task, seq: sel.seq, shot: sel.shot })
+          .then(d => d.suggestions).catch(() => [] as string[])))
+      .then(([name, step, task, variant]) => { if (ok) setSug({ name, step, task, variant }) })
     return () => { ok = false }
-  }, [project, mode, cls, sel.category, sel.name, sel.task, sel.instance, sel.seq, sel.shot])
+  }, [project, mode, sel.type, sel.name, sel.step, sel.task, sel.seq, sel.shot])
 
   useEffect(() => {
     if (open === null) return
@@ -174,18 +141,18 @@ function TokenFinder({ project, onChange }: {
     return () => document.removeEventListener('mousedown', h)
   }, [open])
 
+  // A slot resets the ones below it (their folders depend on it).
+  const BELOW: Partial<Record<keyof TokenSel, (keyof TokenSel)[]>> = {
+    type: ['name', 'step', 'task', 'variant'], name: ['step', 'task', 'variant'],
+    seq: ['shot', 'step', 'task', 'variant'], shot: ['step', 'task', 'variant'],
+    step: ['task', 'variant'], task: ['variant'],
+  }
   const update = (key: keyof TokenSel, value: string) => {
     const next: TokenSel = { ...sel, [key]: value, mode }
-    if (key === 'category') next.name = ''   // asset names depend on the category
-    if (key === 'seq')      next.shot = ''
+    for (const k of BELOW[key] ?? []) (next as unknown as Record<string, string>)[k] = ''
     setSel(next); onChange(next); setOpen(null)
   }
-  const clear = (key: keyof TokenSel) => {
-    const next: TokenSel = { ...sel, [key]: '', mode }
-    if (key === 'category') next.name = ''
-    if (key === 'seq')      next.shot = ''
-    setSel(next); onChange(next); setOpen(null)
-  }
+  const clear = (key: keyof TokenSel) => update(key, '')
 
   const switchMode = () => {
     const newMode: FinderMode = mode === 'asset' ? 'shot' : 'asset'
@@ -195,17 +162,18 @@ function TokenFinder({ project, onChange }: {
 
   const MODULES: { key: keyof TokenSel; label: string; opts: string[] }[] = mode === 'asset'
     ? [
-        { key: 'category', label: tr('CATÉGORIE', 'CATEGORY'), opts: FINDER_CATEGORIES },
-        { key: 'name',     label: 'NAME',      opts: nameSug },
-        { key: 'task',     label: 'TASK',      opts: FINDER_TASKS },
-        { key: 'instance', label: 'INSTANCE',  opts: instSug },
-        { key: 'variante', label: 'VARIANTE',  opts: varSug },
+        { key: 'type',    label: 'TYPE',    opts: types },
+        { key: 'name',    label: 'NAME',    opts: sug.name },
+        { key: 'step',    label: 'STEP',    opts: sug.step },
+        { key: 'task',    label: 'TASK',    opts: sug.task },
+        { key: 'variant', label: 'VARIANT', opts: sug.variant },
       ]
     : [
-        { key: 'seq',      label: 'SEQ',       opts: seqs },
-        { key: 'shot',     label: 'SHOT',      opts: shots },
-        { key: 'name',     label: 'NAME',      opts: shotNameSug },
-        { key: 'variante', label: 'VARIANTE',  opts: varSug },
+        { key: 'seq',     label: 'SEQ',     opts: seqs },
+        { key: 'shot',    label: 'SHOT',    opts: shots },
+        { key: 'step',    label: 'STEP',    opts: sug.step },
+        { key: 'task',    label: 'TASK',    opts: sug.task },
+        { key: 'variant', label: 'VARIANT', opts: sug.variant },
       ]
 
   return (
@@ -713,7 +681,7 @@ export function Projects() {
 
   // Token Finder
   const [tokenSel, setTokenSel]           = useState<TokenSel>(EMPTY_TOKEN_SEL)
-  const [projectTokens, setProjectTokens] = useState<Record<string, Record<string, string>>>({})
+  const [projectTokens, setProjectTokens] = useState<Partial<FluxTokens>>({})
   const [findLoading, setFindLoading]     = useState(false)
 
   // Clipboard, undo, drag payload and disk refresh, shared by every view
@@ -927,70 +895,33 @@ export function Projects() {
     pane.showFind(label, [], true)
     const results: FindResult[] = []
 
-    const classTokens    = projectTokens.CLASS    ?? {}
-    const typeTokens     = projectTokens.TYPE      ?? {}
+    // The slots below the entity, as far as they are set (step, then task, then variant).
+    const tail = [tokenSel.step, tokenSel.step && tokenSel.task, tokenSel.step && tokenSel.task && tokenSel.variant].filter(Boolean) as string[]
+    const push = (entity: string[], labelHead: string) => {
+      const subpath = [...entity, ...tail]
+      results.push({ label: [labelHead, ...tail].join(' / '), pathStr: subpath.join(' / '), project: proj, subpath, isDir: true })
+    }
 
     if (tokenSel.mode === 'shot') {
-      const seqList = tokenSel.seq
-        ? [tokenSel.seq]
-        : await api.getSequences(proj).then(d => d.sequences).catch(() => [] as string[])
-
+      const seqData = await api.getSequences(proj).catch(() => null)
+      const seqList = tokenSel.seq ? [tokenSel.seq] : seqData?.sequences ?? []
       for (const seq of seqList) {
+        const ep = seqData?.episodes?.[seq]
         const shotList = tokenSel.shot
           ? [tokenSel.shot]
           : await api.getShots(proj, seq).then(d => d.shots.map(s => s.split('/')[1] ?? s)).catch(() => [] as string[])
-        for (const shot of shotList) {
-          const base = ['shot', seq, shot]
-          if (tokenSel.name) {
-            // Resolve via CLASS token template (e.g. "shot/{seq}/{shot}/anim")
-            const template = classTokens[tokenSel.name]
-            if (template) {
-              const subpath = template.replace('{seq}', seq).replace('{shot}', shot).split('/')
-              results.push({ label: `${seq} / ${shot} / ${tokenSel.name}`, pathStr: subpath.join(' / '), project: proj, subpath, isDir: true })
-            } else {
-              const sub = tokenSel.name.toLowerCase()
-              results.push({ label: `${seq} / ${shot} / ${sub}`, pathStr: [...base, sub].join(' / '), project: proj, subpath: [...base, sub], isDir: true })
-            }
-          } else {
-            results.push({ label: `${seq} / ${shot}`, pathStr: base.join(' / '), project: proj, subpath: base, isDir: true })
-          }
-        }
+        for (const shot of shotList) push(['shots', ...(ep ? [ep] : []), seq, shot], `${seq} / ${shot}`)
       }
     } else {
-      // Category → CLASS token; if none, search every asset class
-      const mappedCls = tokenSel.category ? (FINDER_CATEGORY_TO_CLASS[tokenSel.category] ?? '') : ''
-      const assetClassKeys = Object.keys(classTokens).filter(k => !classTokens[k].includes('{seq}'))
-      const classes = mappedCls ? [mappedCls] : assetClassKeys
-      const nameLow = tokenSel.name.toLowerCase()
-
-      for (const c of classes) {
-        const classRelPath = classTokens[c]
-        if (!classRelPath) continue
-        const basePath = classRelPath.split('/')
-        let folders: { name: string }[] = []
-        try {
-          const d = await api.browseProject(proj, basePath.join('/'))
-          folders = d.folders
-        } catch { continue }
-
-        const matching = nameLow ? folders.filter(f => f.name.toLowerCase().includes(nameLow)) : folders
-
-        for (const folder of matching) {
-          const assetPath = [...basePath, folder.name]
-          if (tokenSel.task) {
-            // Task → TYPE subfolder (coarse token, e.g. GEO → model)
-            const subfolder = typeTokens[tokenSel.task] || tokenSel.task.toLowerCase()
-            const taskPath = [...assetPath, ...subfolder.split('/')]
-            if (tokenSel.instance) {
-              const p = [...taskPath, tokenSel.instance]
-              results.push({ label: `${folder.name} / ${tokenSel.task} / ${tokenSel.instance}`, pathStr: p.join(' / '), project: proj, subpath: p, isDir: true })
-            } else {
-              results.push({ label: `${folder.name} / ${tokenSel.task}`, pathStr: taskPath.join(' / '), project: proj, subpath: taskPath, isDir: true })
-            }
-          } else {
-            results.push({ label: folder.name, pathStr: assetPath.join(' / '), project: proj, subpath: assetPath, isDir: true })
-          }
+      const types = tokenSel.type ? [tokenSel.type] : projectTokens.type ?? []
+      for (const type of types) {
+        let names: string[] = []
+        if (tokenSel.name) names = [tokenSel.name]
+        else {
+          try { names = (await api.browseProject(proj, `assets/${type}`)).folders.map(f => f.name) }
+          catch { continue }
         }
+        for (const name of names) push(['assets', type, name], name)
       }
     }
 

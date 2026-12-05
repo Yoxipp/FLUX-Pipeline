@@ -90,7 +90,7 @@ def publish(
     # 2. Get scene stem
     scene_stem = get_scene_publish_name()
     if not scene_stem:
-        _show_error("Scene is untitled. Save it with a valid Flux filename first.\nFormat: CLASS_TYPE_NAME_instance_ITER.mb")
+        _show_error("Scene is untitled. Save it with a valid Flux filename first.\nFormat: {project}_{type}_{name}_{step}_{task}_{variant}_vNNN.mb (asset) or {project}_sq{seq}_sh{shot}_{step}_{task}_{variant}_vNNN.mb (shot)")
         return None
 
     ext = extension if extension.startswith(".") else f".{extension}"

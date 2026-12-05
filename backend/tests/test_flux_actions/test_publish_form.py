@@ -48,7 +48,8 @@ class PublishPreviewTests(unittest.TestCase):
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.project = Path(self._tmp.name)
+        self.project = Path(self._tmp.name) / "testproj"
+        self.project.mkdir()
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -56,14 +57,14 @@ class PublishPreviewTests(unittest.TestCase):
     def test_preview_resolves_folder_and_writes_nothing(self):
         before = list(self.project.rglob("*"))
         dest = preview_publish_action(
-            source_path=Path("/scenes/CHAR_RIG_HERO_null_LAST.mb"),
+            source_path=Path("/scenes/testproj_char_hero_rig_rigging_main.mb"),
             project_path=self.project,
             user="tester",
             project_name="TestProj",
         )
         self.assertIsNotNone(dest)
         # Same folder the real publish would use, but nothing was created.
-        self.assertEqual(dest, self.project / "assets/chara/HERO/rig/null")
+        self.assertEqual(dest, self.project / "assets/char/hero/rig/rigging/main")
         self.assertEqual(list(self.project.rglob("*")), before)
 
     def test_preview_returns_none_for_unparseable_name(self):

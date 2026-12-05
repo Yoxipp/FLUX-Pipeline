@@ -20,10 +20,12 @@ from features.folder_manager.project_config import (
 )
 from features.folder_manager.project_init import create_project, list_projects, project_exists
 from features.folder_manager.seq_shot_creator import (
-    create_sequence, create_shot, list_sequences, list_shots,
+    create_sequence, create_shot, list_shots,
 )
 from core.tokens_store import add_token, load_tokens
-from flux_naming.tokens import get_path_for_token
+from flux_naming import layout
+from flux_naming.constants import ASSETS_DIR, EP_PADDING, RESERVED_DIRS, RESERVED_TASK_DIRS, SEQ_PADDING, SHOT_PADDING
+from flux_naming.tokens import ep_of_seq, names_of_type, type_of_name
 from features.folder_manager import preset_manager
 
 log = get_logger(__name__)
@@ -33,7 +35,7 @@ _NUM_RE = re.compile(r'\d+')
 
 
 def _parse_int(label: str) -> int:
-    """Extract integer from label like 'SEQ001' → 1, '10' → 10."""
+    """Extract integer from label like '010' → 10, '10' → 10."""
     m = _NUM_RE.search(label)
     if not m:
         raise ValueError(f"Impossible d'extraire un numéro depuis '{label}'")
@@ -67,7 +69,7 @@ async def get_project_tokens(project_name: str) -> dict:
         raise HTTPException(status_code=404, detail=f"Projet introuvable : {project_name}")
     loop = asyncio.get_running_loop()
     # Auto-heal first: adopt on-disk assets/shots that have no token yet so the
-    # composer's NAME/SEQ/SHOT pickers list everything that exists on disk. Idempotent
+    # composer's name/seq/shot pickers list everything that exists on disk. Idempotent
     # and non-destructive; a scan hiccup must never block returning the tokens.
     try:
         await loop.run_in_executor(None, lambda: heal_tokens_from_disk(project_path))
@@ -222,276 +224,207 @@ async def delete_project(project_name: str) -> dict:
 
 
 # ── Assets ────────────────────────────────────────────────────────────────────
+# ADR 0097: assets/{type}/{name}/{step}/{task}/{variant}/{version}; tokens.json holds
+# value lists only, every path comes from flux_naming.layout.
 
 class AssetCreate(BaseModel):
     project: str
-    class_token: str
+    type: str
     name: str
 
 
-@router.get("/projects/{project_name}/types")
-async def get_types_for_class(project_name: str, class_token: str | None = None) -> dict:
-    """Return TYPE token keys that have at least one matching subfolder under the given CLASS.
+def _subdirs(folder: Path) -> list[Path]:
+    try:
+        return [p for p in folder.iterdir() if p.is_dir()]
+    except OSError:
+        return []
 
-    Scans project/<class_path>/<any_asset>/ for immediate subdirectories, then maps
-    found folder names back to TYPE token keys (by lowercased key comparison).
-    Falls back to all TYPE tokens when class_token is absent or the class path is missing.
+
+@router.get("/projects/{project_name}/steps")
+async def get_steps(project_name: str, type: str | None = None, shot: bool = False) -> dict:
+    """Step values of the project (asset steps, or shot steps with shot=true).
+
+    With *type*, only the steps that have a folder under at least one asset of that
+    type (all steps when none has any yet).
     """
-    project_path = get_project_path(project_name)
-    if not project_path.exists():
-        raise HTTPException(status_code=404, detail=f"Projet introuvable : {project_name}")
+    project_path = _require_project(project_name)
     loop = asyncio.get_running_loop()
     tokens = await loop.run_in_executor(None, lambda: load_tokens(project_path))
-    type_tokens: dict[str, str] = tokens.get("TYPE", {})
-    all_type_keys = list(type_tokens.keys())
-
-    if not class_token:
-        return {"types": all_type_keys}
-
-    class_rel = get_path_for_token(tokens, "CLASS", class_token)
-    if not class_rel:
-        return {"types": all_type_keys}
-
-    class_path = project_path / class_rel.replace("/", "\\")
+    steps = list(tokens.get("step_shot" if shot else "step") or [])
+    if shot or not type:
+        return {"steps": steps}
 
     def _scan() -> list[str]:
-        if not class_path.exists():
-            return all_type_keys
-        found_dirs: set[str] = set()
-        try:
-            for asset_dir in class_path.iterdir():
-                if not asset_dir.is_dir():
-                    continue
-                for type_dir in asset_dir.iterdir():
-                    if type_dir.is_dir():
-                        found_dirs.add(type_dir.name.lower())
-        except OSError:
-            pass
-        matched = [k for k in all_type_keys if k.lower() in found_dirs]
-        return matched if matched else all_type_keys
+        found: set[str] = set()
+        for name in names_of_type(tokens, type):
+            found |= {d.name for d in _subdirs(layout.asset_root(project_path, type, name))}
+        return [s for s in steps if s in found] or steps
 
-    types = await loop.run_in_executor(None, _scan)
-    return {"types": types}
+    return {"steps": await loop.run_in_executor(None, _scan)}
 
 
 @router.get("/suggest")
 async def suggest_tokens(
     project: str,
-    field: str,                # 'instance' | 'variante' | 'name'
+    field: str,                # 'name' | 'step' | 'task' | 'variant'
     mode: str = "asset",
-    class_token: str = "",
+    type: str = "",
     name: str = "",
-    type_token: str = "",
-    instance: str = "",
+    step: str = "",
+    task: str = "",
     seq: str = "",
     shot: str = "",
 ) -> dict:
-    """Contextual token suggestions, scanned from what is actually published on disk.
+    """Contextual suggestions, scanned from the folders on disk (ADR 0097 layout).
 
-    Never returns a global list — always scoped to the current selection.
+    Never returns a global list: always scoped to the current selection.
     """
-    project_path = get_project_path(project)
-    if not project_path.exists():
-        raise HTTPException(status_code=404, detail=f"Projet introuvable : {project}")
-
-    from flux_naming.naming import parse_filename
+    project_path = _require_project(project)
 
     def _work() -> list[str]:
         tokens = load_tokens(project_path)
-        vals: set[str] = set()
-
         if mode == "asset":
-            # NAME suggestions only need the class → list asset folders under it
             if field == "name":
-                class_rel = get_path_for_token(tokens, "CLASS", class_token)
-                if class_rel:
-                    folder = project_path / class_rel
-                    if folder.exists():
-                        vals = {p.name for p in folder.iterdir() if p.is_dir()}
-                return sorted(vals)
-
-            # instance / variante need a resolved asset (name)
-            name_rel = get_path_for_token(tokens, "NAME", name)
-            if not name_rel:
-                class_rel = get_path_for_token(tokens, "CLASS", class_token)
-                if not class_rel or not name:
-                    return []
-                name_rel = f"{class_rel}/{name}"
-            type_sub = tokens.get("TYPE", {}).get(type_token) or (type_token.lower() if type_token else "")
-
-            if field == "instance":
-                folder = (project_path / name_rel / type_sub) if type_sub else (project_path / name_rel)
-                if folder.exists():
-                    vals = {p.name for p in folder.iterdir() if p.is_dir()}
-            elif field == "variante":
-                inst = (instance or "null").lower()
-                folder = project_path / name_rel / type_sub / inst
-                if folder.exists():
-                    for f in folder.iterdir():
-                        if f.is_file():
-                            parsed = parse_filename(f.name)
-                            if parsed and parsed.get("VARIANTE"):
-                                vals.add(parsed["VARIANTE"])
-        else:  # shot
-            if field == "name":
-                folder = project_path / "shot" / seq / shot
-                if folder.exists():
-                    vals = {p.name.upper() for p in folder.iterdir() if p.is_dir()}
-            elif field == "variante":
-                class_rel = get_path_for_token(tokens, "CLASS", name)
-                folder = None
-                if class_rel:
-                    try:
-                        folder = project_path / class_rel.format(seq=seq, shot=shot)
-                    except (KeyError, IndexError):
-                        folder = None
-                if folder is None:
-                    folder = project_path / "shot" / seq / shot
-                if folder.exists():
-                    for f in folder.rglob("*"):
-                        if f.is_file():
-                            parsed = parse_filename(f.name)
-                            if parsed and parsed.get("VARIANTE"):
-                                vals.add(parsed["VARIANTE"])
-        return sorted(vals)
+                return names_of_type(tokens, type) if type else []
+            typ = type or type_of_name(tokens, name) or ""
+            if not typ or not name:
+                return []
+            root = layout.asset_root(project_path, typ, name)
+        else:
+            if not seq or not shot:
+                return []
+            root = layout.shot_root(project_path, seq, shot,
+                                    ep_of_seq(tokens, seq))
+        folder = {"step": root,
+                  "task": root / step if step else None,
+                  "variant": root / step / task if step and task else None,
+                  }.get(field)
+        if folder is None:
+            return []
+        reserved = RESERVED_DIRS if field == "step" else RESERVED_TASK_DIRS
+        return sorted(d.name for d in _subdirs(folder) if d.name not in reserved)
 
     loop = asyncio.get_running_loop()
-    suggestions = await loop.run_in_executor(None, _work)
-    return {"suggestions": suggestions}
+    return {"suggestions": await loop.run_in_executor(None, _work)}
 
 
 @router.get("/projects/{project_name}/assets")
-async def get_assets(project_name: str, class_token: str | None = None) -> dict:
-    project_path = get_project_path(project_name)
-    if not project_path.exists():
-        raise HTTPException(status_code=404, detail=f"Projet introuvable : {project_name}")
+async def get_assets(project_name: str, type: str | None = None) -> dict:
+    project_path = _require_project(project_name)
     loop = asyncio.get_running_loop()
-    assets = await loop.run_in_executor(
-        None, lambda: list_assets(project_path, class_token)
-    )
+    assets = await loop.run_in_executor(None, lambda: list_assets(project_path, type))
     return {"assets": assets}
 
 
 @router.post("/assets")
 async def post_asset(req: AssetCreate) -> dict:
-    project_path = get_project_path(req.project)
-    if not project_path.exists():
-        raise HTTPException(status_code=404, detail=f"Projet introuvable : {req.project}")
+    project_path = _require_project(req.project)
     loop = asyncio.get_running_loop()
     try:
         path = await loop.run_in_executor(
-            None, lambda: create_asset(project_path, req.class_token, req.name)
+            None, lambda: create_asset(project_path, req.type, req.name)
         )
     except (ValueError, FileExistsError) as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return {"name": req.name, "path": str(path)}
+    return {"name": path.name, "type": path.parent.name, "path": str(path)}
 
 
 # ── Sequences & Shots ─────────────────────────────────────────────────────────
 
 class SequenceCreate(BaseModel):
     project: str
-    seq_number: int   # 1, 2, 3… → formaté en SEQ001
+    seq_number: int              # 10 -> "010" (SEQ_PADDING)
+    ep: int | str | None = None  # optional episode: shots/{ep}/{seq}
 
 
 class ShotCreate(BaseModel):
     project: str
     seq_number: int
-    shot_number: int  # 10, 20, 30… → formaté en SHOT010
+    shot_number: int             # 20 -> "0020" (SHOT_PADDING)
+    ep: int | str | None = None
 
 
 @router.get("/projects/{project_name}/sequences")
 async def get_sequences(project_name: str) -> dict:
-    project_path = get_project_path(project_name)
-    if not project_path.exists():
-        raise HTTPException(status_code=404, detail=f"Projet introuvable : {project_name}")
+    project_path = _require_project(project_name)
     loop = asyncio.get_running_loop()
-    seqs = await loop.run_in_executor(None, lambda: list_sequences(project_path))
-    from core.constants import SEQ_SHOT_PADDING
-    # padding: digits of NEW SEQ/SHOT labels, so the UI pads like the backend creates.
-    return {"sequences": seqs, "padding": SEQ_SHOT_PADDING}   # ["SEQ0010", ...], 4
+    tokens = await loop.run_in_executor(None, lambda: load_tokens(project_path))
+    seqs = sorted(tokens.get("seq") or {})
+    # padding: digits of NEW labels, so the UI pads like the backend creates.
+    return {"sequences": seqs,
+            "episodes": {s: ep_of_seq(tokens, s) for s in seqs},
+            "padding": {"ep": EP_PADDING, "seq": SEQ_PADDING, "shot": SHOT_PADDING}}
 
 
 @router.post("/sequences")
 async def post_sequence(req: SequenceCreate) -> dict:
-    project_path = get_project_path(req.project)
+    project_path = _require_project(req.project)
     loop = asyncio.get_running_loop()
     try:
         path = await loop.run_in_executor(
-            None, lambda: create_sequence(project_path, req.seq_number)
+            None, lambda: create_sequence(project_path, req.seq_number, ep=req.ep)
         )
     except (ValueError, FileExistsError) as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return {"seq_number": req.seq_number, "path": str(path)}
+    return {"seq": path.name, "path": str(path)}
 
 
 @router.get("/projects/{project_name}/sequences/{seq_label}/shots")
 async def get_shots(project_name: str, seq_label: str) -> dict:
-    """seq_label can be 'SEQ001' or '1'."""
-    project_path = get_project_path(project_name)
+    """seq_label is the seq value ('010') or its number ('10')."""
+    project_path = _require_project(project_name)
     try:
         seq_number = _parse_int(seq_label)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     loop = asyncio.get_running_loop()
-    shots = await loop.run_in_executor(
-        None, lambda: list_shots(project_path, seq_number)
-    )
-    return {"shots": shots}   # ["SEQ001/SHOT010", ...]
+    shots = await loop.run_in_executor(None, lambda: list_shots(project_path, seq_number))
+    return {"shots": shots}   # ["010/0020", ...] ("seq/shot" keys)
 
 
 @router.post("/shots")
 async def post_shot(req: ShotCreate) -> dict:
-    project_path = get_project_path(req.project)
+    project_path = _require_project(req.project)
     loop = asyncio.get_running_loop()
     try:
         path = await loop.run_in_executor(
-            None, lambda: create_shot(project_path, req.seq_number, req.shot_number)
+            None, lambda: create_shot(project_path, req.seq_number, req.shot_number, ep=req.ep)
         )
     except (ValueError, FileExistsError) as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return {"seq_number": req.seq_number, "shot_number": req.shot_number, "path": str(path)}
+    return {"seq": path.parent.name, "shot": path.name, "path": str(path)}
 
 
 # ── Directory ─────────────────────────────────────────────────────────────────
 
 class DirectoryCreate(BaseModel):
     project:    str
-    subpath:    str   # chemin actuel relatif depuis la racine projet (peut être "")
-    name:       str   # nom du dossier à créer
-    token:      str = ""   # token optionnel (ex: "SLA")
-    token_type: str = ""   # type du token (CLASS / TYPE / NAME / …)
+    subpath:    str        # current folder, relative to the project root (may be "")
+    name:       str        # folder to create
+    token:      str = ""   # optional token value to register (e.g. an asset name)
+    token_type: str = ""   # its tokens.json section (type / name / step / ep / seq / ...)
 
 
 @router.post("/directory")
 async def post_directory(req: DirectoryCreate) -> dict:
-    project_path = get_project_path(req.project)
-    if not project_path.exists():
-        raise HTTPException(status_code=404, detail=f"Projet introuvable : {req.project}")
+    project_path = _require_project(req.project)
 
     if not req.name.strip():
         raise HTTPException(status_code=400, detail="Le nom du dossier est requis")
 
     loop = asyncio.get_running_loop()
+    rel_created = f"{req.subpath}/{req.name}".lstrip("/") if req.subpath else req.name
+    dir_path = project_path / rel_created
 
     if req.token and req.token_type:
-        tokens = await loop.run_in_executor(None, lambda: load_tokens(project_path))
-        existing_rel = get_path_for_token(tokens, req.token_type, req.token)
-
-        if existing_rel:
-            # Token déjà mappé → créer le dossier à l'emplacement du token
-            dir_path = project_path / existing_rel / req.name
-            rel_created = f"{existing_rel}/{req.name}"
-        else:
-            # Token inconnu → créer au chemin courant + enregistrer le token
-            rel_created = f"{req.subpath}/{req.name}".lstrip("/") if req.subpath else req.name
-            dir_path = project_path / rel_created
-            await loop.run_in_executor(
-                None, lambda: add_token(project_path, req.token_type, req.token, rel_created)
-            )
-    else:
-        rel_created = f"{req.subpath}/{req.name}".lstrip("/") if req.subpath else req.name
-        dir_path = project_path / rel_created
+        # Tokens hold no paths (ADR 0097): the folder is made where the user is, the
+        # value is registered; a name is attached to the type folder it sits in.
+        parts = [p for p in req.subpath.replace("\\", "/").split("/") if p]
+        attach = parts[1] if (req.token_type == "name" and len(parts) >= 2
+                              and parts[0] == ASSETS_DIR) else None
+        await loop.run_in_executor(
+            None, lambda: add_token(project_path, req.token_type, req.token, attach)
+        )
 
     if not is_subpath(dir_path.resolve(), project_path.resolve()):
         raise HTTPException(status_code=403, detail="Chemin non autorisé")
@@ -839,23 +772,7 @@ async def delete_item(req: ItemDelete) -> dict:
     return {"deleted": req.name}
 
 
-# ── cleaning to the current FLUX layout (Disque page, 2026-09-25) ────────────
-# The rules come from the running FLUX code (features/folder_manager/asset_cleanup.py):
-# only what is certain happens (files put back at their FLUX place, identical duplicates
-# dropped), a journal allows undoing it; anything unsure is a warning.
-
-class CleanupApply(BaseModel):
-    asset: str | None = None        # None = the whole project
-    ids: list[str]                  # item ids of the scan
-
-
-class CleanupRestore(BaseModel):
-    journal_id: str
-
-
-class ProjectClone(BaseModel):
-    new_name: str
-
+# ── Houdini backups cleaning (Disque page, ADR 0092) ─────────────────────────
 
 async def _cleanup_call(fn):
     loop = asyncio.get_running_loop()
@@ -863,42 +780,6 @@ async def _cleanup_call(fn):
         return await loop.run_in_executor(None, fn)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-
-
-@router.get("/projects/{project_name}/cleanup")
-async def get_cleanup(project_name: str, asset: str | None = None) -> dict:
-    """What does not match the current FLUX layout (one asset, or the whole project)."""
-    from features.folder_manager import asset_cleanup as ac
-
-    project_path = _require_project(project_name)
-    return await _cleanup_call(lambda: ac.scan_asset(project_path, asset) if asset
-                               else ac.scan_project(project_path))
-
-
-@router.post("/projects/{project_name}/cleanup")
-async def post_cleanup(project_name: str, req: CleanupApply) -> dict:
-    """Run the picked (certain) items: files back at their FLUX place, duplicates dropped."""
-    from features.folder_manager import asset_cleanup as ac
-
-    project_path = _require_project(project_name)
-    return await _cleanup_call(lambda: ac.apply_cleanup(project_path, req.asset or None, req.ids))
-
-
-@router.get("/projects/{project_name}/cleanup/backups")
-async def get_cleanup_backups(project_name: str) -> dict:
-    from features.folder_manager import asset_cleanup as ac
-
-    project_path = _require_project(project_name)
-    return {"backups": await _cleanup_call(lambda: ac.list_backups(project_path))}
-
-
-@router.post("/projects/{project_name}/cleanup/restore")
-async def post_cleanup_restore(project_name: str, req: CleanupRestore) -> dict:
-    """Undo a cleanup from its journal (never overwrites a path taken since)."""
-    from features.folder_manager import asset_cleanup as ac
-
-    project_path = _require_project(project_name)
-    return await _cleanup_call(lambda: ac.restore_cleanup(project_path, req.journal_id))
 
 
 class HoudiniBackupsApply(BaseModel):
@@ -921,12 +802,3 @@ async def post_houdini_backups(project_name: str, req: HoudiniBackupsApply) -> d
 
     project_path = _require_project(project_name)
     return await _cleanup_call(lambda: bc.apply(project_path, project_name, req.ids))
-
-
-@router.post("/projects/{project_name}/clone")
-async def post_project_clone(project_name: str, req: ProjectClone) -> dict:
-    """Copy of the project next to it, put on the current layout (the original is not touched)."""
-    from features.folder_manager import asset_cleanup as ac
-
-    project_path = _require_project(project_name)
-    return await _cleanup_call(lambda: ac.clone_project(project_path, req.new_name))

@@ -1,33 +1,33 @@
-import type { CastingLink, ProductionAsset, ProductionDepartment, ProductionDependency, ProductionShot, ProductionState, ProductionTask, ProductionTaskDetail } from '../../types'
+import type { CastingLink, ProductionAsset, ProductionDepartment, ProductionDependency, ProductionShot, ProductionState, ProductionStep, ProductionStepDetail } from '../../types'
 
 export type TrackingEntity = ProductionAsset | ProductionShot
 // Status set of a department (validation, data-status CSS hooks). Labels come from GET /profile.
 export const STATUS_TOKENS = ['TODO', 'WIP', 'WFA', 'RTK', 'APPROVED']
 const department = (scope: 'asset' | 'shot', id: string, name: string, tokens: string[], fixed = false): ProductionDepartment =>
-  ({ id, name, task_tokens: tokens, scope, active: true, fixed, statuses: [...STATUS_TOKENS], depends_on: [] })
+  ({ id, name, step_tokens: tokens, scope, active: true, fixed, statuses: [...STATUS_TOKENS], depends_on: [] })
 export const DEFAULT_DEPARTMENTS: ProductionDepartment[] = [
-  department('shot', 'layout', 'Layout', ['LAYOUT', 'CAM'], true),
-  department('shot', 'anim', 'Animation', ['ANIM', 'ANIMATION'], true),
-  department('shot', 'fx', 'FX', ['FX']),
-  department('shot', 'lighting', 'Lighting', ['LIGHT', 'LIGHTING'], true),
-  department('shot', 'render', 'Rendering', ['RENDER', 'RENDERING']),
-  department('shot', 'comp', 'Compositing', ['COMP']),
-  department('asset', 'model', 'Modeling', ['GEO', 'MODEL', 'MODELING'], true),
-  department('asset', 'rig', 'Rigging', ['RIG', 'RIGGING'], true),
-  department('asset', 'look', 'Look', ['SHADING', 'LOOK', 'LOOKDEV'], true),
-  department('asset', 'groom', 'Groom', ['GROOM']),
+  department('shot', 'layout', 'Layout', ['layout', 'cam'], true),
+  department('shot', 'anim', 'Animation', ['anim', 'animation'], true),
+  department('shot', 'fx', 'FX', ['fx']),
+  department('shot', 'lighting', 'Lighting', ['light', 'lighting'], true),
+  department('shot', 'render', 'Rendering', ['render', 'rendering']),
+  department('shot', 'comp', 'Compositing', ['comp']),
+  department('asset', 'model', 'Modeling', ['geo', 'model', 'modeling'], true),
+  department('asset', 'rig', 'Rigging', ['rig', 'rigging'], true),
+  department('asset', 'look', 'Look', ['shading', 'look', 'lookdev'], true),
+  department('asset', 'groom', 'Groom', ['groom']),
 ]
-export const taskMatchesDepartment = (task: ProductionTask, dep: ProductionDepartment) => {
-  const tokens = dep.task_tokens.map(x => x.toUpperCase())
-  return tokens.includes(task.name.toUpperCase()) || task.type_tokens.some(x => tokens.includes(x.toUpperCase()))
+export const taskMatchesDepartment = (task: ProductionStep, dep: ProductionDepartment) => {
+  const tokens = dep.step_tokens
+  return tokens.includes(task.name) || task.step_tokens.some(x => tokens.includes(x))
 }
 
 /** Include inherited sequence tasks as templates, never their review details. */
-export function effectiveTasks(state: ProductionState, entity: TrackingEntity): ProductionTask[] {
-  if (!('seq_id' in entity) || !entity.inherit_tasks) return entity.tasks
+export function effectiveTasks(state: ProductionState, entity: TrackingEntity): ProductionStep[] {
+  if (!('seq_id' in entity) || !entity.inherit_steps) return entity.steps
   const seq = state.sequences.find(s => s.id === entity.seq_id)
-  const names = new Set(entity.tasks.map(t => t.name.toUpperCase()))
-  return [...entity.tasks, ...(seq?.tasks ?? []).filter(t => !names.has(t.name.toUpperCase()))]
+  const names = new Set(entity.steps.map(t => t.name))
+  return [...entity.steps, ...(seq?.steps ?? []).filter(t => !names.has(t.name))]
 }
 
 export function trackingDepartments(state: ProductionState, scope: 'asset' | 'shot'): ProductionDepartment[] {
@@ -39,7 +39,7 @@ export function trackingDepartments(state: ProductionState, scope: 'asset' | 'sh
   const entities = scope === 'shot' ? state.shots : state.assets
   for (const entity of entities) for (const task of effectiveTasks(state, entity)) {
     if (!result.some(d => taskMatchesDepartment(task, d))) {
-      const id = `${scope}:${task.name.toUpperCase()}`
+      const id = `${scope}:${task.name}`
       if (!result.some(d => d.id === id)) result.push(department(scope, id, task.name, [task.name]))
     }
   }
@@ -47,10 +47,10 @@ export function trackingDepartments(state: ProductionState, scope: 'asset' | 'sh
 }
 
 /** Fixed departments display TODO without materializing a task or disk folder. */
-export function trackingTaskStatus(entity: TrackingEntity, task: ProductionTask, dep: ProductionDepartment): string {
-  if (entity.task_details?.[task.name.toUpperCase()]?.status === '') return ''
-  const keys = [task.name.toUpperCase(), ...task.known_subtasks.map(s => `${task.name.toUpperCase()}|${s.toUpperCase()}`)]
-  const reviewed = keys.some(k => Boolean(entity.task_details?.[k]?.status) || (entity.task_details?.[k]?.completion ?? 0) > 0)
+export function trackingTaskStatus(entity: TrackingEntity, task: ProductionStep, dep: ProductionDepartment): string {
+  if (entity.step_details?.[task.name]?.status === '') return ''
+  const keys = [task.name, ...task.known_tasks.map(s => `${task.name}|${s}`)]
+  const reviewed = keys.some(k => Boolean(entity.step_details?.[k]?.status) || (entity.step_details?.[k]?.completion ?? 0) > 0)
   return dep.fixed || reviewed ? taskStatus(entity, task) : ''
 }
 
@@ -64,11 +64,11 @@ export function assigneeIncludes(value: string | undefined, username: string): b
   return !!who && assigneeList(value).some(v => v.toUpperCase() === who)
 }
 
-export function taskAssignedTo(entity: TrackingEntity, task: ProductionTask, username: string): boolean {
+export function taskAssignedTo(entity: TrackingEntity, task: ProductionStep, username: string): boolean {
   if (!username.trim()) return false
-  const name = username.trim().toUpperCase(), prefix = task.name.toUpperCase()
-  return Object.entries(entity.task_details ?? {}).some(([key, detail]) =>
-    (key.toUpperCase() === prefix || key.toUpperCase().startsWith(`${prefix}|`)) && assigneeIncludes(detail.assignee, name))
+  const name = username.trim().toUpperCase(), prefix = task.name
+  return Object.entries(entity.step_details ?? {}).some(([key, detail]) =>
+    (key === prefix || key.startsWith(`${prefix}|`)) && assigneeIncludes(detail.assignee, name))
 }
 
 export function moveDepartment(departments: ProductionDepartment[], from: string, to: string): ProductionDepartment[] {
@@ -94,7 +94,7 @@ export function effectiveCasting(state: ProductionState, shot: ProductionShot): 
   return [...withPin, ...inherited.filter(l => !ids.has(l.id))]
 }
 
-export function detailStatus(detail?: ProductionTaskDetail): string {
+export function detailStatus(detail?: ProductionStepDetail): string {
   if (detail?.status === '') return ''
   if (detail?.status) return detail.status.toUpperCase()
   // Legacy percentages are work in progress, never evidence of review approval.
@@ -105,21 +105,21 @@ export function departmentTasks(state: ProductionState, entity: TrackingEntity, 
   return effectiveTasks(state, entity).filter(t => taskMatchesDepartment(t, dep)).sort((a, b) => a.order - b.order)
 }
 
-export function taskStatus(entity: TrackingEntity, task: ProductionTask): string {
-  const details = entity.task_details ?? {}
-  if (details[task.name.toUpperCase()]?.status === '') return ''
-  if (details[task.name.toUpperCase()]?.status) return detailStatus(details[task.name.toUpperCase()])
-  const subs = task.known_subtasks.map(s => details[`${task.name.toUpperCase()}|${s.toUpperCase()}`]).filter(Boolean)
+export function taskStatus(entity: TrackingEntity, task: ProductionStep): string {
+  const details = entity.step_details ?? {}
+  if (details[task.name]?.status === '') return ''
+  if (details[task.name]?.status) return detailStatus(details[task.name])
+  const subs = task.known_tasks.map(s => details[`${task.name}|${s}`]).filter(Boolean)
   if (subs.length) {
     const statuses = subs.map(detailStatus)
     const unknown = statuses.find(s => !STATUS_TOKENS.includes(s))
     if (unknown) return unknown
     if (statuses.includes('RTK')) return 'RTK'
-    if (subs.length === task.known_subtasks.length && statuses.every(s => s === 'APPROVED')) return 'APPROVED'
+    if (subs.length === task.known_tasks.length && statuses.every(s => s === 'APPROVED')) return 'APPROVED'
     if (statuses.includes('WFA')) return 'WFA'
     if (statuses.some(s => s !== 'TODO')) return 'WIP'
   }
-  return detailStatus(details[task.name.toUpperCase()])
+  return detailStatus(details[task.name])
 }
 
 export function departmentStatus(state: ProductionState, entity: TrackingEntity, dep: ProductionDepartment): string {
@@ -139,13 +139,13 @@ export function dependencyLabel(state: ProductionState, dep: ProductionDependenc
   const entity = [...state.assets, ...state.shots].find(e => e.id === dep.entity_id)
   if (!entity) return `Lien manquant (${dep.entity_id})`
   const seq = 'seq_id' in entity ? state.sequences.find(s => s.id === entity.seq_id) : null
-  return `${seq ? `${seq.name}/` : ''}${entity.name}${dep.task ? ` · ${dep.task}` : ''}`
+  return `${seq ? `${seq.name}/` : ''}${entity.name}${dep.step ? ` · ${dep.step}` : ''}`
 }
 
 export function dependencyReady(state: ProductionState, dep: ProductionDependency): boolean {
   const entity = [...state.assets, ...state.shots].find(e => e.id === dep.entity_id)
   if (!entity) return false
-  const tasks = effectiveTasks(state, entity).filter(t => !dep.task || t.name.toUpperCase() === dep.task.toUpperCase())
+  const tasks = effectiveTasks(state, entity).filter(t => !dep.step || t.name === dep.step)
   return tasks.length > 0 && tasks.every(t => taskStatus(entity, t) === 'APPROVED')
 }
 
@@ -161,26 +161,26 @@ export function blockers(state: ProductionState, entity: TrackingEntity, dep: Pr
 }
 
 /** Materialize editable templates with their own id. Locked shots accept review metadata only. */
-export function ensureTrackingTask(state: ProductionState, entityId: string, template: ProductionTask): ProductionState {
+export function ensureTrackingTask(state: ProductionState, entityId: string, template: ProductionStep): ProductionState {
   const materialize = <T extends TrackingEntity>(s: T): T => {
-    if (s.id !== entityId || trackingLocked(state, s) || s.tasks.some(t => t.name.toUpperCase() === template.name.toUpperCase())) return s
-    return { ...s, tasks: [...s.tasks, { ...template, id: `t_${crypto.randomUUID()}`, type_tokens: [...template.type_tokens], known_subtasks: [...template.known_subtasks] }] }
+    if (s.id !== entityId || trackingLocked(state, s) || s.steps.some(t => t.name === template.name)) return s
+    return { ...s, steps: [...s.steps, { ...template, id: `t_${crypto.randomUUID()}`, step_tokens: [...template.step_tokens], known_tasks: [...template.known_tasks] }] }
   }
   return { ...state, shots: state.shots.map(materialize), assets: state.assets.map(materialize) }
 }
 
-export function patchTrackingDetail(state: ProductionState, entityId: string, task: ProductionTask, subtask: string, status: string): ProductionState {
+export function patchTrackingDetail(state: ProductionState, entityId: string, task: ProductionStep, subtask: string, status: string): ProductionState {
   const next = ensureTrackingTask(state, entityId, task)
-  const key = `${task.name.toUpperCase()}${subtask ? `|${subtask.toUpperCase()}` : ''}`
+  const key = `${task.name}${subtask ? `|${subtask}` : ''}`
   const patch = <T extends TrackingEntity>(e: T): T => {
     if (e.id !== entityId) return e
-    const details = { ...e.task_details, [key]: { ...e.task_details?.[key], status } }
+    const details = { ...e.step_details, [key]: { ...e.step_details?.[key], status } }
     // Reviewing a subtask supersedes a previous explicit department override.
-    if (subtask && details[task.name.toUpperCase()]?.status != null) {
-      const { status: _oldStatus, ...rest } = details[task.name.toUpperCase()]
-      details[task.name.toUpperCase()] = rest
+    if (subtask && details[task.name]?.status != null) {
+      const { status: _oldStatus, ...rest } = details[task.name]
+      details[task.name] = rest
     }
-    return { ...e, task_details: details }
+    return { ...e, step_details: details }
   }
   return { ...next, assets: next.assets.map(patch), shots: next.shots.map(patch) }
 }

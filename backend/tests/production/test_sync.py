@@ -1,104 +1,91 @@
-# test_sync.py — Production → Disk sync is create-only and never destructive.
+# test_sync.py — Production → Disk sync is create-only and never destructive (ADR 0097 layout).
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
-from core.tokens_store import save_tokens
+from core.tokens_store import load_tokens, save_tokens
 from flux_naming.tokens import build_default_tokens
 from features.production import production_store as store
 from features.production.sync import sync_production_to_disk
 
 
-def _project() -> Path:
-    d = Path(tempfile.mkdtemp())
-    save_tokens(d, build_default_tokens())
-    return d
+class _Base(unittest.TestCase):
+    def setUp(self) -> None:
+        self.proj = Path(tempfile.mkdtemp(prefix="flux_sync_")) / "proj"
+        self.proj.mkdir()
+        self.addCleanup(shutil.rmtree, self.proj.parent, True)
+        save_tokens(self.proj, build_default_tokens())
+        self.data = store.default_schema()
 
 
-class ProductionSyncCreatesFolders(unittest.TestCase):
-    def test_asset_task_subtask_created(self):
-        proj = _project()
-        data = store.default_schema()
-        asset = store.add_asset(data, "CHAR", "HERO")
-        task = store.add_task(asset, "RIG", type_tokens=["RIG"])
-        store.add_known_subtask(task, "BODY")
+class ProductionSyncCreatesFolders(_Base):
+    def test_asset_step_task_created(self):
+        asset = store.add_asset(self.data, "char", "hero")
+        row = store.add_step(asset, "rig", step_tokens=["rig"])
+        store.add_known_task(row, "body")
 
-        created = sync_production_to_disk(proj, data)
+        created = sync_production_to_disk(self.proj, self.data)
 
-        # CHAR -> assets/chara ; NAME fallback -> assets/chara/HERO ; RIG -> rig
-        asset_root = proj / "assets" / "chara" / "HERO"
-        task_dir   = asset_root / "rig"
-        sub_dir    = task_dir / "body"
-        self.assertTrue(asset_root.is_dir())
-        self.assertTrue(task_dir.is_dir())
-        self.assertTrue(sub_dir.is_dir())
-        self.assertGreaterEqual(created["assets"], 1)
+        root = self.proj / "assets" / "char" / "hero"
+        self.assertTrue((root / "usd").is_dir())
+        self.assertTrue((root / "rig" / "body").is_dir())
+        self.assertEqual(created["assets"], 1)
+        self.assertEqual(load_tokens(self.proj)["name"]["hero"], "char")
 
-    def test_null_subtask_is_not_materialized(self):
-        proj = _project()
-        data = store.default_schema()
-        asset = store.add_asset(data, "PROPS", "SWORD")
-        task = store.add_task(asset, "GEO", type_tokens=["GEO"])
-        store.add_known_subtask(task, "null")   # placeholder, must be ignored
+    def test_reserved_task_is_not_materialized(self):
+        asset = store.add_asset(self.data, "props", "sword")
+        row = store.add_step(asset, "geo", step_tokens=["geo"])
+        row["known_tasks"] += ["last", "ref"]
 
-        sync_production_to_disk(proj, data)
+        sync_production_to_disk(self.proj, self.data)
 
-        # GEO resolves to the same subfolder the publisher uses (TYPE map: GEO->model).
-        task_dir = proj / "assets" / "props" / "SWORD" / "model"
-        self.assertTrue(task_dir.is_dir())
-        self.assertFalse((task_dir / "null").exists())
+        step_dir = self.proj / "assets" / "props" / "sword" / "geo"
+        self.assertTrue(step_dir.is_dir())
+        self.assertEqual(list(step_dir.iterdir()), [])
+
+    def test_unknown_type_is_not_an_asset_root(self):
+        store.add_asset(self.data, "vehicle", "car")
+        created = sync_production_to_disk(self.proj, self.data)
+        self.assertEqual(created["assets"], 0)
+        self.assertFalse((self.proj / "assets" / "vehicle").exists())
 
     def test_idempotent_second_run_creates_nothing_new(self):
-        proj = _project()
-        data = store.default_schema()
-        asset = store.add_asset(data, "CHAR", "HERO")
-        store.add_task(asset, "RIG", type_tokens=["RIG"])
-        sync_production_to_disk(proj, data)
+        asset = store.add_asset(self.data, "char", "hero")
+        store.add_step(asset, "rig", step_tokens=["rig"])
+        sync_production_to_disk(self.proj, self.data)
 
-        created2 = sync_production_to_disk(proj, data)
-        self.assertEqual(created2["assets"], 0)
-        self.assertEqual(created2["tasks"], 0)
+        created2 = sync_production_to_disk(self.proj, self.data)
+        self.assertFalse(any(created2.values()), created2)
 
 
-class ProductionSyncNeverDestroys(unittest.TestCase):
+class ProductionSyncNeverDestroys(_Base):
     def test_existing_files_are_preserved(self):
-        proj = _project()
-        data = store.default_schema()
-        asset = store.add_asset(data, "CHAR", "HERO")
-        store.add_task(asset, "RIG", type_tokens=["RIG"])
-
-        # Pre-existing published file in the target task folder.
-        task_dir = proj / "assets" / "chara" / "HERO" / "rig"
-        task_dir.mkdir(parents=True)
-        precious = task_dir / "CHAR_RIG_HERO_null_LAST.mb"
+        asset = store.add_asset(self.data, "char", "hero")
+        store.add_step(asset, "rig", step_tokens=["rig"])
+        step_dir = self.proj / "assets" / "char" / "hero" / "rig" / "rigging" / "main" / "last"
+        step_dir.mkdir(parents=True)
+        precious = step_dir / "proj_char_hero_rig_rigging_main_last.mb"
         precious.write_text("precious bytes")
 
-        sync_production_to_disk(proj, data)
+        sync_production_to_disk(self.proj, self.data)
 
-        # The sync only adds folders — the file is byte-for-byte untouched.
-        self.assertTrue(precious.exists())
         self.assertEqual(precious.read_text(), "precious bytes")
 
     def test_rename_creates_new_leaves_old(self):
-        # Renaming an asset in Production must never move/delete the old folder.
-        proj = _project()
-        data = store.default_schema()
-        a1 = store.add_asset(data, "CHAR", "OLDNAME")
-        store.add_task(a1, "RIG", type_tokens=["RIG"])
-        sync_production_to_disk(proj, data)
-        old_root = proj / "assets" / "chara" / "OLDNAME"
-        (old_root / "rig").mkdir(parents=True, exist_ok=True)
+        a1 = store.add_asset(self.data, "char", "oldname")
+        store.add_step(a1, "rig", step_tokens=["rig"])
+        sync_production_to_disk(self.proj, self.data)
+        old_root = self.proj / "assets" / "char" / "oldname"
         (old_root / "rig" / "keep.txt").write_text("keep")
 
-        # Simulate a rename in the planning layer.
-        a1["name"] = "NEWNAME"
-        sync_production_to_disk(proj, data)
+        a1["name"] = "newname"
+        sync_production_to_disk(self.proj, self.data)
 
-        self.assertTrue((proj / "assets" / "chara" / "NEWNAME").is_dir())  # new created
-        self.assertTrue(old_root.is_dir())                                # old preserved
+        self.assertTrue((self.proj / "assets" / "char" / "newname" / "rig").is_dir())
         self.assertEqual((old_root / "rig" / "keep.txt").read_text(), "keep")
 
 

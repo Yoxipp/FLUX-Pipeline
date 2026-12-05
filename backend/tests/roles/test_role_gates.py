@@ -74,16 +74,16 @@ class JuniorSaveTests(unittest.TestCase):
     def test_existing_records_come_back_new_ones_pass(self):
         prev = {"sequences": [{"id": 1, "name": "SEQ0010"}],
                 "shots": [{"id": 2, "seq_id": 1, "name": "SHOT0010", "frame_end": 1050,
-                           "task_details": {"anim": {"status": "wip"}}}]}
+                           "step_details": {"anim": {"status": "wip"}}}]}
         new = {"sequences": [{"id": 1, "name": "SEQ9990"}, {"id": 3, "name": "SEQ0020"}],
                "shots": [{"id": 2, "seq_id": 1, "name": "SHOT0010", "frame_end": 2000,
-                          "task_details": {"anim": {"status": "done"}}}]}
+                          "step_details": {"anim": {"status": "done"}}}]}
         restored = lock.keep_all_records(new, prev)
         self.assertEqual(sorted(restored), ["SEQ0010", "SHOT0010"])
         self.assertEqual(new["sequences"][0]["name"], "SEQ0010")
         self.assertEqual(new["sequences"][1]["name"], "SEQ0020")
         self.assertEqual(new["shots"][0]["frame_end"], 1050)
-        self.assertEqual(new["shots"][0]["task_details"]["anim"]["status"], "done")
+        self.assertEqual(new["shots"][0]["step_details"]["anim"]["status"], "done")
 
     def test_removed_record_comes_back(self):
         prev = {"sequences": [{"id": 1, "name": "SEQ0010"}], "shots": []}

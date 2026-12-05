@@ -130,20 +130,20 @@ class FlushTests(_Queue):
 class PublishRecipientsTests(unittest.TestCase):
     def test_followers_with_a_channel_only(self):
         data = {
-            "LEA": {"notify": {"channel": "discord"}, "production": {"favorites": ["PROJ|SQ010/SH010|*"]}},
+            "LEA": {"notify": {"channel": "discord"}, "production": {"favorites": ["PROJ|010/0010|*"]}},
             "TOM": {"notify": {"channel": "discord"}, "production": {"favorites": []}},
-            "MAX": {"notify": {"channel": "none"}, "production": {"favorites": ["PROJ|SQ010/SH010|*"]}},
+            "MAX": {"notify": {"channel": "none"}, "production": {"favorites": ["PROJ|010/0010|*"]}},
         }
         with mock.patch("utils.user_utils.list_users", return_value=list(data)), \
              mock.patch("utils.user_utils.read_user_data", side_effect=lambda n: data[n]), \
              mock.patch("features.production.production_store.load_production", return_value={}), \
              mock.patch("features.production.reconcile.parse_publish_event",
-                        return_value={"is_shot": True, "SEQ": "SQ010", "SHOT": "SH010", "TASK": "ANIM"}), \
+                        return_value={"is_shot": True, "seq": "010", "shot": "0010", "step": "anim", "task": "main"}), \
              mock.patch("features.activity.notifications.reason_for",
                         side_effect=lambda ev, **kw: "followed_shot" if kw["favorites"] else None):
-            event, names = hooks.publish_recipients("ADAM", "SQ010_SH010_ANIM_v001.usd", "PROJ")
+            event, names = hooks.publish_recipients("ADAM", "proj_sq010_sh0010_anim_main_default_v001.usd", "PROJ")
         self.assertEqual(names, ["LEA"])
-        self.assertEqual((event["entity"], event["detail"]), ("SQ010/SH010", "ANIM"))
+        self.assertEqual((event["entity"], event["detail"]), ("010/0010", "anim"))
 
 
 class MentionHookTests(unittest.TestCase):

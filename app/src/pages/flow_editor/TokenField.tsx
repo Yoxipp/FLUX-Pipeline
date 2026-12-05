@@ -1,16 +1,15 @@
 // TokenField.tsx — Params pane widget of a param with `tokens` (catalogue CatalogPort.tokens,
 // e.g. the TokenPath node): a text field (free typing: {shot}, ${var}) plus a menu filled
-// with the keys of that token section of the current project (GET /folder/projects/{p}/tokens,
-// cached per project for the session). No project selected: plain text field.
-// NAME is filtered by the CLASS chosen on the same node (NAME path under the CLASS path,
-// like Publisher's PublishComposer). Also: which TokenPath params matter for its mode.
+// with the values of that token section of the current project (GET /folder/projects/{p}/tokens,
+// cached per project for the session, ADR 0097 sections). No project selected: plain text field.
+// name is narrowed by the type chosen on the same node, shot by its seq.
 
 import { useEffect, useState } from 'react'
-import { api } from '../../api/client'
+import { api, type FluxTokens } from '../../api/client'
 import { paramInputStyle } from '../../components/shared/ParamWidget'
 import { useTr } from './useTr'
 
-export type ProjectTokens = Record<string, Record<string, string>>
+export type ProjectTokens = Partial<FluxTokens>
 
 const cache = new Map<string, Promise<ProjectTokens>>()
 
@@ -36,22 +35,31 @@ export function useProjectTokens(project: string | null | undefined): ProjectTok
   return tokens
 }
 
-const norm = (p: string) => p.replace(/\\/g, '/')
 const isExpr = (v: unknown) => typeof v === 'string' && /[{}$]/.test(v)
+const given = (v: unknown): v is string => typeof v === 'string' && !!v && !isExpr(v)
 
-// Keys of a section, in tokens.json order. NAME narrowed to the CLASS when one is set.
-export function tokenKeys(tokens: ProjectTokens | null, section: string, cls?: unknown): string[] {
-  const sec = tokens?.[section]
-  if (!sec) return []
-  const keys = Object.keys(sec)
-  if (section === 'NAME' && typeof cls === 'string' && cls && !isExpr(cls)) {
-    const classPath = norm(tokens?.CLASS?.[cls] ?? '')
-    if (classPath) {
-      const under = keys.filter(k => norm(sec[k] ?? '').startsWith(classPath + '/'))
-      if (under.length) return under
+// Values of a section (type, name, step, step_shot, task, task_shot, ep, seq, shot), in
+// tokens.json order. *scope*: the node's own type (narrows name) or seq (narrows shot).
+export function tokenKeys(tokens: ProjectTokens | null, section: string, scope?: unknown): string[] {
+  if (!tokens) return []
+  switch (section) {
+    case 'type': case 'step': case 'step_shot': case 'ep':
+      return [...(tokens[section] ?? [])]
+    case 'name': {
+      const names = Object.entries(tokens.name ?? {})
+      return names.filter(([, type]) => !given(scope) || type === scope).map(([n]) => n)
     }
+    case 'seq':
+      return Object.keys(tokens.seq ?? {})
+    case 'shot':
+      return Object.keys(tokens.shot ?? {})
+        .filter(k => !given(scope) || k.startsWith(`${scope}/`))
+        .map(k => k.split('/')[1] ?? k)
+    case 'task': case 'task_shot':
+      return [...new Set(Object.values(tokens[section] ?? {}).flatMap(t => t.values))]
+    default:
+      return []
   }
-  return keys
 }
 
 export function TokenField({ value, options, onChange, tip, placeholder, section }: {

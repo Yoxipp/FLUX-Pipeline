@@ -14,8 +14,8 @@
 #   kitsu:                # required when a provider is kitsu
 #     url: http://localhost/api
 #     token_env: FLUX_KITSU_TOKEN
-#     class_map: {Characters: CHAR}     # optional, see providers/kitsu/vocab.py
-#     step_map: {Modeling: GEO}
+#     type_map: {Characters: char}      # optional, see providers/kitsu/vocab.py
+#     step_map: {Modeling: geo}
 #     status_map: {wip: WIP}
 #
 # The Kitsu project name must equal the FLUX project folder name (the routes check the
@@ -39,8 +39,8 @@ ALLOWED = {
     "locations": ("native",),
 }
 _TOP_KEYS = {"version", "providers", "kitsu"}
-_KITSU_KEYS = {"url", "token_env", "class_map", "step_map", "status_map"}
-_MAP_KEYS = ("class_map", "step_map", "status_map")
+_KITSU_KEYS = {"url", "token_env", "type_map", "step_map", "status_map"}
+_MAP_KEYS = ("type_map", "step_map", "status_map")
 
 
 class ManifestError(ValueError):
@@ -51,7 +51,7 @@ class ManifestError(ValueError):
 class KitsuSettings:
     url: str
     token_env: str
-    class_map: Mapping[str, str] = field(default_factory=dict)
+    type_map: Mapping[str, str] = field(default_factory=dict)
     step_map: Mapping[str, str] = field(default_factory=dict)
     status_map: Mapping[str, str] = field(default_factory=dict)
 

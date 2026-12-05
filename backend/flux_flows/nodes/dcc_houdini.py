@@ -241,7 +241,7 @@ def hou_export(ctx, inputs, params):
 
 @flow_node("dcc.hou_import", "houImport", icon="FileInput",
            inputs=[dc.EXEC, _S, port("path", "path", "Fichier a importer", "File to import",
-                                     "$FLUX/PROJ/ASSET/chair_model_LAST.usd", required=True)],
+                                     "$FLUX/demo/assets/props/chair/geo/modeling/main/last/demo_props_chair_geo_modeling_main_last.usd", required=True)],
            outputs=[dc.THEN, dc.ERR, port("nodes", "list[dcc_node]", "Nodes crees ou modifies", "Created or changed nodes")],
            params=[port("mode", "str", "node : node d'import dans `network` ; reference, payload, sublayer : LOP",
                         "node: import node in `network`; reference, payload, sublayer: LOP", "node", default="node",

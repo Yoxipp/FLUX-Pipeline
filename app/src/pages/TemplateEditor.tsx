@@ -13,7 +13,7 @@ import type { Preset } from '../types'
 
 // TASK options that are NOT real TASK(=TYPE) tokens but must appear in the selector.
 // The project's TYPE token keys are appended after these at runtime.
-const TASK_EXTRAS = ['DEFAULT', 'SEQ', 'SHOT', 'ENV', 'FX']
+const TASK_EXTRAS = ['default', 'seq', 'shot', 'env', 'fx']
 
 // Software a preset/scene can target (frontend DCC keys, same set as the launcher).
 const SOFTS: { key: string; name: string }[] = [
@@ -92,7 +92,7 @@ function PresetRow({
     try { const r = await api.deletePreset(project, preset.id); onChange(r.presets) }
     catch (e) { toast.error(e instanceof Error ? e.message : 'error') }
   }
-  // Assign the TASK token (or DEFAULT) and target SOFT. Both are sent together;
+  // Assign the step token (or a sentinel such as default) and target SOFT. Both are sent together;
   // the changed one is passed, the other keeps its current value.
   const setMeta = async (task: string, soft: string) => {
     try { const r = await api.setPresetMeta(project, preset.id, task, soft); onChange(r.presets); toast.success(t('te.metaOk')) }
@@ -120,7 +120,7 @@ function PresetRow({
         <div style={{ fontSize: 12, marginTop: 2, color: preset.file ? 'var(--accent-hi)' : 'var(--ink-4)' }}>
           {preset.file ? preset.file : t('te.slotEmpty')}
         </div>
-        {/* TASK token (or DEFAULT) + target SOFT — greyed placeholder inside the box */}
+        {/* step token (or a sentinel such as default) + target SOFT — greyed placeholder inside the box */}
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <select
             value={preset.task ?? ''}
@@ -199,8 +199,8 @@ export function TemplateEditor() {
       const [pr, tk] = await Promise.all([api.listPresets(proj, true), api.getTokens(proj).catch(() => null)])
       setPresets(pr.presets.filter((p) => !p.builtin))
       setBuiltins(pr.presets.filter((p) => p.builtin))
-      // TASK options = the fixed extras + the project's real TASK(=TYPE) token keys.
-      const typeKeys = tk ? Object.keys(tk.tokens?.TYPE ?? {}) : []
+      // TASK options = the fixed extras + the project's steps (asset and shot).
+      const typeKeys = tk ? [...(tk.tokens?.step ?? []), ...(tk.tokens?.step_shot ?? [])] : []
       setTaskOptions([...TASK_EXTRAS, ...typeKeys.filter((k) => !TASK_EXTRAS.includes(k))])
     }
     catch (e) { toast.error(e instanceof Error ? e.message : 'error') }

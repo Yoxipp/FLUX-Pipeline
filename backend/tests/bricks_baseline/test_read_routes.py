@@ -36,20 +36,20 @@ class ReadRoutesBaseline(unittest.TestCase):
         check_golden(self, "usd_library", self._get("/usd/library", project=PROJECT))
 
     def test_usd_asset(self) -> None:
-        check_golden(self, "usd_asset_utah", self._get("/usd/asset", name="UTAH", project=PROJECT))
+        check_golden(self, "usd_asset_utah", self._get("/usd/asset", name="utah", project=PROJECT))
 
     def test_usd_tasks(self) -> None:
-        check_golden(self, "usd_tasks_utah", self._get("/usd/tasks", asset="UTAH", project=PROJECT))
+        check_golden(self, "usd_tasks_utah", self._get("/usd/tasks", asset="utah", project=PROJECT))
 
     def test_usd_tasks_unknown_asset_is_empty(self) -> None:
-        self.assertEqual(self._get("/usd/tasks", asset="NOPE", project=PROJECT)["tasks"], [])
+        self.assertEqual(self._get("/usd/tasks", asset="nope", project=PROJECT)["tasks"], [])
 
     def test_browse_root(self) -> None:
         check_golden(self, "browse_root", self._get(f"/files/projects/{PROJECT}/browse"))
 
     def test_browse_publish_folder(self) -> None:
-        check_golden(self, "browse_utah_model_null",
-                     self._get(f"/files/projects/{PROJECT}/browse", subpath="assets/chara/UTAH/model/null"))
+        check_golden(self, "browse_utah_geo_modeling_main",
+                     self._get(f"/files/projects/{PROJECT}/browse", subpath="assets/char/utah/geo/modeling/main"))
 
     def test_browse_unknown_project_404(self) -> None:
         self.assertEqual(self.client.get("/files/projects/NOPE/browse").status_code, 404)

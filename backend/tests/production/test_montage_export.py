@@ -18,29 +18,30 @@ class MontageExport(unittest.TestCase):
         self.root = Path(self._tmp.name) / "PROJ"
         self.dest = Path(self._tmp.name) / "OUT"
         self.dest.mkdir()
-        pub = self.root / "shot/SEQ001/SHOT010/anim/capture"
-        pub.mkdir(parents=True)
-        (pub / "A_v001.png").write_bytes(b"png")
-        (pub / "A_LAST.png").write_bytes(b"png")
-        ref_media.deposit(self.root, "shot/SEQ001/SHOT020/layout", "l.mp4", b"mp4", "ADAM")
+        pub = self.root / "shots/001/0010/anim/capture/main"
+        (pub / "v001").mkdir(parents=True)
+        (pub / "last").mkdir()
+        (pub / "v001" / "a_v001.png").write_bytes(b"png")
+        (pub / "last" / "a_last.png").write_bytes(b"png")
+        ref_media.deposit(self.root, "shots/001/0020/layout", "l.mp4", b"mp4", "ADAM")
         self.clips = [
-            {"seq": "SEQ001", "shot": "SHOT010", "frames": 48, "media": {
-                "task": "ANIM", "label": "Animation", "rel_path": "shot/SEQ001/SHOT010/anim/capture",
-                "file": "A_LAST.png", "source": "publish"}},
-            {"seq": "SEQ001", "shot": "SHOT020", "frames": 24, "media": {
-                "task": "LAYOUT", "label": "Layout", "rel_path": "shot/SEQ001/SHOT020/layout",
-                "file": "LAST.mp4", "source": "ref"}},
-            {"seq": "SEQ001", "shot": "SHOT030", "frames": 12, "media": None},
+            {"seq": "001", "shot": "0010", "frames": 48, "media": {
+                "step": "anim", "label": "Animation", "rel_path": "shots/001/0010/anim/capture/main",
+                "file": "last/a_last.png", "source": "publish"}},
+            {"seq": "001", "shot": "0020", "frames": 24, "media": {
+                "step": "layout", "label": "Layout", "rel_path": "shots/001/0020/layout",
+                "file": "last.mp4", "source": "ref"}},
+            {"seq": "001", "shot": "0030", "frames": 12, "media": None},
         ]
 
     def tearDown(self):
         self._tmp.cleanup()
 
     def test_folder_export_copies_media_and_writes_timelines(self):
-        r = montage_export.export_montage(self.root, self.clips, 24, str(self.dest), "SEQ001", mov=False)
+        r = montage_export.export_montage(self.root, self.clips, 24, str(self.dest), "seq001", mov=False)
         out = Path(r["dir"])
         self.assertEqual(sorted(p.name for p in (out / "media").iterdir()),
-                         ["0010_SEQ001_SHOT010_ANIM.png", "0020_SEQ001_SHOT020_LAYOUT.mp4"])
+                         ["0010_001_0010_anim.png", "0020_001_0020_layout.mp4"])
         self.assertEqual((r["shots"], r["missing"], r["mov"]), (3, 1, None))
         otio = json.loads(Path(r["otio"]).read_text(encoding="utf-8"))
         kids = otio["tracks"]["children"][0]["children"]
@@ -52,7 +53,7 @@ class MontageExport(unittest.TestCase):
 
     def test_media_outside_the_project_is_refused_as_a_gap(self):
         clips = [{"seq": "S", "shot": "X", "frames": 10,
-                  "media": {"task": "ANIM", "rel_path": "..", "file": "A_LAST.png", "source": "publish"}}]
+                  "media": {"step": "anim", "rel_path": "..", "file": "last/a_last.png", "source": "publish"}}]
         r = montage_export.export_montage(self.root, clips, 24, str(self.dest), "x", mov=False)
         self.assertEqual(r["missing"], 1)
         self.assertTrue(r["warnings"])

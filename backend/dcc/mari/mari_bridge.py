@@ -299,18 +299,19 @@ def _do_export(export_path: str, file_format: str, channels: list | None = None,
 
 
 # ── FLUX Export node (2026-09-26) ────────────────────────────────────────
-# Canonical FLUX map tokens, in the order the list shows them. Must match the keys of
+# Canonical FLUX map tokens (the publish task slot, lowercase), in the order the list
+# shows them. Must match the keys of
 # backend/dcc/texture_publish.py MAP_ALIASES (test_mari_flux_node); the bridge runs
 # inside Mari and cannot import the backend.
-FLUX_MAPS = ["BCOL", "ROUGH", "METAL", "SPEC", "NORM", "BUMP", "DISP", "ZDISP", "AO", "OPACITY",
-             "EMISS", "SSS", "GLOSS", "TRANS", "CAVITY", "CURV", "ISO"]
-# A few aliases to guess the map from the node it is plugged after ("BAKE_COL" -> BCOL).
-_MAP_HINTS = [("zdisp", "ZDISP"), ("disp", "DISP"), ("height", "DISP"), ("rough", "ROUGH"),
-              ("metal", "METAL"), ("spec", "SPEC"), ("norm", "NORM"), ("nrm", "NORM"), ("bump", "BUMP"),
-              ("occl", "AO"), ("opac", "OPACITY"), ("alpha", "OPACITY"), ("emi", "EMISS"),
-              ("sss", "SSS"), ("subsurf", "SSS"), ("gloss", "GLOSS"), ("trans", "TRANS"),
-              ("cavity", "CAVITY"), ("curv", "CURV"), ("iso", "ISO"), ("col", "BCOL"),
-              ("albedo", "BCOL"), ("diff", "BCOL"), ("ao", "AO")]
+FLUX_MAPS = ["bcol", "rough", "metal", "spec", "norm", "bump", "disp", "zdisp", "ao", "opacity",
+             "emiss", "sss", "gloss", "trans", "cavity", "curv", "iso"]
+# A few aliases to guess the map from the node it is plugged after ("BAKE_COL" -> bcol).
+_MAP_HINTS = [("zdisp", "zdisp"), ("disp", "disp"), ("height", "disp"), ("rough", "rough"),
+              ("metal", "metal"), ("spec", "spec"), ("norm", "norm"), ("nrm", "norm"), ("bump", "bump"),
+              ("occl", "ao"), ("opac", "opacity"), ("alpha", "opacity"), ("emi", "emiss"),
+              ("sss", "sss"), ("subsurf", "sss"), ("gloss", "gloss"), ("trans", "trans"),
+              ("cavity", "cavity"), ("curv", "curv"), ("iso", "iso"), ("col", "bcol"),
+              ("albedo", "bcol"), ("diff", "bcol"), ("ao", "ao")]
 NODE_ID = "FLUX_Export"
 NODE_REG_NAME = "FLUX/FLUX Export"
 META_MAP = "FLUX_MAP"
@@ -348,16 +349,16 @@ _node_registered = False
 
 
 def guess_map(name: str) -> str:
-    """FLUX map token guessed from a node / channel name ("BAKE_COL" -> BCOL), BCOL when
-    nothing matches. Exact tokens win ("ZDISP" is never DISP)."""
+    """FLUX map token guessed from a node / channel name ("BAKE_COL" -> bcol), bcol when
+    nothing matches. Exact tokens win ("ZDISP" is never disp)."""
     low = (name or "").lower()
     for part in [p for p in low.replace("-", "_").replace(" ", "_").split("_") if p]:
-        if part.upper() in FLUX_MAPS:
-            return part.upper()
+        if part in FLUX_MAPS:
+            return part
     for hint, token in _MAP_HINTS:
         if hint in low:
             return token
-    return "BCOL"
+    return "bcol"
 
 
 def _node_name(node) -> str:
@@ -425,7 +426,7 @@ def _baked_ok(node) -> bool:
 
 def _map_of(node) -> str:
     try:
-        value = str(node.metadata(META_MAP) or "").strip().upper()
+        value = str(node.metadata(META_MAP) or "").strip().lower()
         if value in FLUX_MAPS:
             return value
     except Exception:  # noqa: BLE001 - no metadata yet
@@ -462,11 +463,11 @@ def _flux_nodes(geo) -> list:
 
 
 def _node_ids(nodes) -> list:
-    """[(id, node, map)]: id = the map, "BCOL (2)" for a second node on the same map."""
+    """[(id, node, map)]: id = the map, "bcol (2)" for a second node on the same map."""
     seen: dict = {}
     out = []
-    # Plugged nodes first: the one that exports keeps the plain map name ("BCOL"), a
-    # forgotten unplugged node becomes "BCOL (2)" (2026-09-26).
+    # Plugged nodes first: the one that exports keeps the plain map name ("bcol"), a
+    # forgotten unplugged node becomes "bcol (2)" (2026-09-26).
     nodes = sorted(nodes, key=lambda n: _input_of(n) is None)
     for node in nodes:
         fmap = _ensure_map_meta(node)
@@ -537,7 +538,7 @@ def new_export_node() -> None:
                     node.setNodeGraphPosition(type(pos)(pos.x(), pos.y() + 80))
                 except Exception:  # noqa: BLE001 - cosmetic
                     pass
-            fmap = _ensure_map_meta(node, guess_map(_node_name(src)) if src is not None else "BCOL")
+            fmap = _ensure_map_meta(node, guess_map(_node_name(src)) if src is not None else "bcol")
             try:
                 node.setName(f"FLUX_{fmap}")
             except Exception:  # noqa: BLE001 - cosmetic
@@ -678,7 +679,7 @@ def _do_export_nodes(geo, export_path: str, wanted: set, formats: dict, sizes: d
     for nid, node, fmap in _node_ids(_flux_nodes(geo)):
         if wanted and nid not in wanted:
             continue
-        stem = nid  # same file naming as a channel ("BCOL (2).1001.tif"), FLUX keys its params on it
+        stem = nid  # same file naming as a channel ("bcol (2).1001.tif"), FLUX keys its params on it
         fmt = _node_container(formats.get(nid) or formats.get("*", ""))
         template = f"{stem}.$UDIM.{fmt}"
         src = _input_of(node)

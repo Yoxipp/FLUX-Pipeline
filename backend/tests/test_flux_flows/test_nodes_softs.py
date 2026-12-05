@@ -262,13 +262,13 @@ class Publish(unittest.TestCase):
 
     def test_black_boxes_call_the_publisher_in_a_thread(self) -> None:
         cases = (("painter", "dcc.sp_publish", "dcc.substance_painter.substance_export.publish_painter",
-                  {"class": "PROP", "task": "TEXTURE", "name": "chair"}),
+                  {"type": "props", "name": "chair", "step": "shading"}),
                  ("designer", "dcc.sd_publish", "dcc.substance_designer.designer_export.publish_designer",
-                  {"class": "PROP", "task": "TEXTURE", "name": "rock"}),
+                  {"type": "props", "name": "rock", "step": "shading"}),
                  ("mari", "dcc.mari_publish", "dcc.mari.mari_export.publish_mari",
-                  {"class": "PROP", "task": "TEXTURE", "name": "chair"}),
-                 ("nuke", "dcc.nk_publish", "dcc.nuke.nuke_publish.publish_from_nuke", {"name": "SH010_COMP_main"}),
-                 ("zbrush", "dcc.zb_publish", "dcc.zbrush.zbrush_export.publish_zbrush", {"name": "CHAR_SCULPT_head"}))
+                  {"type": "props", "name": "chair", "step": "shading"}),
+                 ("nuke", "dcc.nk_publish", "dcc.nuke.nuke_publish.publish_from_nuke", {"name": "proj_sq010_sh0010_comp_main_main"}),
+                 ("zbrush", "dcc.zb_publish", "dcc.zbrush.zbrush_export.publish_zbrush", {"name": "proj_char_head_sculpt_main_main"}))
         for soft, node, target, inputs in cases:
             with self.subTest(soft=soft):
                 seen = {}
@@ -287,7 +287,7 @@ class Publish(unittest.TestCase):
 
     def test_another_instance_than_the_publisher_is_refused(self) -> None:
         with mock.patch("dcc.mari.mari_export.publish_mari") as pub:
-            rec, _ = run_node("mari", "dcc.mari_publish", 7071, inputs={"class": "A", "task": "B", "name": "c"},
+            rec, _ = run_node("mari", "dcc.mari_publish", 7071, inputs={"type": "a", "name": "c", "step": "b"},
                               project="PROJ")
         pub.assert_not_called()
         self.assertIn("port 7070", rec["nodes"]["n"]["error"])

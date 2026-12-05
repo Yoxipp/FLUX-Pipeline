@@ -28,7 +28,7 @@ class SelectDccPublish(CommandBase):
     doc_fr = "Verifie la cible d'un publish depuis un logiciel et calcule son nom FLUX."
 
     parameters = {
-        # The FLUX base name of the scene, e.g. "CHAR_RIG_HERO_null" (no extension).
+        # The FLUX base name of the scene, e.g. "demo_char_hero_rig_rigging_main" (no extension).
         "base_name": {
             "type": "str",
             "label": "Nom de la scene",

@@ -9,12 +9,13 @@ layout:
   - folder: {id: plan, label: Plan, mode: plain}
     children:
       - row:
-          - {id: shot, kind: text, label: Plan, tooltip: "SEQUENCE_PLAN, comme le dossier shot/<SEQUENCE>/<PLAN>", remember: user, placeholder: "ex : SEQ010_SH020"}
+          - {id: seq, kind: text, label: Sequence, tooltip: "Token seq, comme le dossier shots/<seq>", remember: user, placeholder: "ex : 010"}
+          - {id: shot, kind: text, label: Plan, tooltip: "Token shot, comme le dossier shots/<seq>/<shot>", remember: user, placeholder: "ex : 0020"}
           - {id: dest, kind: dir, label: "Dossier de livraison", tooltip: "Relatif au projet (LIVRAISON = <projet>/LIVRAISON), ou un chemin absolu / $FLUX/...", w: 2, default: LIVRAISON}
       - row:
           - {id: aplatir, kind: button, label: "Aplatir le stage (usdc)", tooltip: "Un seul .usdc avec toutes les couches et references du plan", icon: layers}
-          - {id: zipper, kind: button, label: "Zipper le dossier USD", tooltip: "Zip du dossier shot/<SEQ>/<SHOT>/usd (versions et LAST)", icon: package}
+          - {id: zipper, kind: button, label: "Zipper le dossier USD", tooltip: "Zip du dossier shots/<seq>/<shot>/usd (produits USD, versions et last)", icon: package}
   - folder: {id: aide, label: Aide, mode: collapsible}
     children:
       - row:
-          - {id: aide_txt, kind: label, text: "Les fichiers vont dans <Dossier de livraison>/<plan>_<date>.usdc ou .zip. Le journal livraisons.txt du meme dossier garde une ligne par livraison."}
+          - {id: aide_txt, kind: label, text: "Les fichiers vont dans <Dossier de livraison>/sq<seq>_sh<shot>_<date>.usdc ou .zip. Le journal livraisons.txt du meme dossier garde une ligne par livraison."}

@@ -96,11 +96,6 @@ class Resolve(unittest.TestCase):
         self.assertEqual(resolver.tokens_in("{shot}_{date:%Y}_${dest}_$FLUX_{{x}}"), ["shot", "date", "$dest"])
         self.assertEqual(resolver.tokens_in(3), [])
 
-    def test_context_from_name(self) -> None:
-        ctx = resolver.context_from_name("D:/x/SEQ0010_SHOT0015_ANIM_null_v003.abc")
-        self.assertEqual((ctx.get("seq"), ctx.get("shot")), ("SEQ0010", "SHOT0015"))
-        self.assertEqual(resolver.context_from_name("readme.txt"), {})
-
 
 class Preview(unittest.TestCase):
     def setUp(self) -> None:

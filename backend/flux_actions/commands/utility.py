@@ -212,8 +212,8 @@ class MoveFile(CommandBase):
 
 @register("list_files")
 class ListFiles(CommandBase):
-    """List the files of a folder matching a pattern (*.usd, *_LAST.*...)."""
-    doc_fr = "Liste les fichiers d'un dossier qui correspondent a un motif (*.usd, *_LAST.*...)."
+    """List the files of a folder matching a pattern (*.usd, *_last.*...)."""
+    doc_fr = "Liste les fichiers d'un dossier qui correspondent a un motif (*.usd, *_last.*...)."
     parameters = {"folder": {"type": "str", "label": "Dossier"},
                   "pattern": {"type": "str", "value": "*", "label": "Motif"},
                   "recursive": {"type": "bool", "value": False, "label": "Sous-dossiers aussi"}}
@@ -372,7 +372,7 @@ class RefreshComponent(CommandBase):
 
 @register("refresh_shot_stage")
 class RefreshShotStage(CommandBase):
-    """Regenerate the shot stage from a shot department publish folder."""
+    """Regenerate the shot stage from a shot step publish folder."""
     doc_fr = "Regenere le stage du shot depuis un dossier de publish d'un departement de shot."
     parameters = {"folder": {"type": "str", "label": "Dossier du publish"},
                   "base": {"type": "str", "label": "Nom de base du publish"},

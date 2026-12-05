@@ -1,7 +1,7 @@
 """
 FLUX Work RENDER <-> Production Timeline (2026-10-10, ADR 0051 addendum).
 
-The render Work holds one block per shot (FLUX_RENDER_SHOTnnn: shot + frame range, the
+The render Work holds one block per shot (flux_render_shotnnn: shot + frame range, the
 range edited on FLUX Render). Each saved version keeps its blocks in its manifest
 (``render_blocks``): that is the common base of a three-way compare
 
@@ -38,20 +38,20 @@ def production_ranges(production: dict, seq: str) -> dict[str, tuple[int, int] |
         return {}
     shots = sorted((s for s in production.get("shots", []) if s.get("seq_id") == seq_entry.get("id")),
                    key=lambda s: (s.get("order", 0), s.get("name", "")))
-    return {str(s.get("name", "")).upper(): _range((s.get("frame_start"), s.get("frame_end")))
+    return {str(s.get("name", "")).lower(): _range((s.get("frame_start"), s.get("frame_end")))
             for s in shots}
 
 
 def plan(blocks: list[dict], base_blocks: list[dict] | None, production: dict, seq: str) -> dict:
     """What a Save (or an opening) must do. *blocks* / *base_blocks*: [{block, shot, range}]."""
     prod = production_ranges(production, seq)
-    base = {str(b.get("shot", "")).upper(): _range(b.get("range")) for b in (base_blocks or [])
+    base = {str(b.get("shot", "")).lower(): _range(b.get("range")) for b in (base_blocks or [])
             if b.get("shot")}
     has_base = base_blocks is not None
     out = {"push": [], "pull": [], "conflicts": [], "create": [], "missing": []}
     seen = set()
     for block in blocks:
-        shot = str(block.get("shot") or "").upper()
+        shot = str(block.get("shot") or "").lower()
         if not shot:
             continue
         seen.add(shot)
@@ -103,7 +103,7 @@ def apply(production: dict, seq: str, push: list[dict], create: list[dict]) -> d
         done["updated"].append(shot["name"])
     for item in create:
         rng = _range(item.get("range"))
-        name = str(item.get("shot") or "").upper()
+        name = str(item.get("shot") or "").lower()
         if not name or rng is None or store.find_shot(production, seq_entry["id"], name) is not None:
             continue
         if seq_entry.get("locked"):

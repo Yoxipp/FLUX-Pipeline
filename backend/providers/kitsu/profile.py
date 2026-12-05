@@ -1,7 +1,7 @@
 # Kitsu Profile provider: display data of the keys the Kitsu Entities provider emits.
 #
 #   entity:asset|episode|sequence|shot  fixed labels (Kitsu has no rename for these)
-#   class:*   asset types (label = Kitsu name)
+#   type:*    asset types (label = Kitsu name)
 #   step:*    task types (label = name, color, order = priority)
 #   status:*  task statuses (label = name, color)
 # A project profile is the global one: Kitsu's per-project subsets of task types and
@@ -28,7 +28,7 @@ class KitsuProfile:
         for order, (value, label, plural) in enumerate(_ENTITY):
             key = make_key("entity", value)
             entries[key] = ProfileEntry(key, label, plural, order=order)
-        sources = (("class", "data/asset-types"), ("step", "data/task-types"),
+        sources = (("type", "data/asset-types"), ("step", "data/task-types"),
                    ("status", "data/task-status"))
         for domain, path in sources:
             for index, row in enumerate(self.client.get_list(path)):

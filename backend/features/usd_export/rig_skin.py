@@ -1,8 +1,8 @@
-# rig_skin.py — where the RIG department puts its skin weights (ADR 0034).
+# rig_skin.py — where the rig department puts its skin weights (ADR 0034).
 #
-# The RIG publish carries the skeleton and the skin weights, authored as overrides on
-# the meshes the model department defines (/<NAME>/geo/render/<mesh>) and on their
-# purpose=proxy siblings (/<NAME>/geo/proxy/<mesh>), so the composed asset has its
+# The rig publish carries the skeleton and the skin weights, authored as overrides on
+# the meshes the model department defines (/<name>/geo/render/<mesh>) and on their
+# purpose=proxy siblings (/<name>/geo/proxy/<mesh>), so the composed asset has its
 # weights on its geometry (Houdini rebuilds boneCapture from them) and the proxy
 # deforms in the viewport. This module reads the asset as published to find those
 # prims. pxr + numpy, backend only. Never raises: a missing model only warns.
@@ -83,42 +83,28 @@ def _match(render: dict, want: str, leaf: str, n_points: int) -> str | None:
     return cands[0] if len(cands) == 1 else None
 
 
-def geo_bases(rig_base: str) -> list[str]:
-    """GEO publish bases matching a RIG base: same CLASS / NAME / INSTANCE[_VARIANTE],
-    then the "null" instance (CHAR_RIG_MARIE_A -> CHAR_GEO_MARIE_A, CHAR_GEO_MARIE_null)."""
-    parts = rig_base.split("_")
-    if len(parts) < 4:
-        return []
-    out = ["_".join([parts[0], "GEO", *parts[2:]])]
-    null = "_".join([parts[0], "GEO", parts[2], "null"])
-    if null not in out:
-        out.append(null)
-    return out
-
-
-def _geo_last_entry(project_path, rig_base: str | None) -> Path | None:
-    """The layer to read the published model from: the proxy layer of the version the
-    GEO LAST points at (it sublayers that version, so render meshes AND proxies),
-    else the LAST itself. None when the GEO was never published."""
-    if not rig_base:
+def _geo_entry(project_path, name: str | None, variant: str = "") -> Path | None:
+    """The layer to read the published model of asset *name* from: the proxy layer of
+    the version its geo last/ points at (it sublayers that version, so render meshes AND
+    proxies), else that version root. The geo of *variant* first, then the default
+    variant. None when no geo was published."""
+    if not name:
         return None
-    from features.publisher import last_pointer as lp
-    from features.publisher.publish_core import resolve_publish_path
+    from flux_naming.constants import DEFAULT_VARIANT
     from features.publisher.usd_publish_hooks import usable_proxy
+    from features.usd_assembler.resolve.base import ResolveError
+    from features.usd_assembler.resolve.flux_resolver import FluxResolver
 
-    for base in geo_bases(rig_base):
-        for ext in (".usd", ".usda", ".usdc"):
-            dest = resolve_publish_path(Path(project_path), f"{base}{ext}")
-            if dest is None:
+    resolver = FluxResolver(project_path)
+    pubs = resolver.list_publish_bases(name, "geo")
+    for want in dict.fromkeys([variant, DEFAULT_VARIANT]):
+        for pub in (p for p in pubs if p["variant"] == want):
+            try:
+                root = Path(resolver.resolve_root(name, "geo", task=pub["task"], variant=pub["variant"],
+                                                  base_name=pub["base"]).path)
+            except ResolveError:
                 continue
-            last = lp.last_path(Path(dest), base, ext)
-            if not last.is_file():
-                continue
-            target = (lp.read_layer_flux(last) or {}).get("target")
-            version_root = Path(dest) / target if target else None
-            if version_root is not None and version_root.is_file():
-                return usable_proxy(version_root) or last
-            return last
+            return usable_proxy(root) or root
     return None
 
 
@@ -126,19 +112,17 @@ def _component_entry(project_path, name: str | None) -> Path | None:
     """The asset's component (all departments), when it was created (ADR 0023)."""
     if not name:
         return None
-    from features.usd_assembler.component_auto import component_dir
+    from features.usd_assembler.component_auto import component_last
 
-    folder = component_dir(project_path, name)
-    cand = folder / f"{name}_LAST.usda" if folder is not None else None
-    return cand if cand is not None and cand.is_file() else None
+    return component_last(project_path, name)
 
 
 def skin_targets(project_path, name: str | None, meshes: list[MeshData],
-                 rig_base: str | None = None) -> tuple[list[str], list[dict], list[str]]:
-    """(targets, proxy_skins, warnings) for the skin-only meshes of a RIG publish.
+                 variant: str = "") -> tuple[list[str], list[dict], list[str]]:
+    """(targets, proxy_skins, warnings) for the skin-only meshes of a rig publish.
 
-    The model is read from the GEO publish of the same asset (its LAST, *rig_base*
-    with GEO as TYPE), else from the asset's component. *targets* are root-relative
+    The model is read from the geo publish of the same asset (its last/, the rig's
+    *variant* first), else from the asset's component. *targets* are root-relative
     prim paths parallel to *meshes*; *proxy_skins* feed skel_export's proxy overrides.
     """
     warnings: list[str] = []
@@ -147,7 +131,7 @@ def skin_targets(project_path, name: str | None, meshes: list[MeshData],
     if not meshes:
         return targets, [], warnings
     entry = None
-    for finder in (lambda: _geo_last_entry(project_path, rig_base),
+    for finder in (lambda: _geo_entry(project_path, name, variant),
                    lambda: _component_entry(project_path, name)):
         try:
             entry = finder()
@@ -156,8 +140,7 @@ def skin_targets(project_path, name: str | None, meshes: list[MeshData],
         if entry is not None:
             break
     if entry is None:
-        tried = ", ".join(geo_bases(rig_base or "")) or "GEO"
-        warnings.append(f"asset {name or '?'} : aucun GEO USD publie trouve ({tried}), "
+        warnings.append(f"asset {name or '?'} : aucun geo USD publie trouve, "
                         "les poids visent geo/render/<mesh> sans verification")
         return targets, [], warnings
     try:
@@ -171,13 +154,13 @@ def skin_targets(project_path, name: str | None, meshes: list[MeshData],
         leaf = sanitize_token(mesh.name)
         hit = _match(render, names[i], leaf, len(mesh.points))
         if hit is None:
-            warnings.append(f"{mesh.name} : aucun mesh du GEO publie ne correspond, poids poses "
+            warnings.append(f"{mesh.name} : aucun mesh du geo publie ne correspond, poids poses "
                             f"sur {targets[i]}")
             continue
         targets[i] = render[hit][0]
         if render[hit][1] != len(mesh.points):
             warnings.append(f"{mesh.name} : {len(mesh.points)} points dans le rig, "
-                            f"{render[hit][1]} dans le GEO publie (topologie differente ?)")
+                            f"{render[hit][1]} dans le geo publie (topologie differente ?)")
             continue
         px = proxies.get(hit)
         if px is None or mesh.influences_per_point <= 0:

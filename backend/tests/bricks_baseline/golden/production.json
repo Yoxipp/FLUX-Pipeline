@@ -3,46 +3,50 @@
     "asset_groups": [],
     "assets": [
       {
-        "class": "CHAR",
         "id": "a_1",
-        "name": "UTAH",
-        "tasks": [
+        "name": "utah",
+        "steps": [
           {
             "id": "t_1",
-            "known_subtasks": [],
-            "name": "MODEL",
+            "known_tasks": [
+              "modeling"
+            ],
+            "name": "model",
             "order": 0,
             "origin": "user",
-            "type_tokens": [
-              "GEO"
+            "step_tokens": [
+              "geo"
             ]
           },
           {
             "id": "t_2",
-            "known_subtasks": [],
-            "name": "RIG",
+            "known_tasks": [],
+            "name": "rig",
             "order": 1,
             "origin": "user",
-            "type_tokens": [
-              "RIG"
+            "step_tokens": [
+              "rig"
             ]
           }
-        ]
+        ],
+        "type": "char"
       }
     ],
     "sequences": [
       {
         "id": "q_1",
-        "name": "SQ010"
+        "label": "",
+        "name": "010"
       }
     ],
     "shots": [
       {
         "id": "s_1",
-        "name": "SH010",
+        "label": "",
+        "name": "0010",
         "seq_id": "q_1",
-        "task_details": {
-          "ANIM": {
+        "step_details": {
+          "anim": {
             "assignee": "ALICE",
             "status": "WIP"
           }
@@ -52,18 +56,18 @@
     "version": 1
   },
   "production_version": "<VOLATILE>",
-  "publishes_by_task": {
+  "publishes_by_step": {
     "a_1|t_1": [
       {
         "action": "publish",
         "date": "<VOLATILE>",
-        "dest_folder": "<ROOT>/DOSSIER_PROJETS/BRICKS/assets/chara/UTAH/model/null",
-        "file": "CHAR_GEO_UTAH_null_v001.usd",
+        "dest_folder": "<ROOT>/DOSSIER_PROJETS/bricks/assets/char/utah/geo/modeling/main/v001",
+        "file": "bricks_char_utah_geo_modeling_main_v001.usda",
         "id": "<EVENT_ID>",
-        "instance": "",
-        "project": "BRICKS",
+        "project": "bricks",
         "read": false,
-        "task_token": "GEO",
+        "step": "geo",
+        "task": "modeling",
         "time": "<VOLATILE>",
         "user": "unknown"
       }

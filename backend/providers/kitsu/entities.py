@@ -200,7 +200,7 @@ class KitsuEntities:
         return Entity(
             ref=EntityRef(project, ASSET, raw["name"]),
             id=str(raw.get("id") or ""),
-            type=self.vocab.key("class", asset_type) if asset_type else None,
+            type=self.vocab.key("type", asset_type) if asset_type else None,
             attributes={"description": raw.get("description") or "",
                         "data": raw.get("data") or {}},
         )

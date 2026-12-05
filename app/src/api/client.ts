@@ -193,16 +193,6 @@ export interface PainterChannel { id: string; label: string; gray: boolean }
 export interface DesignerGraph { id: string; current?: boolean; outputs: { id: string; label: string }[] }
 export interface DesignerPackage { path: string; name: string; graphs: DesignerGraph[] }
 
-// One group of operations of the cleaning scan (backend features/folder_manager/asset_cleanup.py).
-export interface CleanupItem {
-  id: string
-  kind: 'temp' | 'old_layout' | 'wrong_place' | 'old_map_name' | 'empty_dir'
-  action: 'move' | 'drop_dup' | 'drop_tmp' | 'rm_empty' | 'warn'
-  path: string; target: string; reason: string; files: number; bytes: number
-  safe: boolean; warning: string; names: string[]
-}
-export interface CleanupScan { scope: string; items: CleanupItem[]; unknown: string[] }
-
 // Houdini backups / autosave copies to delete (backend features/houdini_work/backup_cleaner.py, ADR 0092).
 export interface HoudiniBackupItem {
   id: string; where: 'projet' | 'autosave'; scene: string; name: string; path: string
@@ -520,11 +510,6 @@ export const api = {
   // V4: what "Ouvrir dans..." loads for a file (asset / decor / shot first, layer second).
   getLoadTargets: (project: string, rel_path: string) =>
     apiCall<LoadTargets>('GET', `/dcc/load-targets?${new URLSearchParams({ project, rel_path })}`),
-  // Old Constructor files (usd/assembly): list, and move to <project>/_backup_flux (never a hard delete).
-  getUsdLegacy: (project: string) =>
-    apiCall<{ files: { name: string; rel_path: string }[] }>('GET', `/usd/legacy?${new URLSearchParams({ project })}`),
-  deleteUsdLegacy: (project: string, rel_path: string) =>
-    apiCall<{ ok: boolean; backup: string }>('POST', '/usd/legacy/delete', { project, rel_path }),
 
   publishMaya: (payload: {
     project_name: string
@@ -652,13 +637,13 @@ export const api = {
       'POST', '/dcc/photoshop/publish', payload),
 
   // Substance Painter — export maps via the in-app bridge, ingest under FLUX tokens,
-  // optionally conform to .tx. Token-driven (class/task/name/instance).
+  // optionally conform to .tx. Token-driven (type/name/step + variant).
   publishSubstance: (payload: {
     project_name: string
-    class_token:  string
-    task_token:   string
-    name_token:   string
-    instance?:    string
+    type:         string                 // asset tokens (ADR 0097); the map is the task slot
+    name:         string
+    step:         string
+    variant?:     string
     preset?:      string
     file_format?: string
     bit_depth?:   string
@@ -701,10 +686,10 @@ export const api = {
   // optionally conform to .tx.
   publishMari: (payload: {
     project_name: string
-    class_token:  string
-    task_token:   string
-    name_token:   string
-    instance?:    string
+    type:         string                 // asset tokens (ADR 0097); the map is the task slot
+    name:         string
+    step:         string
+    variant?:     string
     file_format?: string
     conform_tx?:  boolean
     tx_only?:     boolean
@@ -735,10 +720,10 @@ export const api = {
       'GET', '/dcc/designer/info', undefined, 25000),
   publishDesignerBridge: (payload: {
     project_name: string
-    class_token:  string
-    task_token:   string
-    name_token:   string
-    instance?:    string
+    type:         string                 // asset tokens (ADR 0097); the map is the task slot
+    name:         string
+    step:         string
+    variant?:     string
     graphs?:      { package: string; graph: string; outputs?: string[] | null }[]
     file_format?: string
     size?:        number
@@ -869,7 +854,7 @@ export const api = {
   getRelativePath: (project: string, rel_path: string) =>
     apiCall<{ path: string }>('GET', `/folder/projects/${encodeURIComponent(project)}/relative-path?rel_path=${encodeURIComponent(rel_path)}`),
   getTokens: (project: string) =>
-    apiCall<{ tokens: Record<string, Record<string, string>> }>('GET', `/folder/projects/${encodeURIComponent(project)}/tokens`),
+    apiCall<{ tokens: FluxTokens }>('GET', `/folder/projects/${encodeURIComponent(project)}/tokens`),
 
   getProjects: () =>
     apiCall<{ projects: string[] }>('GET', '/folder/projects'),
@@ -907,58 +892,44 @@ export const api = {
   deleteProject: (name: string) =>
     apiCall<{ deleted: string }>('DELETE', `/folder/projects/${encodeURIComponent(name)}`),
 
-  // Cleaning to the current FLUX layout (Disque page): only what is certain moves.
-  scanCleanup: (project: string, asset?: string) =>
-    apiCall<CleanupScan>('GET', `/folder/projects/${encodeURIComponent(project)}/cleanup${asset ? `?asset=${encodeURIComponent(asset)}` : ''}`, undefined, 300000),
-  applyCleanup: (project: string, ids: string[], asset?: string) =>
-    apiCall<{ done: number; moved: number; dropped: number; errors: string[]; journal: string }>(
-      'POST', `/folder/projects/${encodeURIComponent(project)}/cleanup`, { asset: asset || null, ids }, 300000),
   scanHoudiniBackups: (project: string) =>
     apiCall<HoudiniBackupScan>('GET', `/folder/projects/${encodeURIComponent(project)}/cleanup/houdini-backups`, undefined, 300000),
   applyHoudiniBackups: (project: string, ids: string[]) =>
     apiCall<{ deleted: number; freed: number; errors: string[]; journal: string }>(
       'POST', `/folder/projects/${encodeURIComponent(project)}/cleanup/houdini-backups`, { ids }, 300000),
-  getCleanupBackups: (project: string) =>
-    apiCall<{ backups: { id: string; files: number }[] }>('GET', `/folder/projects/${encodeURIComponent(project)}/cleanup/backups`),
-  restoreCleanup: (project: string, journal_id: string) =>
-    apiCall<{ restored: number; already_there: string[] }>(
-      'POST', `/folder/projects/${encodeURIComponent(project)}/cleanup/restore`, { journal_id }, 300000),
-  cloneProject: (project: string, new_name: string) =>
-    apiCall<{ project: string; files: number; moved: number; dropped: number; warnings: number }>(
-      'POST', `/folder/projects/${encodeURIComponent(project)}/clone`, { new_name }, 3600000),
 
-  getAssets: (project: string, class_token?: string) =>
-    apiCall<{ assets: string[] }>('GET', `/folder/projects/${project}/assets${class_token ? `?class_token=${class_token}` : ''}`),
+  getAssets: (project: string, type?: string) =>
+    apiCall<{ assets: string[] }>('GET', `/folder/projects/${project}/assets${type ? `?type=${encodeURIComponent(type)}` : ''}`),
 
-  // Contextual token suggestions, scanned from what is published on disk (never global)
+  // Contextual token suggestions, scanned from the folders on disk (never global)
   suggestTokens: (params: {
-    project: string; field: 'instance' | 'variante' | 'name'; mode?: 'asset' | 'shot'
-    class_token?: string; name?: string; type_token?: string; instance?: string; seq?: string; shot?: string
+    project: string; field: 'name' | 'step' | 'task' | 'variant'; mode?: 'asset' | 'shot'
+    type?: string; name?: string; step?: string; task?: string; seq?: string; shot?: string
   }) => {
     const qs = new URLSearchParams({ project: params.project, field: params.field, mode: params.mode ?? 'asset' })
-    if (params.class_token) qs.set('class_token', params.class_token)
-    if (params.name)        qs.set('name', params.name)
-    if (params.type_token)  qs.set('type_token', params.type_token)
-    if (params.instance)    qs.set('instance', params.instance)
-    if (params.seq)         qs.set('seq', params.seq)
-    if (params.shot)        qs.set('shot', params.shot)
+    for (const k of ['type', 'name', 'step', 'task', 'seq', 'shot'] as const) {
+      const v = params[k]
+      if (v) qs.set(k, v)
+    }
     return apiCall<{ suggestions: string[] }>('GET', `/folder/suggest?${qs}`)
   },
 
-  createAsset: (project: string, class_token: string, name: string) =>
-    apiCall<{ name: string; path: string }>('POST', '/folder/assets', { project, class_token, name }),
+  createAsset: (project: string, type: string, name: string) =>
+    apiCall<{ name: string; type: string; path: string }>('POST', '/folder/assets', { project, type, name }),
 
   getSequences: (project: string) =>
-    apiCall<{ sequences: string[]; padding?: number }>('GET', `/folder/projects/${project}/sequences`),
+    apiCall<{ sequences: string[]; episodes: Record<string, string | null>
+              padding: { ep: number; seq: number; shot: number } }>('GET', `/folder/projects/${project}/sequences`),
 
-  createSequence: (project: string, seq_number: number) =>
-    apiCall<{ seq_number: number; path: string }>('POST', '/folder/sequences', { project, seq_number }),
+  createSequence: (project: string, seq_number: number, ep?: string | number | null) =>
+    apiCall<{ seq: string; path: string }>('POST', '/folder/sequences', { project, seq_number, ep: ep ?? null }),
 
-  getShots: (project: string, seq_label: string) =>
-    apiCall<{ shots: string[] }>('GET', `/folder/projects/${project}/sequences/${seq_label}/shots`),
+  // shots are "seq/shot" keys (["010/0020", ...])
+  getShots: (project: string, seq: string) =>
+    apiCall<{ shots: string[] }>('GET', `/folder/projects/${project}/sequences/${seq}/shots`),
 
-  createShot: (project: string, seq_number: number, shot_number: number) =>
-    apiCall<{ seq_number: number; shot_number: number; path: string }>('POST', '/folder/shots', { project, seq_number, shot_number }),
+  createShot: (project: string, seq_number: number, shot_number: number, ep?: string | number | null) =>
+    apiCall<{ seq: string; shot: string; path: string }>('POST', '/folder/shots', { project, seq_number, shot_number, ep: ep ?? null }),
 
   createDirectory: (project: string, subpath: string[], name: string, token?: string, token_type?: string) =>
     apiCall<{ name: string; path: string; rel_path: string }>('POST', '/folder/directory', {
@@ -1038,16 +1009,14 @@ export const api = {
       'POST', '/dcc/houdini/work/open', { project, seq, shot, task }),
 
   // DCC
+  // ADR 0097 template read back from a path: entity keys + version, "" when absent.
   getFluxTokensFromPath: (project: string, rel_path: string) =>
-    apiCall<{ CLASS: string; TYPE: string; NAME: string; INSTANCE: string }>(
+    apiCall<FluxEntityTokens>(
       'GET', `/dcc/houdini/importer/path_to_tokens?project=${encodeURIComponent(project)}&rel_path=${encodeURIComponent(rel_path)}`,
     ),
 
-  createFluxImporterNode: (params: {
-    project?: string; flux_class?: string; flux_type?: string;
-    flux_name?: string; flux_instance?: string; flux_iter?: string;
-    rel_path?: string;
-  }) =>
+  // Body = the entity keys + version (getFluxTokensFromPath output passed as is), or rel_path.
+  createFluxImporterNode: (params: Partial<FluxEntityTokens> & { project?: string; rel_path?: string }) =>
     apiCall<{ ok: boolean; result?: { node_path?: string; resolved_path?: string; mode?: string } }>(
       'POST', '/dcc/houdini/importer/create_node', params,
     ),
@@ -1092,34 +1061,33 @@ export const api = {
     }>('POST', '/usd/assemble', { recipe, project, strict }),
 
   // Published layered-USD versions for a component slot (feeds the slot editor's
-  // version dropdown). Empty `versions` when nothing is published for asset+task.
-  getUsdLayers: (project: string, asset: string, task: string, instance = '') => {
-    const qs = new URLSearchParams({ project, asset, task })
-    if (instance) qs.set('instance', instance)
+  // version dropdown). Empty `versions` when nothing is published for asset+step.
+  getUsdLayers: (project: string, asset: string, step: string, task = '', variant = '') => {
+    const qs = new URLSearchParams({ project, asset, step })
+    if (task) qs.set('task', task)
+    if (variant) qs.set('variant', variant)
     return apiCall<{
       project: string
       asset: string
-      task: string
+      step: string
       versions: Record<string, { base: string; layers: string[] }>
     }>('GET', `/usd/layers?${qs}`)
   },
 
   // Contextual suggestions for the assembler comboboxes, scanned from disk.
-  getUsdTasks: (project: string, asset: string) => {
+  getUsdSteps: (project: string, asset: string) =>
+    apiCall<{ project: string; asset: string; steps: string[] }>('GET', `/usd/steps?${new URLSearchParams({ project, asset })}`),
+
+  getUsdTasks: (project: string, asset: string, step = '') => {
     const qs = new URLSearchParams({ project, asset })
-    return apiCall<{ project: string; asset: string; tasks: string[] }>('GET', `/usd/tasks?${qs}`)
+    if (step) qs.set('step', step)
+    return apiCall<{ project: string; asset: string; step: string; tasks: string[] }>('GET', `/usd/tasks?${qs}`)
   },
 
-  getUsdInstances: (project: string, asset: string, task = '') => {
-    const qs = new URLSearchParams({ project, asset })
+  getUsdVariants: (project: string, asset: string, step: string, task = '') => {
+    const qs = new URLSearchParams({ project, asset, step })
     if (task) qs.set('task', task)
-    return apiCall<{ project: string; asset: string; task: string; instances: string[] }>('GET', `/usd/instances?${qs}`)
-  },
-
-  getUsdVariantes: (project: string, asset: string, task: string, instance = '') => {
-    const qs = new URLSearchParams({ project, asset, task })
-    if (instance) qs.set('instance', instance)
-    return apiCall<{ project: string; asset: string; task: string; instance: string; variantes: string[] }>('GET', `/usd/variantes?${qs}`)
+    return apiCall<{ project: string; asset: string; step: string; task: string; variants: string[] }>('GET', `/usd/variants?${qs}`)
   },
 
   // Existing components (ADR 0018) and assemblies of the project (assembler default view).
@@ -1135,13 +1103,12 @@ export const api = {
   },
 
 
-  // pins: {slot: {task, instance, version} | {exclude: true} | null (automatic again)}
   // ADR 0023: components are created by hand, then edited through their recipe.
   refreshUsdComponent: (project: string, name: string) =>
     apiCall<UsdComponentResult>('POST', '/usd/component/refresh', { project, name }),
   // ADR 0024: created with empty blocks (model / look / rig unless *blocks* is given).
-  createUsdComponent: (project: string, name: string, blocks?: string[]) =>
-    apiCall<UsdComponentResult>('POST', '/usd/component/create', { project, name, blocks }),
+  createUsdComponent: (project: string, name: string, blocks?: string[], steps?: string[]) =>
+    apiCall<UsdComponentResult>('POST', '/usd/component/create', { project, name, blocks, steps: steps ?? [] }),
   saveUsdComponent: (project: string, name: string, recipe: UsdComponentRecipe) =>
     apiCall<UsdComponentResult>('POST', '/usd/component/save', { project, name, recipe }),
   addProposedUsdComponent: (project: string, name: string) =>
@@ -1152,7 +1119,6 @@ export const api = {
     apiCall<UsdAssemblyEditResult>('POST', '/usd/assembly/create', { project, name, source }),
   editUsdAssembly: (project: string, name: string, ops: UsdAssemblyOp[]) =>
     apiCall<UsdAssemblyEditResult>('POST', '/usd/assembly/edit', { project, name, ops }),
-  // The department table (ADR 0019): which task writes which USD department.
   // Assembled USD of one asset (component or decor assembly), Production "USD" task.
   getUsdAsset: (project: string, name: string) =>
     apiCall<UsdAssetInfo>('GET', `/usd/asset?${new URLSearchParams({ project, name })}`),
@@ -1165,9 +1131,10 @@ export const api = {
     apiCall<{ ok: boolean; changed: boolean; version: string; last: string; warnings: string[] }>(
       'POST', '/usd/shot/generate', { project, seq, shot, user, frozen }),
 
+  // step -> department + what FLUX exports (asset steps, shot steps).
   getUsdDepartments: () =>
-    apiCall<{ tasks: Record<string, UsdTaskContribution>; order: Record<string, number>
-              shot_tasks?: Record<string, UsdTaskContribution> }>(
+    apiCall<{ steps: Record<string, UsdTaskContribution>; order: Record<string, number>
+              shot_steps?: Record<string, UsdTaskContribution> }>(
       'GET', '/usd/departments'),
 
   // Read-only composition of a published USD file (prims, variants, layers used).
@@ -1176,16 +1143,10 @@ export const api = {
     return apiCall<UsdComposition>('GET', `/usd/composition?${qs}`)
   },
 
-  // Read instance placements from the open DCC: layout vNNN + LAST, then a new assembly version.
+  // Read instance placements from the open DCC: layout vNNN + last, then a new assembly version.
   publishUsdLayout: (project: string, name: string, dcc: 'houdini' | 'maya') =>
     apiCall<UsdAssemblyEditResult & { layout_version: string; layout: string; placements: number }>(
       'POST', '/usd/assembly/layout/publish', { project, name, dcc }),
-
-  // Point one assembly instance at a component LAST or a frozen vNNN.
-
-  relinkUsdInstance: (project: string, file: string, prim: string, component: string, version: string) =>
-    apiCall<{ ok: boolean; prim: string; asset_path: string }>(
-      'POST', '/usd/assembly/relink', { project, file, prim, component, version }),
 
   // ── Production Tab ─────────────────────────────────────────────────────────
   // GET returns production + reconciled publishes; PUT replaces the store.
@@ -1209,11 +1170,11 @@ export const api = {
   // Activity. Persistence of the comment itself is already in production.json
   // (frontend's debounced PUT handles that side).
   notifyProductionComment: (project: string, payload: {
-    class_token: string
-    name:        string
-    task:        string
-    subtask?:    string | null
-    text?:       string
+    type:  string
+    name:  string
+    step:  string
+    task?: string | null
+    text?: string
   }) =>
     apiCall<{ success: boolean }>(
       'POST', `/production/${encodeURIComponent(project)}/comment`, payload),
@@ -1222,11 +1183,11 @@ export const api = {
   // archiving (prevention message). exists=false → nothing on disk (ghost).
   getEntityFolder: (project: string, params: {
     kind: 'asset' | 'shot' | 'seq'
-    class_token?: string; name?: string
+    type?: string; name?: string
     seq?: string; shot?: string
   }, opts: { count?: boolean } = {}) => {
     const qs = new URLSearchParams({ kind: params.kind })
-    if (params.class_token) qs.set('class_token', params.class_token)
+    if (params.type)        qs.set('type', params.type)
     if (params.name)        qs.set('name', params.name)
     if (params.seq)         qs.set('seq', params.seq)
     if (params.shot)        qs.set('shot', params.shot)
@@ -1343,12 +1304,12 @@ export const api = {
   // Composer ghost-token: resolve a token's folder + file count (to warn before
   // archiving it from the Publisher).
   getTokenFolder: (project: string, params: {
-    field: 'name' | 'instance' | 'seq' | 'shot'
-    class_token?: string; name?: string; task?: string
-    instance?: string; seq?: string; shot?: string
+    field: 'name' | 'task' | 'seq' | 'shot'
+    type?: string; name?: string; step?: string
+    task?: string; seq?: string; shot?: string
   }) => {
     const qs = new URLSearchParams({ field: params.field })
-    for (const k of ['class_token', 'name', 'task', 'instance', 'seq', 'shot'] as const) {
+    for (const k of ['type', 'name', 'step', 'task', 'seq', 'shot'] as const) {
       if (params[k]) qs.set(k, params[k] as string)
     }
     return apiCall<{ rel_path: string; exists: boolean; file_count: number }>(
@@ -1357,29 +1318,27 @@ export const api = {
 
   // Archive a composer token's folder (into ARCHIVE/) and drop it from tokens.json.
   archiveToken: (project: string, params: {
-    field: 'name' | 'instance' | 'seq' | 'shot'
-    class_token?: string; name?: string; task?: string
-    instance?: string; seq?: string; shot?: string
+    field: 'name' | 'task' | 'seq' | 'shot'
+    type?: string; name?: string; step?: string
+    task?: string; seq?: string; shot?: string
   }) =>
     apiCall<{ archived: boolean; archived_to?: string }>(
       'POST', `/production/${encodeURIComponent(project)}/archive-token`, params),
 
   // ── Reference media (/ref embed zone) ──────────────────────────────────────
-  // Resolve the project-relative root of a task/subtask (where /ref lives).
-  // Authoritative on the backend so shots (templated CLASS tokens) resolve right.
+  // Resolve the project-relative root of a step / task (where /ref lives).
+  // Authoritative on the backend (ADR 0097 layout).
   resolveRefPath: (project: string, params: {
     kind: 'asset' | 'shot' | 'seq'
-    class_token?: string; name?: string
+    type?: string; name?: string
     seq?: string; shot?: string
-    task?: string; subtask?: string
+    step?: string; task?: string
   }) => {
     const qs = new URLSearchParams({ kind: params.kind })
-    if (params.class_token) qs.set('class_token', params.class_token)
-    if (params.name)        qs.set('name', params.name)
-    if (params.seq)         qs.set('seq', params.seq)
-    if (params.shot)        qs.set('shot', params.shot)
-    if (params.task)        qs.set('task', params.task)
-    if (params.subtask)     qs.set('subtask', params.subtask)
+    for (const k of ['type', 'name', 'seq', 'shot', 'step', 'task'] as const) {
+      const v = params[k]
+      if (v) qs.set(k, v)
+    }
     return apiCall<{ rel_path: string }>(
       'GET', `/production/${encodeURIComponent(project)}/ref/resolve?${qs}`)
   },
@@ -1412,15 +1371,15 @@ export const api = {
       'GET', `/production/${encodeURIComponent(project)}/ref/versions?${qs}`)
   },
 
-  // LAST media of each task of the given shots (Timeline preview, auto edit).
-  getShotPreviews: (project: string, shots: Array<{ seq: string; shot: string; tasks: string[] }>) =>
+  // last media of each step of the given shots (Timeline preview, auto edit).
+  getShotPreviews: (project: string, shots: Array<{ seq: string; shot: string; steps: string[] }>) =>
     apiCall<{ shots: Array<{ seq: string; shot: string; media: ShotPreviewMedia[] }> }>(
       'POST', `/production/${encodeURIComponent(project)}/shot-previews`, { shots }),
 
   // Export of the Timeline auto edit: media + .otio + .edl and/or one H.264 .mov (ffmpeg).
   exportMontage: (project: string, body: {
     name: string; dest_dir: string; fps: number; mov?: boolean; folder?: boolean
-    clips: Array<{ seq: string; shot: string; frames: number; media: { task: string; label: string; rel_path: string; file: string; source?: string } | null }>
+    clips: Array<{ seq: string; shot: string; frames: number; media: { step: string; label: string; rel_path: string; file: string; source?: string } | null }>
   }) =>
     apiCall<{ dir: string; mov: string | null; otio: string | null; edl: string | null; shots: number; missing: number; warnings: string[] }>(
       'POST', `/production/${encodeURIComponent(project)}/montage/export`, body, 30 * 60 * 1000),
@@ -1430,8 +1389,8 @@ export const api = {
   keyframeOpen: (project: string, items: Array<{ rel_path?: string; path?: string; label?: string }>, title = 'FLUX', siblings = true) =>
     apiCall<KeyframeOpenResult>('POST', '/review/keyframe/open', { project, items, title, siblings }),
 
-  // Shotboard idea -> one 'retake' comment of a shot task (ADR 0083).
-  addShotRetake: (project: string, body: { seq: string; shot: string; task: string; text: string }) =>
+  // Shotboard idea -> one 'retake' comment of a shot step (ADR 0083).
+  addShotRetake: (project: string, body: { seq: string; shot: string; step: string; text: string }) =>
     apiCall<{ ok: boolean; comment: ProductionComment }>('POST', `/production/${encodeURIComponent(project)}/retake`, body),
 
   // Streamable URL for the <img>/<video> src (Range-enabled backend).
@@ -1440,12 +1399,12 @@ export const api = {
     return `${BASE_URL}/production/${encodeURIComponent(project)}/ref/file?${qs}`
   },
 
-  // Delete one vNNN file of a /ref zone (LAST is re-pointed by the backend).
+  // Delete one vNNN file of a /ref zone (last is re-pointed by the backend).
   deleteRefVersion: (project: string, relPath: string, name: string) =>
     apiCall<{ ok: boolean; deleted: string; last: string }>(
       'POST', `/production/${encodeURIComponent(project)}/ref/delete`, { rel_path: relPath, name }),
 
-  // Set an older version as LAST (re-deposited as the next version).
+  // Set an older version as last (re-deposited as the next version).
   restoreRefVersion: (project: string, relPath: string, name: string) =>
     apiCall<{ ok: boolean; version: string; file: string }>(
       'POST', `/production/${encodeURIComponent(project)}/ref/restore`, { rel_path: relPath, name }),
@@ -1456,19 +1415,48 @@ export const api = {
       { rel_path: relPath, name, dest_path: destPath }),
 }
 
+// A project's tokens.json (backend flux_naming/tokens.py): values only, no paths.
+export interface FluxTaskTable { default: string; values: string[] }
+export interface FluxTokens {
+  type: string[]                          // asset types
+  name: Record<string, string>            // name -> type
+  step: string[]                          // asset steps
+  step_shot: string[]                     // shot steps
+  task: Record<string, FluxTaskTable>     // asset step -> its tasks
+  task_shot: Record<string, FluxTaskTable>
+  ep: string[]
+  seq: Record<string, string | null>      // seq -> ep (null without episodes)
+  shot: Record<string, Record<string, unknown>>   // "seq/shot" -> extra data
+  custom: Record<string, unknown>
+}
+
+/** Task values of a step (its default first), from tokens.json. */
+export function tasksOfStep(tokens: Partial<FluxTokens> | null | undefined, step: string, isShot = false): string[] {
+  const entry = (isShot ? tokens?.task_shot : tokens?.task)?.[step]
+  if (!entry) return []
+  return [entry.default, ...entry.values.filter(v => v !== entry.default)].filter(Boolean)
+}
+
+// ADR 0097 entity keys of a publish (path_to_tokens, importer node, Nuke import).
+// Asset: type/name, shot: [ep/]seq/shot; then step/task/variant and version (last | vNNN).
+export interface FluxEntityTokens {
+  type: string; name: string; ep: string; seq: string; shot: string
+  step: string; task: string; variant: string; version: string
+}
+
 // USD assembler library (GET /usd/library)
 // ADR 0023 + 0024: a component is created by hand; its recipe groups links (files) in
-// blocks; each link names its task (asset TYPE token), how it is composed (arc), an
-// optional variant name (exclusive choice in its block) and a proxy flag.
+// blocks; each link names its step, how it is composed (arc), an optional choice
+// name (exclusive choice in its block's variantSet) and a proxy flag.
 export type UsdFileKind = 'geometry' | 'groom' | 'shader' | 'rig' | 'animation' | 'other'
 export type UsdLinkArc = 'reference' | 'sublayer' | 'payload'
-// variant = default choice; deferred = heavy block loaded apart (payload, ADR 0031)
-export interface UsdComponentBlock { name: string; variant: string; deferred?: boolean }
+// choice = default choice; deferred = heavy block loaded apart (payload, ADR 0031)
+export interface UsdComponentBlock { name: string; choice: string; deferred?: boolean }
 export interface UsdComponentFile {
-  id: string; label: string; block: string; department: string; kind: UsdFileKind; format: string
+  id: string; label: string; block: string; step: string; kind: UsdFileKind; format: string
   source: 'publish' | 'manual'
-  arc: UsdLinkArc; variant: string; proxy: boolean
-  base?: string; instance?: string; variante?: string; version?: string   // publish ("latest" or vNNN)
+  arc: UsdLinkArc; choice: string; proxy: boolean
+  base?: string; task?: string; variant?: string; version?: string   // publish ("last" or vNNN)
   path?: string                                                           // manual, project-relative
   prim?: string
   targets: string[]; proxy_of: string[]; depends: string[]
@@ -1476,24 +1464,23 @@ export interface UsdComponentFile {
   // library only: what the file resolves to now / in the current component version
   resolved_version?: string | null; composed_version?: string | null; found?: boolean
 }
-export interface UsdComponentRecipe { blocks: UsdComponentBlock[]; departments: string[]; files: UsdComponentFile[] }
+export interface UsdComponentRecipe { blocks: UsdComponentBlock[]; steps: string[]; files: UsdComponentFile[] }
 export interface UsdProposedFile {
-  department: string; base: string; instance: string; variante: string; version: string
+  step: string; base: string; task: string; variant: string; version: string
   format: string; kind: UsdFileKind
-  path?: string   // non-USD publish (abc, fbx...): its LAST, linked as a file
+  path?: string   // non-USD publish (abc, fbx...): its last, linked as a file
 }
 export interface UsdComponentInfo {
   name: string
-  class: string | null   // CLASS token (deep link to Production)
-  tokens: Record<string, string>   // classification tokens from tokens.json (UI sort / filter, retake 03)
+  type: string | null   // type token (deep link to Production)
+  tokens: Record<string, string>   // {type} (UI sort / filter)
   state: 'ok' | 'stale' | 'empty'
-  legacy: boolean        // written before ADR 0023: saved again in the new format on the next update
   version: string | null
   versions: string[]
   blocks: UsdComponentBlock[]
-  departments: string[]
+  steps: string[]
   files: UsdComponentFile[]
-  proposed: UsdProposedFile[]   // publishes of every task not linked yet
+  proposed: UsdProposedFile[]   // publishes of every step not linked yet
   variant_sets: Record<string, string[]>   // of the current version (assembly instances pick in them)
   warnings: string[]
   dir: string
@@ -1505,15 +1492,14 @@ export interface UsdComponentResult {
 }
 export interface UsdAssemblyInstance {
   prim: string; asset_path: string; component: string | null; broken: boolean; follows_last: boolean
-  variants: Record<string, string>   // variant set (one per component file) -> variant picked by this instance
+  choices: Record<string, string>   // variant set of the component -> choice picked by this instance
 }
 export interface UsdAssemblyInfo {
-  name: string; class?: string; file: string; instances: UsdAssemblyInstance[]; broken: number
-  tokens: Record<string, string>   // {} for a legacy flat file
-  version: string | null      // current vNNN (null = legacy flat file)
+  name: string; type: string; file: string; dir: string; instances: UsdAssemblyInstance[]; broken: number
+  tokens: Record<string, string>
+  version: string | null      // current vNNN
   versions: string[]
-  legacy: boolean             // old builder file, converted on first edit
-  layout: string | null       // layout LAST published from a DCC
+  layout: string | null       // layout last published from a DCC
   layout_version: string | null   // layout vNNN pinned by the current assembly version
 }
 // A3 edit operations (backend assembly_v2.apply_ops).
@@ -1524,38 +1510,36 @@ export type UsdAssemblyOp =
   | { op: 'rename'; name: string; new_name: string }
   | { op: 'relink'; name: string; component: string; version?: string }
   | { op: 'set_version'; name?: string; all?: boolean; version: string }
-  | { op: 'set_variant'; name: string; department: string; variant: string }   // '' = component default
+  | { op: 'set_choice'; name: string; set: string; choice: string }   // '' = component default
 export interface UsdAssemblyEditResult { ok: boolean; changed: boolean; version: string | null; warnings: string[] }
 export interface UsdLibrary {
   project: string; components: UsdComponentInfo[]; assemblies: UsdAssemblyInfo[]
   creatable: string[]      // asset NAMEs without a component (created by hand, ADR 0023)
-  departments: string[]    // asset TYPE tokens of the project
-  token_keys: string[]     // token categories present (CLASS first), for sort / filter
+  steps: string[]          // asset steps published in the project
+  token_keys: string[]     // token categories present (type first), for sort / filter
   rules: UsdComponentRules
 }
 export interface UsdComponentRules {
   kinds: UsdFileKind[]
-  default_kind: Record<string, UsdFileKind>          // TYPE -> kind
+  default_kind: Record<string, UsdFileKind>          // step -> kind
   targets: Record<UsdFileKind, UsdFileKind[]>        // what a file of that kind may target
   proxy: Partial<Record<UsdFileKind, UsdFileKind[]>> // what it may stand in for as a proxy
   preview: UsdFileKind[]                             // never active in a component (ANIM)
-  block_of_task?: Record<string, string>              // TYPE -> block name (GEO -> model)
+  block_of_step?: Record<string, string>              // step -> block name (geo -> model)
 }
 export interface LoadTargets {
   what: 'asset' | 'decor' | 'shot' | 'layer' | 'file'
-  legacy: boolean
-  message: string
   targets: { label: string; rel_path: string; primary: boolean; what: string }[]
 }
 export interface UsdAssetFile {
-  id: string; department: string; base: string; label?: string; instance?: string
+  id: string; step: string; base: string; label?: string; task?: string; variant?: string
   resolved_version: string | null; composed_version: string | null; found: boolean; active?: boolean
 }
 export interface UsdAssetInfo {
-  project: string; name: string; class: string | null
+  project: string; name: string; type: string | null
   component: null | {
-    version: string; versions: string[]; state: 'ok' | 'stale' | 'empty'; legacy: boolean
-    departments: string[]; files: UsdAssetFile[]; proposed: { department: string; base: string }[]
+    version: string; versions: string[]; state: 'ok' | 'stale' | 'empty'
+    steps: string[]; files: UsdAssetFile[]; proposed: { step: string; base: string }[]
     warnings: string[]; last: string | null
   }
   assembly: null | {
@@ -1565,10 +1549,10 @@ export interface UsdAssetInfo {
   used_by: string[]
 }
 export interface UsdShotInfo {
-  seq: string; shot: string; entity: string
+  seq: string; shot: string; base: string
   state: 'none' | 'up_to_date' | 'outdated' | 'frozen'
   versions: string[]; last_version: string | null; last: string | null; rel_last: string | null
-  departments: { department: string; task: string; files: string[] }[]
+  departments: { department: string; step: string; files: string[] }[]
   range: [number, number] | null; fps: number | null; warnings: string[]
   render?: { camera: string; resolution: [number, number] }   // render layer (ADR 0060)
 }
@@ -1645,12 +1629,12 @@ export interface RefVersion {
   logged: boolean          // false: file older than the log (no author / date)
   available: boolean       // file still on disk
   playable: boolean        // the renderer can show it (mov / mkv often cannot)
-  latest: boolean          // what LAST is a copy of
+  latest: boolean          // what last/ is a copy of
 }
 export interface ShotPreviewMedia {
-  task: string; rel_path: string; file: string; ext: string; kind: string
+  step: string; rel_path: string; file: string; ext: string; kind: string
   version: string; version_file: string; version_count: number; abs_path: string
-  source?: 'ref' | 'publish'      // publish = DCC publish in the task folder (no /ref drop)
+  source?: 'ref' | 'publish'      // publish = DCC publish in the step folder (no /ref drop)
 }
 // Keyframe Pro (retake 09, backend features/review/keyframe.py).
 export interface KeyframeStatus {

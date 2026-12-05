@@ -1,9 +1,9 @@
 """
 FLUX Work: versions of a Houdini work scene (ADR 0051, ADR 0090: one work = one scene).
 
-One folder per (seq, shot, task)::
+One folder per (seq, shot, step) (ADR 0097, 2026-11-30)::
 
-    <department folder>/work/houdini/<TASK>/
+    shots/[<ep>/]<seq>/[<shot>/]work/houdini/<step>/
         w000.hip + w000.json       template (version 0), copied by FLUX
         w001.hipnc + w001.json ... versions, never overwritten, no LAST
         lock.json                  indicative lock (who, host, since)
@@ -30,24 +30,25 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core.logger import get_logger
+from flux_naming.constants import WORK_DIR
+from flux_naming.naming import validate_token
 
 log = get_logger(__name__)
 
-WORK_SUBDIR = ("work", "houdini")
+WORK_SUBDIR = (WORK_DIR, "houdini")
 VERSION_RE = re.compile(r"^w(\d{3,})\.json$")
 LOCK_NAME = "lock.json"
 STATE_WRITING = "writing"
 STATE_OK = "ok"
 # A reservation still "writing" after this long is a crashed save (shown, never reused).
 STALE_WRITING_S = 15 * 60
-_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
-# Network a task's content lives in (ADR 0051): SOP for CFX / FX, LOP for LIGHT / RENDER.
-TASK_CATEGORY = {"CFX": "Sop", "FX": "Sop", "LIGHT": "Lop", "RENDER": "Lop"}
-# Templates (w000 source) shipped with FLUX: <TASK>.hip, else DEFAULT_SOP / DEFAULT_LOP.hip
-# by the task's network (built by dcc/houdini/work_template_build.py). A project overrides
-# one with <project>/template/houdini_work/<TASK>.hip (or .hiplc / .hipnc).
+# Network a task's content lives in (ADR 0051): SOP for cfx / fx, LOP for light / render.
+TASK_CATEGORY = {"cfx": "Sop", "fx": "Sop", "light": "Lop", "render": "Lop"}
+# Templates (w000 source) shipped with FLUX: <step>.hip, else default_sop / default_lop.hip
+# by the step's network (built by dcc/houdini/work_template_build.py). A project overrides
+# one with <project>/template/houdini_work/<step>.hip (or .hiplc / .hipnc).
 BUNDLED_TEMPLATES = Path(__file__).resolve().parents[2] / "resources" / "scenes" / "houdini" / "work"
 PROJECT_TEMPLATES = ("template", "houdini_work")
 # Scene extensions, by Houdini license (same rule as houdini_render_scene.py).
@@ -76,11 +77,11 @@ def _first_hip(folder: Path, stem: str) -> Path | None:
 def template_hip(project_path: str | Path, task: str) -> tuple[Path | None, str]:
     """(template scene of *task*, "project" | "flux"), (None, "") when there is none.
     FLUX falls back on the default scene of the task's network (SOP or LOP)."""
-    task = (task or "").strip().upper()
+    task = (task or "").strip()
     own = _first_hip(Path(project_path).joinpath(*PROJECT_TEMPLATES), task) if task else None
     if own is not None:
         return own, "project"
-    for stem in (task, "DEFAULT_" + TASK_CATEGORY.get(task, "Sop").upper()):
+    for stem in (task, "default_" + TASK_CATEGORY.get(task, "Sop").lower()):
         bundled = _first_hip(BUNDLED_TEMPLATES, stem) if stem else None
         if bundled is not None:
             return bundled, "flux"
@@ -97,9 +98,9 @@ def _now() -> str:
 
 def _check_name(kind: str, value: str) -> str:
     value = (value or "").strip()
-    if not _NAME_RE.match(value):
+    if validate_token(value):
         raise WorkError(f"{kind} invalide : {value!r}")
-    return value.upper()
+    return value
 
 
 def version_name(number: int) -> str:
@@ -116,35 +117,22 @@ def _number(version: str) -> int:
 # ── location ──────────────────────────────────────────────────────────────────
 
 def work_dir(project_path: str | Path, seq: str, shot: str, task: str) -> Path:
-    """Folder of a work task. *shot* empty = a sequence task.
-
-    The department folder comes from the TYPE_SHOT token of *task* (``CFX`` ->
-    ``shot/{seq}/{shot}/cfx``). A template without ``{shot}`` (``LIGHT`` ->
-    ``lighting/{seq}`` in a project made before ADR 0055) gets the shot appended so
-    two shots never share a folder; a sequence task drops the shot level
-    (``shot/{seq}/{shot}/lighting`` -> ``shot/SEQ/lighting``)."""
-    from features.folder_manager.seq_shot_creator import shot_task_template
+    """Folder of a work task (*task* = a shot step: fx, cfx, light, render). *shot* empty =
+    a sequence task. ADR 0097 (2026-11-30): shots/[ep/]seq/[shot/]work/houdini/<step>."""
     from core.tokens_store import load_tokens
+    from flux_naming import layout
+    from flux_naming.tokens import ep_of_seq
 
     project = Path(project_path)
     seq = _check_name("Sequence", seq)
     task = _check_name("Tache", task)
     shot = _check_name("Shot", shot) if (shot or "").strip() else ""
     tokens = load_tokens(project) or {}
-    template = shot_task_template(task, tokens.get("CLASS"), tokens.get("TYPE_SHOT"))
-    if not template:
-        raise WorkError(f"Tache inconnue (pas de token TYPE_SHOT) : {task}")
-    template = template.replace("\\", "/")
-    if not shot:
-        # The template without its shot level: render/{seq}/{shot} -> render/SEQ,
-        # shot/{seq}/{shot}/fx -> shot/SEQ/fx, lighting/{seq} -> lighting/SEQ.
-        parts = [p for p in template.format(seq=seq, shot="").split("/") if p]
-        dept = project.joinpath(*parts)
-    else:
-        dept = project / template.format(seq=seq, shot=shot)
-        if "{shot}" not in template:
-            dept = dept / shot
-    return dept.joinpath(*WORK_SUBDIR, task)
+    if task not in (tokens.get("step_shot") or []):
+        raise WorkError(f"Etape de plan inconnue : {task}")
+    ep = ep_of_seq(tokens, seq)
+    base = layout.shot_root(project, seq, shot, ep) if shot else layout.seq_root(project, seq, ep)
+    return base.joinpath(*WORK_SUBDIR, task)
 
 
 # ── versions ──────────────────────────────────────────────────────────────────
@@ -292,7 +280,7 @@ def start_work(folder: str | Path, project_path: str | Path, *, project: str, se
         if source is None:
             raise WorkError(f"Aucun template Houdini pour la tache {task}")
         reserved = reserve_version(folder, author=author, host=host, comment="template",
-                                   category=TASK_CATEGORY.get(task.upper(), ""), project=project,
+                                   category=TASK_CATEGORY.get(task.lower(), ""), project=project,
                                    seq=seq, shot=shot, task=task, ext=source.suffix, template=True)
         target = Path(reserved["hip"])
         try:

@@ -22,7 +22,7 @@ class _Parm:
     def evalAsString(self):
         return str(self.value)
 
-    def set(self, value):
+    def set(self, value, follow_parm_reference=True):
         self.value = value
 
     def setExpression(self, expr, _lang=None):

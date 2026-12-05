@@ -326,14 +326,14 @@ _EXTRACT_CODE = textwrap.dedent(r'''
 def run_light_export(
     asset: str,
     project_path: str,
+    dest_dir: str,
+    base_name: str,
     *,
     skel_node: str | None = None,
     mesh_node: str | None = None,
     frame_start: int | None = None,
     frame_end: int | None = None,
     fmt: str = "usd",
-    dest_dir: str | None = None,
-    base_name: str | None = None,
     include_geo: bool = True,
     include_skel: bool = True,
     include_anim: bool = True,
@@ -343,7 +343,8 @@ def run_light_export(
     """Extract a KineFX skinned asset from Houdini and publish a light USD asset.
 
     The include_* flags choose which USD layers/data to author (same contract as the
-    Maya light export): weights need geo+skel, anim needs skel.
+    Maya light export): weights need geo+skel, anim needs skel. *dest_dir* is the
+    {variant} publish folder, *base_name* the publish base (ADR 0097).
 
     Returns {"ok": True, "version": "vNNN", "root": "..."} or {"ok": False, "error": "..."}.
     """

@@ -50,7 +50,7 @@ def _run_assemble(recipe: dict, project_path: Path, strict: bool) -> dict:
     from features.usd_assembler.usd_assembler_core import AssemblyError, assemble
 
     ns = config.get("usd_assembler", {}) or {}
-    resolver = FluxResolver(project_path, ns)
+    resolver = FluxResolver(project_path)
     dest_dir = project_path / ns.get("output_subdir", _DEFAULT_OUTPUT_SUBDIR)
 
     try:
@@ -113,43 +113,40 @@ async def get_recipe_schema() -> dict:
 
 @router.get("/layers")
 async def list_usd_layers(
-    asset: str, task: str, instance: str = "", project: str | None = None
+    asset: str, step: str, task: str = "", variant: str = "", project: str | None = None
 ) -> dict:
-    """List published layered-USD versions for *asset*'s *task* (component slots).
+    """List published layered-USD versions of *asset*/*step* (component slots).
 
     Feeds the frontend slot editor's version dropdown. Pure python (no pxr): the
     FluxResolver only globs the published layout. An unresolvable identity (asset
-    with no NAME token, nothing published yet) returns an empty version map rather
-    than an error, so the editor degrades gracefully while the user is still typing.
+    with no type, nothing published yet) returns an empty version map rather than
+    an error, so the editor degrades gracefully while the user is still typing.
     """
-    name, project_path = _resolve_project(project)
+    name, resolver = _resolver_for(project)
     from features.usd_assembler.resolve.base import ResolveError
-    from features.usd_assembler.resolve.flux_resolver import FluxResolver
 
-    ns = config.get("usd_assembler", {}) or {}
-    resolver = FluxResolver(project_path, ns)
     try:
-        versions = resolver.list_layer_versions(asset, task, instance)
+        versions = resolver.list_layer_versions(asset, step, task, variant)
     except ResolveError as exc:
-        log.info("USD layers: %s (asset '%s', task '%s')", exc, asset, task)
+        log.info("USD layers: %s (asset '%s', step '%s')", exc, asset, step)
         versions = {}
     except Exception as exc:  # unexpected — surface as a 400
         log.exception("list layers failed")
         raise HTTPException(status_code=400, detail=str(exc))
 
-    return {"project": name, "asset": asset, "task": task, "versions": versions}
+    return {"project": name, "asset": asset, "step": step, "versions": versions}
 
 
 @router.get("/departments")
 async def list_usd_departments() -> dict:
-    """The one department table (ADR 0019): TYPE -> department + what FLUX exports.
+    """The one department table (ADR 0019): step -> department + what FLUX exports.
     The Publisher reads it so backend and UI can never disagree."""
     from features.usd_export.departments import (
         DEPARTMENT_ORDER, SHOT_EXPORT_CONTENT, publisher_table,
     )
 
-    return {"tasks": publisher_table(), "order": DEPARTMENT_ORDER,
-            "shot_tasks": SHOT_EXPORT_CONTENT}
+    return {"steps": publisher_table(), "order": DEPARTMENT_ORDER,
+            "shot_steps": SHOT_EXPORT_CONTENT}
 
 
 @router.get("/composition")
@@ -182,54 +179,32 @@ def _resolver_for(project: str | None):
     name, project_path = _resolve_project(project)
     from features.usd_assembler.resolve.flux_resolver import FluxResolver
 
-    ns = config.get("usd_assembler", {}) or {}
-    return name, FluxResolver(project_path, ns)
+    return name, FluxResolver(project_path)
+
+
+@router.get("/steps")
+async def list_usd_steps(asset: str, project: str | None = None) -> dict:
+    """Steps published under *asset*: feeds the slot step combobox."""
+    name, resolver = _resolver_for(project)
+    return {"project": name, "asset": asset, "steps": resolver.list_steps(asset)}
 
 
 @router.get("/tasks")
-async def list_usd_tasks(asset: str, project: str | None = None) -> dict:
-    """TYPE/task tokens published under *asset* — feeds the slot task combobox."""
+async def list_usd_tasks(asset: str, step: str = "", project: str | None = None) -> dict:
+    """Tasks published for *asset* (optionally scoped to *step*)."""
     name, resolver = _resolver_for(project)
-    try:
-        tasks = resolver.list_tasks(asset)
-    except Exception as exc:  # unresolvable identity → empty, editor keeps typing
-        log.info("USD tasks: %s (asset '%s')", exc, asset)
-        tasks = []
-    return {"project": name, "asset": asset, "tasks": tasks}
+    return {"project": name, "asset": asset, "step": step,
+            "tasks": resolver.list_tasks(asset, step)}
 
 
-@router.get("/instances")
-async def list_usd_instances(
-    asset: str, task: str = "", project: str | None = None
+@router.get("/variants")
+async def list_usd_variants(
+    asset: str, step: str, task: str = "", project: str | None = None
 ) -> dict:
-    """Instance leaves published for *asset* (optionally scoped to *task*)."""
+    """Variants published for *asset*/*step* (optionally one *task*)."""
     name, resolver = _resolver_for(project)
-    try:
-        instances = resolver.list_instances(asset, task)
-    except Exception as exc:
-        log.info("USD instances: %s (asset '%s', task '%s')", exc, asset, task)
-        instances = []
-    return {"project": name, "asset": asset, "task": task, "instances": instances}
-
-
-@router.get("/variantes")
-async def list_usd_variantes(
-    asset: str, task: str, instance: str = "", project: str | None = None
-) -> dict:
-    """VARIANTE tokens published for *asset*/*task* (optionally one *instance*)."""
-    name, resolver = _resolver_for(project)
-    try:
-        variantes = resolver.list_variantes(asset, task, instance)
-    except Exception as exc:
-        log.info(
-            "USD variantes: %s (asset '%s', task '%s', instance '%s')",
-            exc, asset, task, instance,
-        )
-        variantes = []
-    return {
-        "project": name, "asset": asset, "task": task,
-        "instance": instance, "variantes": variantes,
-    }
+    return {"project": name, "asset": asset, "step": step, "task": task,
+            "variants": resolver.list_variants(asset, step, task)}
 
 
 class ComponentRefreshRequest(BaseModel):
@@ -240,7 +215,7 @@ class ComponentRefreshRequest(BaseModel):
 
 class ComponentCreateRequest(BaseModel):
     name: str
-    departments: list[str] = []
+    steps: list[str] = []
     blocks: list[str] | None = None     # ADR 0024: model / look / rig when omitted
     project: str | None = None
     user: str = ""
@@ -255,25 +230,16 @@ class ComponentSaveRequest(BaseModel):
 
 class ComponentCheckRequest(BaseModel):
     name: str
-    version: str = "LAST"
+    version: str = "last"
     active: dict[str, bool] = {}    # the importer's own toggles (never saved in the component)
     previous: dict[str, bool] | None = None   # toggles before the click (exclusivity winner)
-    project: str | None = None
-
-
-class RelinkRequest(BaseModel):
-    file: str
-    prim: str
-    component: str
-    version: str = "LAST"
     project: str | None = None
 
 
 def _library(project_path: Path) -> dict:
     from features.usd_assembler.library import build_library
 
-    ns = config.get("usd_assembler", {}) or {}
-    return build_library(project_path, ns.get("output_subdir", _DEFAULT_OUTPUT_SUBDIR))
+    return build_library(project_path)
 
 
 @router.get("/library")
@@ -293,12 +259,11 @@ async def get_usd_library(project: str | None = None) -> dict:
 async def get_usd_asset(name: str, project: str | None = None) -> dict:
     """Component / assembly of one asset (its "USD" task in the Production tab)."""
     project_name, project_path = _resolve_project(project)
-    sub = (config.get("usd_assembler", {}) or {}).get("output_subdir", _DEFAULT_OUTPUT_SUBDIR)
     loop = asyncio.get_running_loop()
     try:
         from features.usd_assembler.library import asset_usd
 
-        res = await loop.run_in_executor(None, lambda: asset_usd(project_path, name, sub))
+        res = await loop.run_in_executor(None, lambda: asset_usd(project_path, name))
     except Exception as exc:
         log.exception("USD asset %s failed", name)
         raise HTTPException(status_code=400, detail=str(exc))
@@ -334,19 +299,19 @@ async def refresh_usd_component(req: ComponentRefreshRequest) -> dict:
 
 @router.post("/component/create")
 async def create_usd_component(req: ComponentCreateRequest) -> dict:
-    """Create a component by hand (ADR 0023): the departments picked by the artist."""
+    """Create a component by hand (ADR 0023): the steps picked by the artist."""
     _, project_path = _resolve_project(req.project)
     from features.usd_assembler.component_auto import create_component
 
-    res = await _component_call(lambda: create_component(project_path, req.name, req.departments,
+    res = await _component_call(lambda: create_component(project_path, req.name, req.steps,
                                                          blocks=req.blocks, user=req.user))
-    log.info("USD component %s created (%s)", req.name, ", ".join(req.blocks or req.departments))
+    log.info("USD component %s created (%s)", req.name, ", ".join(req.blocks or req.steps))
     return res
 
 
 @router.post("/component/add-proposed")
 async def add_proposed_usd_component(req: ComponentRefreshRequest) -> dict:
-    """"Tout ajouter": every proposed publish of the component's departments joins it."""
+    """"Tout ajouter": every proposed publish of the component's steps joins it."""
     _, project_path = _resolve_project(req.project)
     from features.usd_assembler.component_auto import add_proposed
 
@@ -472,26 +437,6 @@ async def publish_usd_assembly_layout(req: LayoutPublishRequest) -> dict:
             "layout": str(res["layout"]), "placements": len(placements)}
 
 
-@router.post("/assembly/relink")
-async def relink_usd_assembly_instance(req: RelinkRequest) -> dict:
-    """Point one instance of an assembly at another component or version."""
-    _, project_path = _resolve_project(req.project)
-    from features.usd_assembler.library import relink_instance
-
-    ns = config.get("usd_assembler", {}) or {}
-    subdir = ns.get("output_subdir", _DEFAULT_OUTPUT_SUBDIR)
-    loop = asyncio.get_running_loop()
-    try:
-        res = await loop.run_in_executor(None, lambda: relink_instance(
-            project_path, req.file, req.prim, req.component, req.version, subdir))
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except Exception as exc:
-        log.exception("assembly relink failed")
-        raise HTTPException(status_code=400, detail=str(exc))
-    return {"ok": True, **res}
-
-
 # ── shot stage (A4, ADR 0020) ────────────────────────────────────────────────
 
 class ShotStageRequest(BaseModel):
@@ -557,40 +502,3 @@ async def crowd_compat(project: str | None = None) -> dict:
     except Exception as exc:
         log.exception("crowd compat failed")
         raise HTTPException(status_code=400, detail=str(exc))
-
-
-# ── old Constructor files (V4, ADR 0019 point 7) ─────────────────────────────
-
-class LegacyDeleteRequest(BaseModel):
-    rel_path: str
-    project: str | None = None
-    user: str = ""
-
-
-@router.get("/legacy")
-async def list_usd_legacy(project: str | None = None) -> dict:
-    """Old flat files of the removed Constructor (never proposed to DCC imports)."""
-    _, project_path = _resolve_project(project)
-    from features.importer.load_target import legacy_files
-
-    loop = asyncio.get_running_loop()
-    files = await loop.run_in_executor(None, lambda: legacy_files(project_path))
-    return {"files": [{"name": f.name, "rel_path": f.relative_to(project_path).as_posix()} for f in files]}
-
-
-@router.post("/legacy/delete")
-async def delete_usd_legacy(req: LegacyDeleteRequest) -> dict:
-    """Move an old Constructor file to <project>/_backup_flux/<date>/ (never a hard delete)."""
-    _, project_path = _resolve_project(req.project)
-    from core.paths import is_subpath
-    from features.importer.load_target import delete_legacy_file
-
-    target = (project_path / req.rel_path).resolve()
-    if not is_subpath(target, project_path.resolve()):
-        raise HTTPException(status_code=403, detail="Chemin non autorise")
-    loop = asyncio.get_running_loop()
-    try:
-        backup = await loop.run_in_executor(None, lambda: delete_legacy_file(project_path, target, user=req.user))
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    return {"ok": True, "backup": str(backup) if backup else ""}

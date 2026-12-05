@@ -20,9 +20,9 @@ T0 = 1_800_000_000.0
 
 
 def _production() -> dict:
-    return {"sequences": [{"id": "q_1", "name": "sq010"}],
-            "shots": [{"id": "s_1", "seq_id": "q_1", "name": "sh010",
-                       "task_details": {"ANIM": {"assignee": "LEA", "status": "WFA"}}}],
+    return {"sequences": [{"id": "q_1", "name": "010"}],
+            "shots": [{"id": "s_1", "seq_id": "q_1", "name": "0010",
+                       "step_details": {"anim": {"assignee": "LEA", "status": "WFA"}}}],
             "assets": []}
 
 
@@ -94,16 +94,16 @@ class HandleTests(unittest.TestCase):
     def test_valider_and_refuser_write_existing_statuses(self):
         text, done = dm_actions.handle("PROJ", "111", self._id("ok"))
         self.assertTrue(done)
-        self.assertEqual(self.saved[-1]["shots"][0]["task_details"]["ANIM"]["status"], "APPROVED")
+        self.assertEqual(self.saved[-1]["shots"][0]["step_details"]["anim"]["status"], "APPROVED")
         self.assertIn("Valide par LEA", text)
         dm_actions.handle("PROJ", "111", self._id("no"))
-        self.assertEqual(self.saved[-1]["shots"][0]["task_details"]["ANIM"]["status"], "RTK")
+        self.assertEqual(self.saved[-1]["shots"][0]["step_details"]["anim"]["status"], "RTK")
         self.mocks[-1].assert_called()            # notify hooks, as a save in the app
 
     def test_donner_a_changes_the_assignee(self):
         text, done = dm_actions.handle("PROJ", "111", self._id("give"), ["max"])
         self.assertTrue(done)
-        self.assertEqual(self.saved[-1]["shots"][0]["task_details"]["ANIM"]["assignee"], "MAX")
+        self.assertEqual(self.saved[-1]["shots"][0]["step_details"]["anim"]["assignee"], "MAX")
         _, done = dm_actions.handle("PROJ", "111", self._id("give"), ["NOBODY"])
         self.assertFalse(done)
 
@@ -150,18 +150,18 @@ class RetakeEventTests(unittest.TestCase):
     def test_retake_comment_is_an_event_with_its_ref(self):
         before = _production()
         after = copy.deepcopy(before)
-        after["shots"][0]["task_details"]["ANIM"]["comments"] = [{"id": "c_1", "kind": "retake", "text": "x"}]
+        after["shots"][0]["step_details"]["anim"]["comments"] = [{"id": "c_1", "kind": "retake", "text": "x"}]
         events = production_changes(before, after, project="PROJ", author="TOM")
         self.assertEqual([(e["type"], e["recipients"], e["ref"]) for e in events],
-                         [("retake", ["LEA"], {"id": "s_1", "task": "ANIM"})])
-        after["shots"][0]["task_details"]["ANIM"]["comments"].append({"id": "c_2", "text": "note"})
+                         [("retake", ["LEA"], {"id": "s_1", "task": "anim"})])
+        after["shots"][0]["step_details"]["anim"]["comments"].append({"id": "c_2", "text": "note"})
         self.assertEqual(production_changes(after, after, project="PROJ", author="TOM"), [])
 
     def test_parent_task_retake_reaches_the_subtask_artists(self):
-        before = {"sequences": [], "assets": [{"id": "a_1", "class": "char", "name": "hero", "task_details": {
-            "RIG": {}, "RIG|FACE": {"assignee": "MAX"}}}], "shots": []}
+        before = {"sequences": [], "assets": [{"id": "a_1", "type": "char", "name": "hero", "step_details": {
+            "rig": {}, "rig|face": {"assignee": "MAX"}}}], "shots": []}
         after = copy.deepcopy(before)
-        after["assets"][0]["task_details"]["RIG"]["comments"] = [{"id": "c_1", "kind": "retake"}]
+        after["assets"][0]["step_details"]["rig"]["comments"] = [{"id": "c_1", "kind": "retake"}]
         events = production_changes(before, after, project="PROJ", author="TOM")
         self.assertEqual([(e["type"], e["recipients"]) for e in events], [("retake", ["MAX"])])
 

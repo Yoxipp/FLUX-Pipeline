@@ -34,19 +34,19 @@ class SelectDccPublishTests(unittest.TestCase):
         )
 
     def test_composes_and_validates_filename(self):
-        out = self._run("CHAR_RIG_HERO_null", ".abc", "selection")
-        self.assertEqual(out["filename"], "CHAR_RIG_HERO_null.abc")
+        out = self._run("testproj_char_hero_rig_rigging_main", ".abc", "selection")
+        self.assertEqual(out["filename"], "testproj_char_hero_rig_rigging_main.abc")
         self.assertEqual(out["extension"], ".abc")
         self.assertEqual(out["scope"], "selection")
 
     def test_extension_without_dot_is_normalised(self):
-        out = self._run("CHAR_RIG_HERO_null", "mb")
-        self.assertEqual(out["filename"], "CHAR_RIG_HERO_null.mb")
+        out = self._run("testproj_char_hero_rig_rigging_main", "mb")
+        self.assertEqual(out["filename"], "testproj_char_hero_rig_rigging_main.mb")
 
     def test_base_name_extension_is_ignored(self):
         # A base name that already carries an extension must not double it.
-        out = self._run("CHAR_RIG_HERO_null.mb", ".mb")
-        self.assertEqual(out["filename"], "CHAR_RIG_HERO_null.mb")
+        out = self._run("testproj_char_hero_rig_rigging_main.mb", ".mb")
+        self.assertEqual(out["filename"], "testproj_char_hero_rig_rigging_main.mb")
 
     def test_invalid_name_raises(self):
         # A structurally broken name (too few tokens) cannot be a FLUX name.
@@ -80,7 +80,8 @@ class MayaPublishActionEndToEndTests(unittest.TestCase):
 
     def test_publish_places_file_and_cleans_temp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        project = Path(self._tmp.name)
+        project = Path(self._tmp.name) / "testproj"
+        project.mkdir()
 
         def fake_export(out_path, extension, scope, **kwargs):
             out_path = Path(out_path)
@@ -95,20 +96,20 @@ class MayaPublishActionEndToEndTests(unittest.TestCase):
             "features.publisher.publish_core.log_publish", return_value=True
         ):
             dest = run_maya_publish_action(
-                base_name="CHAR_RIG_HERO_null",
+                base_name="testproj_char_hero_rig_rigging_main",
                 extension=".mb",
                 scope="scene",
                 project_path=project,
                 description="e2e",
                 user="tester",
-                project_name="TestProj",
+                project_name="testproj",
             )
 
         self.assertIsNotNone(dest)
         self.assertTrue(dest.exists())
-        expected_folder = project / "assets/chara/HERO/rig/null"
+        expected_folder = project / "assets/char/hero/rig/rigging/main" / "last"
         self.assertEqual(dest.parent, expected_folder)
-        self.assertEqual(dest.name, "CHAR_RIG_HERO_null_LAST.mb")
+        self.assertEqual(dest.name, "testproj_char_hero_rig_rigging_main_last.mb")
         self.assertEqual(dest.read_bytes(), b"maya-scene-bytes")
 
         self._tmp.cleanup()

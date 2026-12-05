@@ -173,7 +173,7 @@ class OnPublish(unittest.TestCase):
         self.env.close()
 
     def test_matching_filters(self) -> None:
-        af = self.env.active(_flow("pub_usd", "event.on_publish", {"type": "usd", "name": "chair_*"}))
+        af = self.env.active(_flow("pub_usd", "event.on_publish", {"file_type": "usd", "file": "chair_*"}))
         sig = {"user": "ADAM", "filename": "chair_model_v003.usd", "project": "P", "dest_folder": "/p/pub"}
         self.assertEqual(len(hooks.matching([af], sig)), 1)
         self.assertEqual(hooks.matching([af], {**sig, "filename": "chair_model_v003.ma"}), [])
@@ -210,7 +210,7 @@ class OnPublish(unittest.TestCase):
 
 
 class OnPublishFilters(unittest.TestCase):
-    """R1 retake 10: filters on mode, task, asset, shot, project; evaluated before any run."""
+    """R1 retake 10: filters on mode, name tokens, project; evaluated before any run."""
 
     def setUp(self) -> None:
         h.reset()
@@ -222,30 +222,30 @@ class OnPublishFilters(unittest.TestCase):
     def _sig(self, filename, project="P"):
         return {"user": "ADAM", "filename": filename, "project": project, "dest_folder": "/p/pub"}
 
-    def test_mode_task_asset_shot_project(self) -> None:
-        rig = self.env.active(_flow("rig_asset", "event.on_publish", {"mode": "asset", "task": "RIG"}))
-        self.assertEqual(len(hooks.matching([rig], self._sig("CHAR_RIG_HERO_null_v003.ma"))), 1)
-        self.assertEqual(hooks.matching([rig], self._sig("CHAR_MOD_HERO_null_v003.ma")), [])
-        self.assertEqual(hooks.matching([rig], self._sig("SEQ010_SHOT020_RIG_main_v001.abc")), [])
-        shot = self.env.active(_flow("anim_shot", "event.on_publish", {"mode": "shot", "seq": "SEQ010", "shot": "SHOT0*"}))
-        self.assertEqual(len(hooks.matching([shot], self._sig("SEQ010_SHOT020_ANIM_main_v001.abc"))), 1)
-        self.assertEqual(hooks.matching([shot], self._sig("SEQ020_SHOT020_ANIM_main_v001.abc")), [])
-        hero = self.env.active(_flow("hero", "event.on_publish", {"class": "CHAR", "asset": "HERO TREE", "project": "DEMO"}))
-        self.assertEqual(len(hooks.matching([hero], self._sig("CHAR_RIG_HERO_null_v003.ma", "DEMO"))), 1)
-        self.assertEqual(hooks.matching([hero], self._sig("CHAR_RIG_HERO_null_v003.ma", "OTHER")), [])
+    def test_mode_step_asset_shot_project(self) -> None:
+        rig = self.env.active(_flow("rig_asset", "event.on_publish", {"mode": "asset", "step": "rig"}))
+        self.assertEqual(len(hooks.matching([rig], self._sig("demo_char_hero_rig_rigging_main_v003.ma"))), 1)
+        self.assertEqual(hooks.matching([rig], self._sig("demo_char_hero_geo_modeling_main_v003.ma")), [])
+        self.assertEqual(hooks.matching([rig], self._sig("demo_sq010_sh0020_rig_rigging_main_v001.abc")), [])
+        shot = self.env.active(_flow("anim_shot", "event.on_publish", {"mode": "shot", "seq": "010", "shot": "00*"}))
+        self.assertEqual(len(hooks.matching([shot], self._sig("demo_sq010_sh0020_anim_blocking_main_v001.abc"))), 1)
+        self.assertEqual(hooks.matching([shot], self._sig("demo_sq020_sh0020_anim_blocking_main_v001.abc")), [])
+        hero = self.env.active(_flow("hero", "event.on_publish", {"type": "char", "name": "hero tree", "project": "demo"}))
+        self.assertEqual(len(hooks.matching([hero], self._sig("demo_char_hero_rig_rigging_main_v003.ma", "demo"))), 1)
+        self.assertEqual(hooks.matching([hero], self._sig("demo_char_hero_rig_rigging_main_v003.ma", "other")), [])
         any_mode = self.env.active(_flow("any", "event.on_publish", {"mode": "any"}))
         self.assertEqual(len(hooks.matching([any_mode], self._sig("not_a_flux_name.png"))), 1)
-        payload = hooks.matching([rig], self._sig("CHAR_RIG_HERO_null_v003.ma"))[0][2]
-        self.assertEqual((payload["infos"]["task"], payload["infos"]["asset"], payload["infos"]["version"]),
-                         ("RIG", "HERO", 3))
+        payload = hooks.matching([rig], self._sig("demo_char_hero_rig_rigging_main_v003.ma"))[0][2]
+        self.assertEqual((payload["infos"]["task"], payload["infos"]["name"], payload["infos"]["version"]),
+                         ("rigging", "hero", 3))
 
     def test_capture_type_matches(self) -> None:
-        cap = self.env.active(_flow("cap", "event.on_publish", {"type": "capture"}))
-        self.assertEqual(len(hooks.matching([cap], self._sig("SEQ010_SHOT020_ANIM_main_v001.mov"))), 1)
-        self.assertEqual(hooks.matching([cap], self._sig("CHAR_RIG_HERO_null_v003.ma")), [])
+        cap = self.env.active(_flow("cap", "event.on_publish", {"file_type": "capture"}))
+        self.assertEqual(len(hooks.matching([cap], self._sig("demo_sq010_sh0020_anim_blocking_main_v001.mov"))), 1)
+        self.assertEqual(hooks.matching([cap], self._sig("demo_char_hero_rig_rigging_main_v003.ma")), [])
 
     def test_filtered_publish_creates_no_run(self) -> None:
-        flow = h.flow({"ev": ("event.on_publish", {"mode": "asset", "task": "RIG"}), "rec": "action.t_record"},
+        flow = h.flow({"ev": ("event.on_publish", {"mode": "asset", "step": "rig"}), "rec": "action.t_record"},
                       ["ev.then->rec.exec", "ev.infos->rec.value"], name="pub_rig")
         af = self.env.active(flow)
         sched = s.make(self.env, [af])
@@ -253,8 +253,8 @@ class OnPublishFilters(unittest.TestCase):
         async def scenario():
             sched._listener = events.listen("publish_done", sched._on_publish)
             try:
-                events.publish_done("ADAM", "CHAR_MOD_HERO_null_v001.ma", "PROJ", "/x")
-                events.publish_done("ADAM", "CHAR_RIG_HERO_null_v002.ma", "PROJ", "/x")
+                events.publish_done("ADAM", "demo_char_hero_geo_modeling_main_v001.ma", "proj", "/x")
+                events.publish_done("ADAM", "demo_char_hero_rig_rigging_main_v002.ma", "proj", "/x")
                 for _ in range(50):
                     await asyncio.sleep(0.01)
                     if h.CALLS and not engine.manager().live:
@@ -265,7 +265,7 @@ class OnPublishFilters(unittest.TestCase):
         s.run(scenario())
         self.assertEqual(len(h.CALLS), 1)
         infos = h.CALLS[0][1]
-        self.assertEqual((infos["task"], infos["version"], infos["project"]), ("RIG", 2, "PROJ"))
+        self.assertEqual((infos["step"], infos["version"], infos["project"]), ("rig", 2, "proj"))
 
 
 class Routes(unittest.TestCase):

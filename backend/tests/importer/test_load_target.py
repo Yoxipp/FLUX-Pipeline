@@ -1,4 +1,4 @@
-# V4 (ADR 0019 points 5 and 7): "Ouvrir dans..." proposes what the pipeline loads.
+# "Ouvrir dans..." proposes what the pipeline loads (ADR 0019 point 5, layout ADR 0097).
 
 from __future__ import annotations
 
@@ -8,16 +8,18 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from pxr import Sdf
-
-from features.usd_assembler.component_auto import add_proposed
 from core import tokens_store as tok
-from features.importer.load_target import delete_legacy_file, is_legacy_file, legacy_files, load_targets
+from features.importer.load_target import load_targets
+from features.usd_assembler import component_auto as ca
+from features.usd_assembler import shot_stage as ss
 from features.usd_export import LightAsset, MeshData, SkeletonData, publish_light_asset
+from flux_naming import layout
 from flux_naming import tokens as naming_tokens
 
 _ID = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
-_REL = "assets/chara/DINGO"
+_GEO = {"project": "proj", "type": "char", "name": "dingo", "step": "geo", "task": "modeling", "variant": "main"}
+_SHOT_ANIM = {"is_shot": True, "project": "proj", "seq": "010", "shot": "0010", "step": "anim",
+              "task": "dingo", "variant": "main"}
 
 
 def _geo() -> LightAsset:
@@ -29,6 +31,12 @@ def _geo() -> LightAsset:
     )
 
 
+def _touch(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#usda 1.0\n", encoding="utf-8")
+    return path
+
+
 class LoadTargets(unittest.TestCase):
     def setUp(self) -> None:
         env = mock.patch.dict(os.environ, {"FLUX_PROXY_USD": "0"})
@@ -36,65 +44,59 @@ class LoadTargets(unittest.TestCase):
         self.addCleanup(env.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.project = Path(self._tmp.name) / "PROJ"
+        self.project = Path(self._tmp.name) / "proj"
         self.project.mkdir()
         tokens = naming_tokens.build_default_tokens()
-        tokens["NAME"]["DINGO"] = _REL
+        tokens["name"]["dingo"] = "char"
+        tokens["seq"]["010"] = None
+        tokens["shot"]["010/0010"] = {}
         tok.save_tokens(self.project, tokens)
         self.pub = publish_light_asset(_geo(), self.project, fmt="usda",
-                                       dest_dir=self.project / _REL / "model" / "null",
-                                       base_name="CHAR_GEO_DINGO_null", user="adam")
-        add_proposed(self.project, "DINGO", ["GEO"])     # components are created by hand (ADR 0023)
-        self.asset_last = self.project / _REL / "usd" / "DINGO_LAST.usda"
+                                       dest_dir=layout.variant_dir(self.project, _GEO),
+                                       base_name="proj_char_dingo_geo_modeling_main", user="adam")
+        ca.add_proposed(self.project, "dingo", ["geo"])     # components are created by hand (ADR 0023)
+        self.asset_last = ca.component_last(self.project, "dingo")
 
-    def test_a_department_layer_proposes_the_asset_first(self) -> None:
+    def _rel(self, path: Path) -> str:
+        return path.relative_to(self.project).as_posix()
+
+    def test_a_step_layer_proposes_the_asset_first(self) -> None:
         r = load_targets(self.project, self.pub["root"])
         self.assertEqual(r["what"], "layer")
         self.assertEqual([t["primary"] for t in r["targets"]], [True, False])
-        self.assertEqual(r["targets"][0]["rel_path"], f"{_REL}/usd/DINGO_LAST.usda")
+        self.assertEqual(r["targets"][0]["rel_path"],
+                         "assets/char/dingo/usd/component/last/proj_char_dingo_component_last.usda")
         self.assertEqual(r["targets"][1]["label"], "Couche seule")
 
     def test_a_layer_version_proposes_the_asset_version_that_uses_it(self) -> None:
+        cver = ca.component_versions(ca.component_dir(self.project, "dingo"),
+                                     ca.component_base(self.project, "dingo"))[-1]
         r = load_targets(self.project, self.pub["version_root"])
-        self.assertIn("v001", r["targets"][0]["label"])
-        self.assertTrue(r["targets"][0]["rel_path"].endswith("DINGO_v002/DINGO.usda"))   # v001: created empty
+        self.assertIn("geo v001", r["targets"][0]["label"])
+        self.assertEqual(r["targets"][0]["rel_path"],
+                         f"assets/char/dingo/usd/component/{cver}/proj_char_dingo_component_{cver}.usda")
 
     def test_the_asset_itself_opens_as_is(self) -> None:
-        r = load_targets(self.project, self.asset_last)
-        self.assertEqual((r["what"], len(r["targets"])), ("asset", 1))
+        for entry in (self.asset_last, ca.latest_entry(ca.component_dir(self.project, "dingo"),
+                                                       ca.component_base(self.project, "dingo"))):
+            r = load_targets(self.project, entry)
+            self.assertEqual((r["what"], len(r["targets"])), ("asset", 1), entry)
 
-    def test_an_old_constructor_file_is_never_proposed(self) -> None:
-        old = self.project / "usd" / "assembly" / "CHAR_GEO_DINGO_null.usda"
-        old.parent.mkdir(parents=True)
-        layer = Sdf.Layer.CreateNew(str(old))
-        prim = Sdf.PrimSpec(layer, "CHAR_GEO_DINGO_null", Sdf.SpecifierDef, "Xform")
-        prim.kind = "component"
-        layer.defaultPrim = prim.name
-        layer.Save()
-        (old.with_suffix(".proxy.usda")).write_text("#usda 1.0\n", encoding="utf-8")
-        self.assertTrue(is_legacy_file(self.project, old))
-        r = load_targets(self.project, old)
-        self.assertTrue(r["legacy"])
-        self.assertEqual([t["what"] for t in r["targets"]], ["asset"])    # the asset, never the file
-        self.assertIn("Ancien", r["message"])
-        self.assertEqual(len(legacy_files(self.project)), 2)
-        backup = delete_legacy_file(self.project, old)
-        self.assertFalse(old.exists())
-        self.assertFalse(old.with_suffix(".proxy.usda").exists())
-        self.assertTrue(backup.is_file())
-        self.assertIn("_backup_flux", str(backup))
+    def test_a_shot_layer_proposes_the_shot_stage(self) -> None:
+        anim = _touch(layout.variant_dir(self.project, _SHOT_ANIM) / "v001"
+                      / "proj_sq010_sh0010_anim_dingo_main_v001.usda")
+        self.assertEqual(load_targets(self.project, anim)["what"], "file")    # no stage yet
+        stage = _touch(ss.last_file(self.project, "010", "0010"))
+        r = load_targets(self.project, anim)
+        self.assertEqual([(t["what"], t["rel_path"]) for t in r["targets"]],
+                         [("shot", self._rel(stage)), ("layer", self._rel(anim))])
+        r = load_targets(self.project, stage)
+        self.assertEqual((r["what"], r["targets"][0]["label"]), ("shot", "Shot 010 0010"))
 
-    def test_a_decor_of_usd_assembly_is_not_old(self) -> None:
-        decor = self.project / "usd" / "assembly" / "TOWN.usda"
-        decor.parent.mkdir(parents=True)
-        layer = Sdf.Layer.CreateNew(str(decor))
-        prim = Sdf.PrimSpec(layer, "TOWN", Sdf.SpecifierDef, "Xform")
-        prim.kind = "assembly"
-        layer.defaultPrim = "TOWN"
-        layer.Save()
-        self.assertFalse(is_legacy_file(self.project, decor))
-        with self.assertRaises(ValueError):
-            delete_legacy_file(self.project, decor)
+    def test_a_product_name_outside_its_folder_is_a_plain_file(self) -> None:
+        stray = _touch(self.project / "tmp" / self.asset_last.name)
+        self.assertEqual(load_targets(self.project, stray)["what"], "file")
+        self.assertEqual(load_targets(self.project, _touch(self.project / "notes.usda"))["what"], "file")
 
 
 if __name__ == "__main__":

@@ -2,31 +2,31 @@
 #
 # A6  Skeleton signature: the ordered joint list of an asset's skeleton, hashed. Assets
 #     with the same signature share a rig (different geometry, same joints); an animation
-#     clip (asset task ANIM, CHAR_ANIM_<NAME>_<clip>, motion only) fits every asset whose
-#     skeleton holds all of its joints.
-# A7  Crowd layer: one prim per agent under /crowd/<GROUP>, referencing an asset
+#     clip (asset step anim, {project}_{type}_{name}_anim_{task}_{variant}, motion only)
+#     fits every asset whose skeleton holds all of its joints.
+# A7  Crowd layer: one prim per agent under /crowd/<group>, referencing an asset
 #     (component) + its own SkelAnimation that references a clip with a layer offset
 #     (time offset + speed), so agents share clips without baking. Agents are NOT
 #     instanceable: an instance cannot carry its own skel:animationSource.
-#     Published in the shot as SEQ_SHOT_CROWD[_GROUP] (department crowd of the stage).
+#     Published in the shot as step crowd, the group in the variant slot
+#     ({project}_sq{seq}_sh{shot}_crowd_{task}_{group}, department crowd of the stage).
 
 from __future__ import annotations
 
 import random
-import re
 from pathlib import Path
 
 from core.logger import get_logger
+from flux_naming.constants import DEFAULT_VARIANT, LAST_LABEL, WORK_DIR
+from flux_naming.naming import project_token
 
-from .component_auto import COMPONENT_EXT, _rel, component_dir
+from .component_auto import _rel, component_base, component_dir, component_last, latest_entry
 from .structure.naming import sanitize_token
 
 log = get_logger("usd_assembler.crowd")
 
-USD_EXTS = (".usd", ".usda", ".usdc")
-CROWD_TYPE = "CROWD"
-CROWD_TEMPLATE = "shot/{seq}/{shot}/crowd"
-_VERSION_DIR = re.compile(r"^(?P<base>.+)_(?P<ver>v\d{3,})$")
+CROWD_STEP = "crowd"
+CROWD_EXT = ".usda"
 
 
 # ── A6: skeletons and clips ──────────────────────────────────────────────────
@@ -72,10 +72,9 @@ def _clip_joints(path: Path) -> list[str]:
 
 
 def component_skeleton(project_path: str | Path, name: str) -> dict:
-    """{"signature", "joints"} of an asset's skeleton, read from its component LAST."""
-    parent = component_dir(project_path, name)
-    last = parent / f"{name}_LAST{COMPONENT_EXT}" if parent is not None else None
-    if last is None or not last.is_file():
+    """{"signature", "joints"} of an asset's skeleton, read from its component last/."""
+    last = component_last(project_path, name)
+    if last is None:
         return {"signature": "", "joints": []}
     try:
         joints = _first_skeleton_joints(last)
@@ -86,52 +85,45 @@ def component_skeleton(project_path: str | Path, name: str) -> dict:
 
 
 def list_clips(project_path: str | Path) -> list[dict]:
-    """Animation clips of the project: asset ANIM publishes (motion only).
+    """Animation clips of the project: asset anim publishes (motion only), read in
+    ``assets/{type}/{name}/{clip step}/{task}/{variant}/last/``.
 
-    [{"base", "asset", "clip", "last", "joints", "range", "fps"}]."""
-    from core.tokens_store import load_tokens
+    [{"base", "asset", "clip", "last", "joints", "range", "fps"}]; "clip" is the task,
+    "task/variant" when the variant is not the default one."""
+    from features.importer.shot_anim import list_asset_clips
     from features.publisher.last_pointer import read_usd_root_info
-    from features.usd_export.departments import contribution
 
-    project = Path(project_path)
-    tokens = load_tokens(project) or {}
     out = []
-    for name, rel in sorted((tokens.get("NAME") or {}).items()):
-        folder = project / str(rel).replace("\\", "/") / (tokens.get("TYPE", {}).get("ANIM") or "anim")
-        if not folder.is_dir():
+    for c in list_asset_clips(project_path):
+        if not c["last"]:
             continue
-        for f in sorted(folder.glob("*/*_LAST.usd*")):
-            if f.suffix.lower() not in USD_EXTS or ".proxy" in f.name:
-                continue
-            base = f.stem[:-5]
-            contrib = contribution(base)
-            if not contrib or contrib["kind"] != "clip":
-                continue
-            info = read_usd_root_info(f)
-            try:
-                joints = _clip_joints(f)
-            except Exception:          # noqa: BLE001
-                joints = []
-            out.append({
-                "base": base, "asset": name, "clip": contrib.get("instance") or "null",
-                "last": str(f), "joints": joints,
-                "range": ([int(info["startTimeCode"]), int(info["endTimeCode"])]
-                          if "startTimeCode" in info and "endTimeCode" in info else None),
-                "fps": float(info.get("framesPerSecond") or info.get("timeCodesPerSecond") or 24),
-            })
+        f = Path(c["last"])
+        info = read_usd_root_info(f)
+        try:
+            joints = _clip_joints(f)
+        except Exception:          # noqa: BLE001
+            joints = []
+        out.append({
+            "base": c["base"], "asset": c["name"],
+            "clip": c["clip"] if c["variant"] == DEFAULT_VARIANT else f"{c['clip']}/{c['variant']}",
+            "last": str(f), "joints": joints,
+            "range": ([int(info["startTimeCode"]), int(info["endTimeCode"])]
+                      if "startTimeCode" in info and "endTimeCode" in info else None),
+            "fps": float(info.get("framesPerSecond") or info.get("timeCodesPerSecond") or 24),
+        })
     return out
 
 
 def compatibility(project_path: str | Path, names: list[str] | None = None) -> dict:
     """Which assets share a skeleton and which clips fit them.
 
-    {"assets": {NAME: {"signature", "joint_count", "compatible": [NAME], "clips": [base]}},
+    {"assets": {name: {"signature", "joint_count", "compatible": [name], "clips": [base]}},
      "clips": [clip dicts]}. A clip fits an asset whose skeleton holds all of its joints."""
     from core.tokens_store import load_tokens
 
     project = Path(project_path)
     if names is None:
-        names = sorted((load_tokens(project) or {}).get("NAME", {}))
+        names = sorted((load_tokens(project) or {}).get("name", {}))
     skels = {n: component_skeleton(project, n) for n in names}
     clips = list_clips(project)
     assets = {}
@@ -195,10 +187,10 @@ def plan_agents(points: list[dict], components: list[str], clips: list[str], *, 
 
 
 def _frozen(path: Path) -> Path:
-    """The vNNN a LAST pointer layer targets (ADR 0017), else *path* itself."""
+    """The vNNN file a last/ pointer layer targets (ADR 0017), else *path* itself."""
     from pxr import Sdf
 
-    if not Path(path).stem.endswith("_LAST"):
+    if Path(path).parent.name != LAST_LABEL:
         return Path(path)
     layer = Sdf.Layer.FindOrOpen(str(path))
     subs = list(layer.subLayerPaths) if layer is not None else []
@@ -575,24 +567,21 @@ def author_crowd_layer(dest: str | Path, project_path: str | Path, group: str, a
         comp = a["component"]
         look = (looks or {}).get(comp) or {}
         if comp not in targets:
-            parent = component_dir(project, comp)
-            last = parent / f"{comp}_LAST{COMPONENT_EXT}" if parent is not None else None
+            last = component_last(project, comp)
             src = (sources or {}).get(comp) or {}
             absolute = None
-            if (last is None or not last.is_file()) and src.get("file") and Path(src["file"]).is_file():
+            if last is None and src.get("file") and Path(src["file"]).is_file():
                 warnings.append(f"{comp} : pas de component FLUX, fichier de l'entree 1 utilise")
                 absolute = Path(src["file"])
                 if src.get("prim") and Sdf.Path.IsValidPathString(src["prim"]):
                     target_prims[comp] = Sdf.Path(src["prim"])
-            elif last is None or not last.is_file():
+            elif last is None:
                 warnings.append(f"{comp} : pas d'USD d'asset, agents ignores")
             else:
                 # A publish is frozen (ADR 0017): the farm renders the versions of today,
-                # not whatever LAST points to later. The preview follows LAST.
+                # not whatever last/ points to later. The preview follows last/.
                 if freeze:
-                    from .component_auto import _latest_entry
-
-                    last = _latest_entry(parent, comp) or last
+                    last = latest_entry(component_dir(project, comp), component_base(project, comp)) or last
                 absolute = last
             targets[comp] = _rel(absolute, dest.parent) if absolute is not None else ""
             if absolute is not None:
@@ -710,27 +699,43 @@ def _anim_start(path: str | Path, prim: str) -> float:
     return 0.0
 
 
-def _clip_start(path: Path, root: str) -> float:
-    """First frame of a clip: its stage start, else its first joint sample, else 0."""
-    return _anim_start(path, f"/{root}/skel/Anim")
-
-
 def _clip_root(path: Path) -> str:
     from features.publisher.last_pointer import read_usd_root_info
 
     return str(read_usd_root_info(path).get("defaultPrim") or "")
 
 
-def ensure_crowd_token(project_path: str | Path) -> None:
-    """The shot TYPE CROWD (A7) in the project tokens, added once (auto-heal)."""
-    from core.tokens_store import load_tokens, save_tokens
+def _group_variant(group: str) -> str:
+    """Variant slot of a crowd group: the group as a token value, the default variant
+    for no group or the group "crowd"."""
+    from flux_naming.naming import format_token
 
-    project = Path(project_path)
+    variant = format_token(group or "")
+    return DEFAULT_VARIANT if variant in ("", CROWD_STEP) else variant
+
+
+def _publish_tokens(project: Path, seq: str, shot: str, group: str) -> dict:
+    """parse_filename()-shaped tokens of a crowd publish: step crowd, its default task,
+    the group as variant."""
+    from core.tokens_store import load_tokens
+    from flux_naming.tokens import default_task, ep_of_seq
+
     tokens = load_tokens(project) or {}
-    shot_types = tokens.setdefault("TYPE_SHOT", {})
-    if CROWD_TYPE not in shot_types:
-        shot_types[CROWD_TYPE] = CROWD_TEMPLATE
-        save_tokens(project, tokens)
+    return {"is_shot": True, "project": project_token(project), "ep": ep_of_seq(tokens, seq),
+            "seq": seq, "shot": shot, "step": CROWD_STEP,
+            "task": default_task(tokens, CROWD_STEP, is_shot=True), "variant": _group_variant(group)}
+
+
+def _work_dir(project: Path, seq: str, shot: str) -> Path:
+    """Folder of the crowd preview: the shot's work/crowd, else <project>/work/crowd."""
+    from core.tokens_store import load_tokens
+    from flux_naming import layout
+    from flux_naming.tokens import ep_of_seq
+
+    if not (seq and shot):
+        return project / WORK_DIR / CROWD_STEP
+    ep = ep_of_seq(load_tokens(project) or {}, seq)
+    return layout.shot_root(project, seq, shot, ep) / WORK_DIR / CROWD_STEP
 
 
 def build_crowd(project_path: str | Path, seq: str, shot: str, group: str, points: list[dict], *,
@@ -741,15 +746,13 @@ def build_crowd(project_path: str | Path, seq: str, shot: str, group: str, point
                 clip_weights: dict[str, float] | None = None,
                 sources: dict[str, dict] | None = None, looks: dict[str, dict] | None = None,
                 rot_noise: float = 0.0, noise_freq: float = 1.0, variations: int = 0) -> dict:
-    """Preview (work file in the shot) or publish (SEQ_SHOT_CROWD[_GROUP], vNNN + LAST) a crowd.
+    """Preview (work file in the shot) or publish (step crowd, vNNN/ + last/) a crowd.
 
     A preview needs no shot (2026-09-26: a project without shots must still show
-    the agents): it is then written in <project>/shot/crowd_work. A publish needs one.
+    the agents): it is then written in <project>/work/crowd. A publish needs one.
 
-    Returns {"path", "agents", "warnings", "version" (publish only), "stage" (publish only)}."""
-    from flux_naming.naming import format_version
-
-    from . import shot_stage as ss
+    Returns {"path", "agents", "warnings", "version", "base", "stage" (publish only)}."""
+    from flux_naming.naming import build_filename, format_version, get_base_name
 
     project = Path(project_path)
     by_base = {c["base"]: Path(c["last"]) for c in list_clips(project)}
@@ -761,55 +764,52 @@ def build_crowd(project_path: str | Path, seq: str, shot: str, group: str, point
     agents = plan_agents(points, components, known, seed=seed, offset=offset, speed=speed,
                          component_weights=component_weights, clip_weights=clip_weights, fits=fits)
     no_clip = sorted({c for c in components if fits is not None and not (fits.get(c, set()) & set(known))})
-    grp = sanitize_token(group) or "crowd"
-    suffix = "" if grp.lower() == "crowd" else f"_{grp.upper()}"
+    grp = sanitize_token(group) or CROWD_STEP
     has_shot = bool(seq and shot)
     if publish and not has_shot:
         raise ValueError("publier une foule demande une sequence et un shot")
-    base = (f"{ss.entity(seq, shot)}_" if has_shot else "") + CROWD_TYPE + suffix
+    toks = _publish_tokens(project, seq, shot, group) if has_shot else None
+    base = get_base_name(build_filename(toks, CROWD_EXT)) if toks else _group_variant(group)
+    extra = ([f"clip inconnu : {c}" for c in unknown]
+             + [f"aucune anim ne va sur le rig de {c} : pose de repos" for c in no_clip])
     if not publish:
-        work = ss.stage_dir(project, seq, shot) if has_shot else project / "shot"
-        dest = work / "crowd_work" / f"{base}.usda"
+        dest = _work_dir(project, seq, shot) / f"{base}{CROWD_EXT}"
         res = author_crowd_layer(dest, project, grp, agents, by_base, sources=sources, looks=looks,
                                  rot_noise=rot_noise, seed=seed,
                                  noise_freq=noise_freq, variations=variations)
-        res["warnings"] = ([f"clip inconnu : {c}" for c in unknown]
-                           + [f"aucune anim ne va sur le rig de {c} : pose de repos" for c in no_clip]
-                           + res["warnings"])
+        res["warnings"] = extra + res["warnings"]
         return res
 
+    from core.tokens_store import add_token
     from features.publisher import last_pointer as lp
+    from features.publisher.modif_log import append_log
     from features.publisher.publish_core import ensure_dir, resolve_publish_path
     from features.publisher.publish_layout import (
         discard_rendered_version, reserve_version, sequence_folder,
     )
+    from features.publisher.usd_publish_hooks import after_usd_publish
 
-    ensure_crowd_token(project)
-    parent = resolve_publish_path(project, f"{base}.usda")
+    add_token(project, "step_shot", CROWD_STEP)       # projects made without the crowd step
+    parent = resolve_publish_path(project, f"{base}{CROWD_EXT}")
     if parent is None:
         raise ValueError(f"chemin de publish introuvable pour {base}")
     ensure_dir(parent)
-    ver = reserve_version(parent, base, ".usda")
+    ver = reserve_version(parent, base, CROWD_EXT)
     folder = sequence_folder(parent, base, ver)
+    root = folder / f"{base}{CROWD_EXT}"
     try:
-        res = author_crowd_layer(folder / f"{base}.usda", project, grp, agents, by_base, freeze=True,
+        res = author_crowd_layer(root, project, grp, agents, by_base, freeze=True,
                                  sources=sources, looks=looks, rot_noise=rot_noise, seed=seed,
                                  noise_freq=noise_freq, variations=variations)
     except Exception:
-        discard_rendered_version(parent, base, ".usda", ver, is_sequence=True)
+        discard_rendered_version(parent, base, CROWD_EXT, ver, is_sequence=True)
         raise
-    root = folder / f"{base}.usda"
-    lp.write_last(parent, base, ".usda", folder, ver, lp.MODE_LAYER, user=user,
+    lp.write_last(parent, base, CROWD_EXT, folder, ver, lp.MODE_LAYER, user=user,
                   layer_target=f"{folder.name}/{root.name}")
-    from features.publisher.modif_log import append_log
-    from features.publisher.usd_publish_hooks import after_usd_publish
-
     version = format_version(ver)
     append_log(parent, base, version, f"foule {grp} : {res['agents']} agent(s)", user or "flux")
-    hooked = after_usd_publish(parent, base, ".usda", root, user=user)
+    hooked = after_usd_publish(parent, base, CROWD_EXT, root, user=user)
     res.update(version=version, base=base, stage=(hooked.get("shot") or {}).get("version"))
-    res["warnings"] = ([f"clip inconnu : {c}" for c in unknown]
-                       + [f"aucune anim ne va sur le rig de {c} : pose de repos" for c in no_clip]
-                       + res["warnings"])
+    res["warnings"] = extra + res["warnings"]
     log.info("Crowd %s %s: %d agents", base, version, res["agents"])
     return res

@@ -3,8 +3,8 @@ FLUX - Houdini "FLUX Anim" HDA for Solaris (2026-09-18, v2 2026-09-26).
 
 Plugged after a FLUX Import / FLUX Shot (anything that puts characters on the stage),
 it applies animations to SEVERAL characters at once:
-  * one row per character: the animation (a shot animation SEQ_SHOT_ANIM_<NAME> or an
-    asset clip CLASS_ANIM_<NAME>_<CLIP>), its version (LAST / vNNN) and the prim that
+  * one row per character: the animation (a shot animation: shot step anim, the
+    character in the task slot; or an asset clip: asset step anim), its version (last / vNNN) and the prim that
     receives it (auto: the character's prim in the input);
   * "Persos du plan" fills one row per animation published in the chosen sequence / shot;
   * optional rotation noise (amplitude in degrees, speed, seed), baked per frame, its own
@@ -197,7 +197,7 @@ def menu_anim(k):
 def menu_version(k):
     node = _node_of(k)
     item = _by_key(node, _pval(node, "anim_key%d" % _row(k)))
-    return _flat(["LAST"] + list((item or {}).get("versions", {})))
+    return _flat(["last"] + list((item or {}).get("versions", {})))
 
 def _input_stage(node):
     ins = node.inputs()
@@ -335,7 +335,7 @@ def fill_from_shot(node):
     for i, it in enumerate(rows, 1):
         _set(node, "anim_on%d" % i, 1)
         _set(node, "anim_key%d" % i, it["key"])
-        _set(node, "anim_version%d" % i, "LAST")
+        _set(node, "anim_version%d" % i, "last")
         _set(node, "target_auto%d" % i, 1)
     resolve_path(node)
 
@@ -366,10 +366,10 @@ def resolve_path(node, check=True):
         if item is None:
             _set(node, "anim_info%d" % i, "ERREUR : anim plus publiee (" + key + ")")
             continue
-        version = _pval(node, "anim_version%d" % i) or "LAST"
-        if version != "LAST" and version not in (item.get("versions") or {}):
-            version = "LAST"            # another anim was picked: follow its LAST
-            _set(node, "anim_version%d" % i, "LAST")
+        version = _pval(node, "anim_version%d" % i) or "last"
+        if version != "last" and version not in (item.get("versions") or {}):
+            version = "last"            # another anim was picked: follow its last
+            _set(node, "anim_version%d" % i, "last")
         target = _pval(node, "target_prim%d" % i)
         if node.parm("target_auto%d" % i).eval():
             target = _auto_target(prims, item, taken)
@@ -470,8 +470,8 @@ def _row_menu(name, label, default, fn, help_txt):
 
 _ptg = hou.ParmTemplateGroup()
 _ptg.append(_menu("project", "Projet", "", "menu_project", "FLUX project"))
-_ptg.append(_menu("seq", "Sequence", "", "menu_seq", "SEQ token (filters the shot animations)"))
-_ptg.append(_menu("shot", "Shot", "", "menu_shot", "SHOT token (filters the shot animations)"))
+_ptg.append(_menu("seq", "Sequence", "", "menu_seq", "Sequence (filters the shot animations)"))
+_ptg.append(_menu("shot", "Shot", "", "menu_shot", "Shot (filters the shot animations)"))
 _ptg.append(hou.ButtonParmTemplate("btn_fill", "Persos du plan",
                                    script_callback="hou.phm().fill_from_shot(kwargs['node'])",
                                    script_callback_language=_PY,
@@ -488,8 +488,8 @@ _on.setJoinWithNext(True)
 _rows.addParmTemplate(_on)
 _rows.addParmTemplate(_row_menu("anim_key#", "Anim", "", "menu_anim",
                                 "Shot animation (PLAN) or asset clip (CLIP)"))
-_rows.addParmTemplate(_row_menu("anim_version#", "Version", "LAST", "menu_version",
-                                "LAST follows new publishes, vNNN is frozen"))
+_rows.addParmTemplate(_row_menu("anim_version#", "Version", "last", "menu_version",
+                                "last follows new publishes, vNNN is frozen"))
 _auto = hou.ToggleParmTemplate("target_auto#", "Auto", default_value=True,
                                script_callback=_ROW_CB, script_callback_language=_PY,
                                help="Target = the character's prim found in the input")

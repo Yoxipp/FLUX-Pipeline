@@ -12,7 +12,7 @@ the backend's usd-core when the tests import it). Python 2.7 and 3.
 
   * <source> may be a LAST pointer: its current vNNN is used.
   * Every layer of the source folder (shot stage: entry, casting, animation) is copied
-    next to <output> as <name>_frozen.usda, with each _LAST path replaced by the vNNN it
+    next to <output> as <name>_frozen.usda, with each LAST path (last/<base>_last.usd*) replaced by the vNNN it
     points to right now (customLayerData.flux.target, else its first sublayer) and every
     other path made absolute (UNC), so the copies read the same files from anywhere.
   * Same limit as the freeze at submit (features/render/freeze.py): a LAST read deeper
@@ -28,6 +28,7 @@ import subprocess
 import sys
 
 USD_LAYER_EXTS = (".usd", ".usda", ".usdc")
+LAST_LABEL = "last"   # flux_naming.constants.LAST_LABEL (no FLUX import here)
 
 
 def _numbers(name):
@@ -87,7 +88,10 @@ def norm(path):
 
 
 def is_last(path):
-    return "_LAST" in os.path.splitext(os.path.basename(path))[0]
+    """last/<base>_last<ext> (ADR 0097): the folder and the suffix."""
+    folder = os.path.basename(os.path.dirname(norm(path)))
+    stem = os.path.splitext(os.path.basename(path))[0]
+    return folder == LAST_LABEL and stem.endswith("_" + LAST_LABEL)
 
 
 def last_target(path, Sdf):

@@ -47,10 +47,10 @@ class PublishPhotoshop(unittest.TestCase):
             mock.patch("pathlib.Path.mkdir"),
             mock.patch("features.publisher.publish_layout.reserve_version", return_value=2),
             mock.patch("features.publisher.publish_layout.finalize_rendered_version",
-                       return_value=Path("/proj/dest/X_TEX_HERO_null_LAST.png")),
+                       return_value=Path("/proj/dest/last/proj_char_hero_shading_texture_main_last.png")),
             mock.patch("features.publisher.publish_layout.discard_rendered_version"),
             mock.patch("flux_naming.naming.get_base_name",
-                       return_value="X_TEX_HERO_null"),
+                       return_value="proj_char_hero_shading_texture_main"),
             mock.patch("features.activity.activity_writer.log_publish"),
             mock.patch("features.publisher.modif_log.append_log"),
             mock.patch.object(pe, "_save_active_document", return_value=save_result),
@@ -61,16 +61,16 @@ class PublishPhotoshop(unittest.TestCase):
         for p in ctx:
             p.start()
         try:
-            out = pe.publish_photoshop("PROJ", "X_TEX_HERO_null", ".png", {}, "d", "adam")
+            out = pe.publish_photoshop("proj", "proj_char_hero_shading_texture_main", ".png", {}, "d", "adam")
             saved_to = pe._save_active_document.call_args[0][0]
         finally:
             for p in ctx:
                 p.stop()
         self.assertTrue(out["ok"], out)
-        self.assertEqual(out["path"], str(Path("/proj/dest/X_TEX_HERO_null_LAST.png")))
+        self.assertEqual(out["path"], str(Path("/proj/dest/last/proj_char_hero_shading_texture_main_last.png")))
         self.assertEqual(out["version"], 2)
-        # Photoshop saves the immutable version, not LAST (ADR 0017)
-        self.assertEqual(Path(saved_to), Path("/proj/dest/X_TEX_HERO_null_v002.png"))
+        # Photoshop saves the immutable version vNNN/, not last/ (ADR 0017, 0097)
+        self.assertEqual(Path(saved_to), Path("/proj/dest/v002/proj_char_hero_shading_texture_main_v002.png"))
 
     def test_unsupported_format_fails_fast(self):
         with mock.patch("core.paths.get_project_path", return_value=Path("/proj")):

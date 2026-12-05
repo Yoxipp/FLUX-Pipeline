@@ -18,6 +18,7 @@ from typing import Any, Tuple
 from flux_flows.nodes.common import as_path
 from flux_flows.nodes.contract import NodeError
 from flux_flows.nodes.registry import flow_node, port
+from flux_naming.naming import project_token
 
 VALUE_TYPES = ("str", "int", "float", "bool", "list", "dict", "pattern")
 PATH_RELATIVE_TO = ("project", "absolute")
@@ -168,15 +169,16 @@ def path_(ctx, inputs, params):
 
 # -- data.token_path ----------------------------------------------------------------
 #
-# Mirrors the folder resolution of features/publisher/publish_core.py
-# resolve_publish_path (risk zone: called by every publish, not edited here):
-#   asset = project/<NAME path, or CLASS path/NAME>/<TYPE sub>/<instance lower>
-#   shot  = project/<TYPE_SHOT (or legacy CLASS) template {seq} {shot}>/<instance lower>
-# The publish layout is flat (ADR 0017): no LAST folder, the LAST is the file
-# <publish>/<base>_LAST.<ext> (publish_layout.find_last_file).
+# Same folders as the Publisher (ADR 0097, flux_naming.layout):
+#   entity  = assets/{type}/{name} | shots/[{ep}/]{seq}/{shot}
+#   publish = {entity}/{step}/{task}/{variant}  (holds vNNN/ and last/)
+#   last    = the file last/<base>_last.<ext> points at (publish_layout.find_last_file)
+# The episode of a shot comes from its seq token; task defaults to the step's default task.
 
-def _upper(value: Any) -> str:
-    return "" if value is None else str(value).strip().upper()
+def _token(value: Any) -> str:
+    from flux_naming.naming import format_token
+
+    return "" if value is None else format_token(str(value).strip())
 
 
 def _need(value: str, name: str, mode: str) -> str:
@@ -186,106 +188,95 @@ def _need(value: str, name: str, mode: str) -> str:
 
 
 def _seq_shot(values) -> Tuple[str, str]:
-    """seq and shot; a SHOT token key "SEQ010/SHOT010" gives both."""
-    seq, shot = _upper(values.get("seq")), _upper(values.get("shot")).replace("\\", "/")
-    if "/" in shot:
-        head, _, shot = shot.rpartition("/")
-        seq = seq or head
-    return _need(seq, "seq", "shot"), _need(shot, "shot", "shot")
+    """seq and shot; a shot token key "010/0010" gives both."""
+    seq = _token(values.get("seq"))
+    shot_text = "" if values.get("shot") is None else str(values.get("shot")).strip().replace("\\", "/")
+    if "/" in shot_text:
+        head, _, shot_text = shot_text.rpartition("/")
+        seq = seq or _token(head)
+    return _need(seq, "seq", "shot"), _need(_token(shot_text), "shot", "shot")
 
 
-def _shot_root(tokens, template: str, seq: str, shot: str) -> str:
-    """The shot folder (entity level): its SHOT token, else the template up to {shot}."""
-    found = (tokens.get("SHOT") or {}).get(f"{seq}/{shot}")
-    if found:
-        return found
-    parts = template.replace("\\", "/").split("/")
-    for i, part in enumerate(parts):
-        if "{shot}" in part:
-            return "/".join(parts[: i + 1]).format(seq=seq, shot=shot)
-    return f"shot/{seq}/{shot}"
+def _token_entity(project: Path, tokens, values) -> Tuple[Dict[str, Any], Path]:
+    """(parse_filename-shaped tokens, entity folder) of the node values."""
+    from flux_naming import layout
+    from flux_naming.tokens import ep_of_seq, type_of_name
+
+    mode = str(values.get("mode") or "asset").strip().lower()
+    toks: Dict[str, Any] = {"project": project_token(project), "is_shot": mode == "shot"}
+    if mode == "asset":
+        name = _need(_token(values.get("name")), "name", mode)
+        typ = _token(values.get("type")) or type_of_name(tokens, name) or ""
+        known = type_of_name(tokens, name)
+        if not typ:
+            raise NodeError(f"Asset `{name}` inconnu des tokens : donne son `type`", code="E_PARAM_INVALID")
+        if known and known != typ:
+            raise NodeError(f"L'asset {name} est de type {known}, pas {typ}", code="E_PARAM_INVALID")
+        toks.update(type=typ, name=name)
+        return toks, layout.asset_root(project, typ, name)
+    seq, shot = _seq_shot(values)
+    ep = ep_of_seq(tokens, seq)
+    toks.update(seq=seq, shot=shot, ep=ep or "")
+    return toks, layout.shot_root(project, seq, shot, ep)
 
 
 def _token_folders(project: Path, tokens, values) -> Tuple[Path, Path, str]:
     """(entity folder, publish folder, base name) for the token values."""
-    mode = str(values.get("mode") or "asset").strip().lower()
+    from flux_naming import layout
+    from flux_naming.constants import DEFAULT_VARIANT
+    from flux_naming.naming import build_filename, get_base_name
+    from flux_naming.tokens import default_task
+
+    toks, entity = _token_entity(project, tokens, values)
     level = str(values.get("level") or "publish").strip().lower()
-    instance = str(values.get("instance") or "").strip() or "null"
-    if mode == "asset":
-        cls, name = _upper(values.get("class")), _need(_upper(values.get("name")), "name", mode)
-        name_rel = (tokens.get("NAME") or {}).get(name)
-        if name_rel is None:
-            class_rel = (tokens.get("CLASS") or {}).get(_need(cls, "class", mode))
-            if class_rel is None:
-                raise NodeError(f"Ni token NAME `{name}` ni token CLASS `{cls}` dans le projet",
-                                code="E_PARAM_INVALID")
-            name_rel = f"{class_rel}/{name}"
-        entity = project / name_rel
-        if level == "entity":
-            return entity, entity, ""
-        kind = _need(_upper(values.get("type")), "type", mode)
-        if level == "last":
-            _need(cls, "class", mode)    # the LAST file is named CLASS_TYPE_NAME_instance
-        type_sub = (tokens.get("TYPE") or {}).get(kind) or kind.lower()
-        return entity, entity / type_sub / instance.lower(), "_".join((cls, kind, name, instance))
-    seq, shot = _seq_shot(values)
-    task = _upper(values.get("task")) or _upper(values.get("type"))
-    if level == "entity" and not task:
-        entity = project / _shot_root(tokens, "", seq, shot)
+    if level == "entity":
         return entity, entity, ""
-    task = _need(task, "task", mode)
-    template = (tokens.get("TYPE_SHOT") or {}).get(task) or (tokens.get("CLASS") or {}).get(task)
-    if template is None:
-        raise NodeError(f"Task de plan inconnue : {task} (tokens TYPE_SHOT du projet)", code="E_PARAM_INVALID")
-    try:
-        rel = template.format(seq=seq, shot=shot)
-    except (KeyError, IndexError, ValueError) as exc:
-        raise NodeError(f"Dossier de la task {task} invalide ({template}) : {exc}") from None
-    entity = project / _shot_root(tokens, template, seq, shot)
-    return entity, project / rel / instance.lower(), "_".join((seq, shot, task, instance))
+    mode = "shot" if toks["is_shot"] else "asset"
+    step = _need(_token(values.get("step")), "step", mode)
+    toks.update(step=step, task=_token(values.get("task")) or default_task(tokens, step, toks["is_shot"]),
+                variant=_token(values.get("variant")) or DEFAULT_VARIANT)
+    return entity, layout.variant_dir(project, toks), get_base_name(build_filename(toks))
 
 
 @flow_node("data.token_path", "TokenPath", icon="Waypoints",
-           outputs=[port("path", "path", "Chemin resolu (dossier du publish, fichier LAST ou dossier de l'entite)",
-                         "Resolved path (publish folder, LAST file or entity folder)",
-                         "D:/FLUX/DOSSIER_PROJETS/DEMO/assets/chara/HERO/mod/null"),
+           outputs=[port("path", "path", "Chemin resolu (dossier du publish, fichier last ou dossier de l'entite)",
+                         "Resolved path (publish folder, last file or entity folder)",
+                         "D:/FLUX/DOSSIER_PROJETS/demo/assets/char/hero/geo/modeling/main"),
                     port("dir", "dir", "Le meme chemin si c'est un dossier existant, sinon vide",
                          "The same path when it is an existing folder, else empty"),
                     port("exists", "bool", "Le chemin existe", "The path exists", True)],
-           params=[port("mode", "str", "asset (classe, nom, type) ou shot (sequence, plan, task) : change les "
-                        "entrees du node", "asset (class, name, type) or shot (sequence, shot, task): changes the "
-                        "inputs of the node", "asset", default="asset", choices=TOKEN_PATH_MODES,
-                        labels={"asset": ("Asset (classe, nom, type)", "Asset (class, name, type)"),
-                                "shot": ("Shot (sequence, plan, task)", "Shot (sequence, shot, task)")}),
-                   port("project", "str", "Projet (vide : celui du flow)", "Project (empty: the flow's one)", "DEMO"),
-                   port("class", "str", "Classe de l'asset (token CLASS : CHAR, PROPS...)",
-                        "Asset class (CLASS token: CHAR, PROPS...)", "CHAR", tokens="CLASS", when={"mode": ["asset"]}),
-                   port("name", "str", "Nom de l'asset (token NAME)", "Asset name (NAME token)", "HERO",
-                        tokens="NAME", when={"mode": ["asset"]}),
-                   port("type", "str", "Type / departement de l'asset (token TYPE : MOD, RIG...)",
-                        "Asset type / department (TYPE token: MOD, RIG...)", "MOD", tokens="TYPE",
+           params=[port("mode", "str", "asset (type, nom) ou shot (sequence, plan) : change les entrees du node",
+                        "asset (type, name) or shot (sequence, shot): changes the inputs of the node", "asset",
+                        default="asset", choices=TOKEN_PATH_MODES,
+                        labels={"asset": ("Asset (type, nom)", "Asset (type, name)"),
+                                "shot": ("Shot (sequence, plan)", "Shot (sequence, shot)")}),
+                   port("project", "str", "Projet (vide : celui du flow)", "Project (empty: the flow's one)", "demo"),
+                   port("type", "str", "Type de l'asset (token type : char, props...) ; vide : celui du nom",
+                        "Asset type (type token: char, props...); empty: the name's one", "char", tokens="type",
                         when={"mode": ["asset"]}),
-                   port("seq", "str", "Sequence (token SEQ)", "Sequence (SEQ token)", "SEQ010", tokens="SEQ",
+                   port("name", "str", "Nom de l'asset (token name)", "Asset name (name token)", "hero",
+                        tokens="name", when={"mode": ["asset"]}),
+                   port("seq", "str", "Sequence (token seq)", "Sequence (seq token)", "010", tokens="seq",
                         when={"mode": ["shot"]}),
-                   port("shot", "str", "Plan (token SHOT, SEQ010/SHOT010 accepte)",
-                        "Shot (SHOT token, SEQ010/SHOT010 accepted)", "SHOT010", tokens="SHOT",
-                        when={"mode": ["shot"]}),
-                   port("task", "str", "Task / departement du plan (token TYPE_SHOT : ANIM, LAYOUT...)",
-                        "Shot task / department (TYPE_SHOT token: ANIM, LAYOUT...)", "ANIM",
-                        tokens="TYPE_SHOT", when={"mode": ["shot"]}),
-                   port("instance", "str", "Instance (null par defaut)", "Instance (null by default)", "null",
-                        default="null", tokens="INSTANCE"),
-                   port("level", "str", "publish (dossier du publish), last (fichier LAST) ou entity "
+                   port("shot", "str", "Plan (token shot, 010/0010 accepte)",
+                        "Shot (shot token, 010/0010 accepted)", "0010", tokens="shot", when={"mode": ["shot"]}),
+                   port("step", "str", "Step (token step ou step_shot : geo, rig, anim...)",
+                        "Step (step or step_shot token: geo, rig, anim...)", "geo"),
+                   port("task", "str", "Task (vide : la task par defaut du step)",
+                        "Task (empty: the step's default task)", "modeling"),
+                   port("variant", "str", "Variante (main par defaut)", "Variant (main by default)", "main",
+                        default="main"),
+                   port("level", "str", "publish (dossier du publish), last (fichier last) ou entity "
                         "(dossier de l'asset ou du plan)",
-                        "publish (publish folder), last (LAST file) or entity (asset or shot folder)", "publish",
+                        "publish (publish folder), last (last file) or entity (asset or shot folder)", "publish",
                         default="publish", choices=TOKEN_PATH_LEVELS),
-                   port("ext", "str", "Format du LAST (level last ; vide : le premier trouve)",
-                        "Format of the LAST (level last; empty: the first found)", "usd", when={"level": ["last"]})],
+                   port("ext", "str", "Format du last (level last ; vide : le premier trouve)",
+                        "Format of the last (level last; empty: the first found)", "usd", when={"level": ["last"]})],
            shelf=19, aliases=["tokens", "chemin tokens", "publish path", "chemin publish", "dossier publish"],
-           doc_fr="Compose un chemin du projet avec les tokens (classe, nom, type, sequence, plan...), comme le "
-                  "Publisher : dossier du publish, fichier LAST ou dossier de l'entite. Lecture.",
-           doc_en="Builds a project path from the tokens (class, name, type, sequence, shot...), like the "
-                  "Publisher: publish folder, LAST file or entity folder. Read only.")
+           doc_fr="Compose un chemin du projet avec les tokens (type, nom, sequence, plan, step, task, variante), "
+                  "comme le Publisher : dossier du publish, fichier last ou dossier de l'entite. Lecture.",
+           doc_en="Builds a project path from the tokens (type, name, sequence, shot, step, task, variant), like the "
+                  "Publisher: publish folder, last file or entity folder. Read only.")
 def token_path(ctx, inputs, params):
     from core import tokens_store as token_store
 
@@ -302,16 +293,15 @@ def token_path(ctx, inputs, params):
     level = str(values.get("level") or "publish").strip().lower()
     path = entity if level == "entity" else folder
     if level == "last":
+        from features.publisher import last_pointer
         from features.publisher.publish_layout import find_last_file
 
-        ext = str(values.get("ext") or "").strip().lstrip(".")
+        ext = str(values.get("ext") or "").strip().lstrip(".").lower()
         found = find_last_file(folder, base, ext or None)
         if found is not None:
             path = Path(found)
         elif ext:
-            from core.constants import ACTIVE_VERSION_LABEL
-
-            path = folder / f"{base}_{ACTIVE_VERSION_LABEL}.{ext}"
+            path = last_pointer.last_path(folder, base, f".{ext}")
         else:
             return {"path": "", "dir": "", "exists": False}
     return {"path": _posix(path), "dir": _posix(path) if path.is_dir() else "", "exists": path.exists()}
@@ -450,14 +440,16 @@ async def context(ctx, inputs, params):
 _INFO_OUTS = (
     ("mode", "str", "asset ou shot (vide si le nom n'est pas un nom FLUX)", "asset or shot (empty when the name is "
      "not a FLUX name)", "asset"),
-    ("task", "str", "Task / departement (token TYPE : RIG, MOD, ANIM...)", "Task / department (TYPE token)", "RIG"),
-    ("class", "str", "Classe de l'asset (CHAR...), vide en shot", "Asset class (CHAR...), empty for a shot", "CHAR"),
-    ("asset", "str", "Nom de l'asset (HERO...), vide en shot", "Asset name (HERO...), empty for a shot", "HERO"),
-    ("seq", "str", "Sequence, vide en asset", "Sequence, empty for an asset", "SEQ010"),
-    ("shot", "str", "Plan, vide en asset", "Shot, empty for an asset", "SHOT010"),
-    ("instance", "str", "Instance (asset) ou variante (shot)", "Instance (asset) or variant (shot)", "null"),
+    ("type", "str", "Type de l'asset (char...), vide en shot", "Asset type (char...), empty for a shot", "char"),
+    ("name", "str", "Nom de l'asset (hero...), vide en shot", "Asset name (hero...), empty for a shot", "hero"),
+    ("ep", "str", "Episode (vide sans episode)", "Episode (empty without episodes)", ""),
+    ("seq", "str", "Sequence, vide en asset", "Sequence, empty for an asset", "010"),
+    ("shot", "str", "Plan, vide en asset", "Shot, empty for an asset", "0010"),
+    ("step", "str", "Step (rig, geo, anim...)", "Step (rig, geo, anim...)", "rig"),
+    ("task", "str", "Task (rigging, blocking...)", "Task (rigging, blocking...)", "rigging"),
+    ("variant", "str", "Variante (main...)", "Variant (main...)", "main"),
     ("soft", "str", "Logiciel du publish", "Software of the publish", "maya"),
-    ("project", "str", "Projet", "Project", "DEMO"),
+    ("project", "str", "Projet", "Project", "demo"),
     ("user", "str", "Artiste", "Artist", "ADAM"),
     ("version", "int", "Version ecrite (vide avant le publish)", "Version written (empty before the publish)", 3),
     ("file_type", "str", "Type de fichier (scene, usd, cache, image...)", "File type (scene, usd, cache, image...)",
@@ -470,16 +462,16 @@ _INFO_OUTS = (
            inputs=[port("infos", "any", "La sortie infos de PublishRequest ou OnPublish (ou un publish)",
                         "The infos output of PublishRequest or OnPublish (or a publish)", required=True)],
            outputs=[port(n, t, fr, en, ex) for n, t, fr, en, ex in _INFO_OUTS],
-           shelf=8, aliases=["infos publish", "publish infos", "task", "shot", "asset", "champs"],
-           doc_fr="Eclate les infos d'un publish (PublishRequest, OnPublish) en champs : mode, task, asset ou "
-                  "sequence et plan, instance, logiciel, projet, artiste, version. Lecture.",
-           doc_en="Splits the infos of a publish (PublishRequest, OnPublish) into fields: mode, task, asset or "
-                  "sequence and shot, instance, soft, project, artist, version. Read only.")
+           shelf=8, aliases=["infos publish", "publish infos", "step", "task", "shot", "asset", "champs"],
+           doc_fr="Eclate les infos d'un publish (PublishRequest, OnPublish) en champs : mode, type et nom de "
+                  "l'asset ou sequence et plan, step, task, variante, logiciel, projet, artiste, version. Lecture.",
+           doc_en="Splits the infos of a publish (PublishRequest, OnPublish) into fields: mode, asset type and name "
+                  "or sequence and shot, step, task, variant, soft, project, artist, version. Read only.")
 def publish_infos(ctx, inputs, params):
     from flux_flows.nodes.flux import PUBLISH_INFO_KEYS, publish_infos as build
 
     value = inputs.get("infos")
-    if isinstance(value, dict) and "mode" in value and "task" in value:
+    if isinstance(value, dict) and "mode" in value and "step" in value:
         infos = value
     elif isinstance(value, dict) and value.get("path"):          # a publish record
         infos = build(value.get("file") or value["path"], path=value["path"], user=value.get("user") or "",

@@ -4,68 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.constants import JSON_MODIF_LOG
 from core.paths import is_subpath
-from core.project_setup import is_setup_rel
 from features.publisher.modif_log import get_logs_for_file, read_logs
 from flux_naming.naming import get_base_name
 from core.logger import get_logger
 
 log = get_logger(__name__)
-
-_EXCLUDED_NAMES = {JSON_MODIF_LOG}
-
-
-def list_files(
-    project_path: Path,
-    class_filter: str | None = None,
-    type_filter: str | None = None,
-    name_filter: str | None = None,
-    last_only: bool = False,
-) -> list[Path]:
-    """Return all publishable files under *project_path*, sorted alphabetically.
-
-    Excludes modif_logs.json and any .json file.
-    Each returned path is validated to be inside *project_path*.
-    """
-    project_path = project_path.resolve()
-    results: list[Path] = []
-
-    try:
-        for p in project_path.rglob("*"):
-            if not p.is_file():
-                continue
-            if p.suffix.lower() == ".json":
-                continue
-            if is_setup_rel(p.relative_to(project_path).as_posix()):
-                continue                         # _flux_setup/ (Production thumbnails...)
-            if p.name in _EXCLUDED_NAMES:
-                continue
-            if not is_subpath(p.resolve(), project_path):
-                continue
-
-            name = p.name
-            if last_only and "_LAST." not in name:
-                continue
-
-            if class_filter or type_filter or name_filter:
-                from flux_naming.naming import parse_filename
-                parsed = parse_filename(name)
-                if parsed is None:
-                    continue
-                if class_filter and parsed.get("CLASS", "").upper() != class_filter.upper():
-                    continue
-                if type_filter and parsed.get("TYPE", "").upper() != type_filter.upper():
-                    continue
-                if name_filter and parsed.get("NAME", "").upper() != name_filter.upper():
-                    continue
-
-            results.append(p)
-    except OSError as e:
-        log.warning("list_files error at %s: %s", project_path, e)
-
-    return sorted(results, key=lambda p: p.name.lower())
-
 
 def list_folders(project_path: Path, parent_rel: str = "") -> list[str]:
     """Return immediate subdirectory names under project_path/parent_rel.

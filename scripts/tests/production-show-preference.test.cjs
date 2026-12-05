@@ -3,15 +3,8 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const ts = require('typescript')
-const cache = {}
-function load(name) {
-  if (cache[name]) return cache[name]
-  const source = fs.readFileSync(path.join(__dirname, '../../app/src/pages/Production', name + '.ts'), 'utf8')
-  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
-  const mod = { exports: {} }
-  new Function('exports', 'require', 'module', compiled)(mod.exports, n => n.startsWith('./') ? load(n.slice(2)) : require(n), mod)
-  return cache[name] = mod.exports
-}
+const { loadSrc } = require('./_ts_loader.cjs')
+const load = name => loadSrc('pages/Production/' + name)
 
 const prefs = load('showPreference')
 const values = new Map()

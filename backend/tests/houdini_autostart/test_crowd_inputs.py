@@ -157,15 +157,15 @@ class CrowdShots(unittest.TestCase):
             project = Path(d) / "P"
             project.mkdir()
             tokens = naming_tokens.build_default_tokens()
-            tokens["SHOT"] = {"SEQ001/SHOT010": "seq/SEQ001/SHOT010", "SEQ002/SHOT020": "seq/SEQ002/SHOT020"}
+            tokens["shot"] = {"001/0010": {}, "002/0020": {}}
             tok.save_tokens(project, tokens)
             with mock.patch("core.paths.get_project_path", return_value=project):
                 res = asyncio.run(dcc_router.houdini_crowd_shots("P"))
-        self.assertEqual(res["shots"], [{"seq": "SEQ001", "shot": "SHOT010"}, {"seq": "SEQ002", "shot": "SHOT020"}])
+        self.assertEqual(res["shots"], [{"seq": "001", "shot": "0010"}, {"seq": "002", "shot": "0020"}])
         self.assertIn("/dcc/houdini/crowd/shots", flux_crowd_hda.MODULE_FUNCTIONS)
 
     def test_shot_folders_without_token_are_listed(self) -> None:
-        # 2026-09-26: shot folders made by hand (no SHOT token) left the menu empty.
+        # 2026-09-26: shot folders made by hand (no shot token) left the menu empty.
         import asyncio
         from unittest import mock
 
@@ -174,12 +174,12 @@ class CrowdShots(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             project = Path(d) / "P"
-            (project / "shot" / "SEQ010" / "SHOT0010").mkdir(parents=True)
+            (project / "shots" / "010" / "0010").mkdir(parents=True)
             tok.save_tokens(project, naming_tokens.build_default_tokens())
             with mock.patch("core.paths.get_project_path", return_value=project):
                 res = asyncio.run(dcc_router.houdini_crowd_shots("P"))
-            self.assertIn("SEQ010/SHOT0010", tok.load_tokens(project)["SHOT"])
-        self.assertEqual(res["shots"], [{"seq": "SEQ010", "shot": "SHOT0010"}])
+            self.assertIn("010/0010", tok.load_tokens(project)["shot"])
+        self.assertEqual(res["shots"], [{"seq": "010", "shot": "0010"}])
 
     def test_empty_answers_are_not_cached(self) -> None:
         ns: dict = {}

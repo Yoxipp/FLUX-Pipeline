@@ -3,7 +3,7 @@
 #
 # Two halves: run_collect() executes INSIDE Maya (maya.cmds) and writes a JSON
 # envelope; collect_layout() runs in the hub and drives it over the commandPort.
-# The assembly is expected as imported by FLUX: transforms |<ASM>|<CLASS>|<INSTANCE>.
+# The assembly is expected as imported by FLUX: transforms |<assembly>|<type>|<instance>.
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def _short(node: str) -> str:
 
 
 def collect_in_maya(name: str) -> dict:
-    """{"placements": {"CLASS/INSTANCE": [16 floats]}, "root"} (inside Maya)."""
+    """{"placements": {"<group>/<instance>": [16 floats]}, "root"} (inside Maya)."""
     import maya.cmds as cmds
 
     roots = cmds.ls(name, f"*:{name}", type="transform", long=True) or []

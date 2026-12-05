@@ -19,14 +19,14 @@ _LEAF = '#usda 1.0\n(\n    defaultPrim = "A"\n)\ndef Xform "A" {}\n'
 
 
 def _publish(folder: Path, base: str, ver: int) -> Path:
-    folder.mkdir(parents=True, exist_ok=True)
-    version = folder / f"{base}_v{ver:03d}.usda"
+    version = lp.version_file(folder, base, ver, ".usda")
+    version.parent.mkdir(parents=True, exist_ok=True)
     version.write_text(_LEAF, encoding="utf-8")
     return lp.write_last(folder, base, ".usda", version, ver, lp.MODE_LAYER, user="t")
 
 
 class BladeScript(unittest.TestCase):
-    """Shot stage version folder: entry -> dept LAST + ./casting (-> asset LAST)."""
+    """Shot stage version folder: entry -> dept last/ + ./casting (-> asset last/)."""
 
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
@@ -35,56 +35,57 @@ class BladeScript(unittest.TestCase):
         self.asset_dir = self.root / "asset"
         _publish(self.dept_dir, "anim", 1)
         _publish(self.asset_dir, "tree", 1)
-        self.stage = self.root / "SH_v001"
-        self.stage.mkdir()
-        casting = Sdf.Layer.CreateNew(str(self.stage / "SH_casting.usda"))
+        self.stage_dir = self.root / "stage"
+        self.stage = self.stage_dir / "v001"
+        self.stage.mkdir(parents=True)
+        casting = Sdf.Layer.CreateNew(str(self.stage / "sh_casting.usda"))
         prim = Sdf.PrimSpec(casting, "tree_01", Sdf.SpecifierDef)
-        prim.referenceList.prependedItems = [Sdf.Reference("../asset/tree_LAST.usda")]
+        prim.referenceList.prependedItems = [Sdf.Reference("../../asset/last/tree_last.usda")]
         casting.Save()
-        entry = Sdf.Layer.CreateNew(str(self.stage / "SH.usda"))
-        entry.subLayerPaths[:] = ["../anim/anim_LAST.usda", "./SH_casting.usda"]
+        entry = Sdf.Layer.CreateNew(str(self.stage / "sh.usda"))
+        entry.subLayerPaths[:] = ["../../anim/last/anim_last.usda", "./sh_casting.usda"]
         entry.Save()
         self.job = self.root / "render" / "v001" / "_job"
         self.job.mkdir(parents=True)
-        self.out = self.job / "SH_frozen.usda"
+        self.out = self.job / "sh_frozen.usda"
 
     def test_reads_the_last_of_render_start(self):
         # Published after the click, before the job starts: the render must read it.
         _publish(self.dept_dir, "anim", 2)
-        result = blade.freeze(str(self.stage / "SH.usda"), str(self.out))
+        result = blade.freeze(str(self.stage / "sh.usda"), str(self.out))
         self.assertEqual(result["warnings"], [])
         entry = Sdf.Layer.FindOrOpen(str(self.out))
-        self.assertTrue(entry.subLayerPaths[0].endswith("anim/anim_v002.usda"), list(entry.subLayerPaths))
-        self.assertTrue(entry.subLayerPaths[1].endswith("_job/SH_casting_frozen.usda"))
+        self.assertTrue(entry.subLayerPaths[0].endswith("anim/v002/anim_v002.usda"), list(entry.subLayerPaths))
+        self.assertTrue(entry.subLayerPaths[1].endswith("_job/sh_casting_frozen.usda"))
         self.assertTrue(entry.customLayerData["flux"]["frozen"])
-        casting = Sdf.Layer.FindOrOpen(str(self.job / "SH_casting_frozen.usda"))
+        casting = Sdf.Layer.FindOrOpen(str(self.job / "sh_casting_frozen.usda"))
         ref = casting.GetPrimAtPath("/tree_01").referenceList.prependedItems[0]
-        self.assertTrue(ref.assetPath.endswith("asset/tree_v001.usda"))
+        self.assertTrue(ref.assetPath.endswith("asset/v001/tree_v001.usda"))
         layers, _assets, unresolved = UsdUtils.ComputeAllDependencies(str(self.out))
-        self.assertFalse([l for l in layers if "_LAST" in l.identifier])
+        self.assertFalse([l for l in layers if blade.is_last(l.realPath or l.identifier)])
         self.assertEqual(list(unresolved), [])
         # Sources untouched: the stage version keeps following LAST.
-        source = Sdf.Layer.FindOrOpen(str(self.stage / "SH.usda"))
-        self.assertIn("anim_LAST", source.subLayerPaths[0])
+        source = Sdf.Layer.FindOrOpen(str(self.stage / "sh.usda"))
+        self.assertTrue(source.subLayerPaths[0].endswith("last/anim_last.usda"))
 
     def test_drive_letter_case_does_not_matter(self):
         # Houdini's pxr 0.24 computes "c:/..." paths: the casting must still be copied and frozen.
-        src = str(self.stage / "SH.usda")
+        src = str(self.stage / "sh.usda")
         blade.freeze(src[0].swapcase() + src[1:], str(self.out))
-        self.assertTrue((self.job / "SH_casting_frozen.usda").is_file())
+        self.assertTrue((self.job / "sh_casting_frozen.usda").is_file())
 
     def test_source_last_pointer_uses_its_target(self):
-        last = lp.write_last(self.root, "SH", ".usda", self.stage, 1, lp.MODE_LAYER, user="t",
-                             layer_target="SH_v001/SH.usda")
+        last = lp.write_last(self.stage_dir, "sh", ".usda", self.stage, 1, lp.MODE_LAYER, user="t",
+                             layer_target="v001/sh.usda")
         result = blade.freeze(str(last), str(self.out))
-        self.assertTrue(result["source"].endswith("SH_v001/SH.usda"))
-        self.assertTrue((self.job / "SH_casting_frozen.usda").is_file())
+        self.assertTrue(result["source"].endswith("stage/v001/sh.usda"))
+        self.assertTrue((self.job / "sh_casting_frozen.usda").is_file())
 
     def test_deeper_last_is_a_warning(self):
-        deep = self.dept_dir / "anim_v001.usda"
-        deep.write_text('#usda 1.0\n(\n    subLayers = [@../asset/tree_LAST.usda@]\n)\n', encoding="utf-8")
-        result = blade.freeze(str(self.stage / "SH.usda"), str(self.out))
-        self.assertTrue(any("tree_LAST" in w for w in result["warnings"]))
+        deep = self.dept_dir / "v001" / "anim_v001.usda"
+        deep.write_text('#usda 1.0\n(\n    subLayers = [@../../asset/last/tree_last.usda@]\n)\n', encoding="utf-8")
+        result = blade.freeze(str(self.stage / "sh.usda"), str(self.out))
+        self.assertTrue(any("last/tree_last.usda" in w.replace("\\", "/") for w in result["warnings"]))
 
     def test_missing_source_fails_the_task(self):
         with mock.patch("builtins.print"):
@@ -192,8 +193,6 @@ class RouterWiring(unittest.TestCase):
         self.stage = self.tmp / "stage" / "SQ01_SH010.usda"
         self.stage.parent.mkdir()
         self.stage.write_text(_LEAF, encoding="utf-8")
-        self.shot_folder = self.tmp / "shot"
-        self.shot_folder.mkdir()
         from features.usd_assembler import shot_stage
         patches = [
             mock.patch.object(render.project_utils, "project_exists", return_value=True),
@@ -207,7 +206,6 @@ class RouterWiring(unittest.TestCase):
             mock.patch.dict("os.environ", {"TRACTOR_ENGINE": ""}),
             mock.patch.object(shot_stage, "load_project_production", return_value=({}, False)),
             mock.patch.object(shot_stage, "read_frame_range", return_value=(1, 10)),
-            mock.patch.object(shot_stage, "shot_dir", return_value=self.shot_folder),
         ]
         for p in patches:
             p.start()
@@ -218,7 +216,7 @@ class RouterWiring(unittest.TestCase):
 
     def _submit(self, **body) -> tuple[dict, str]:
         with self.live as live, self.frozen as frozen:
-            r = self.client.post("/render/submit", json={"project": "P", "seq": "sq01", "shot": "sh010", **body})
+            r = self.client.post("/render/submit", json={"project": "P", "seq": "010", "shot": "0010", **body})
             self.calls = (live.call_count, frozen.call_count)
         self.assertEqual(r.status_code, 200, r.text)
         job = Path(r.json()["output"]) / "_job"
@@ -228,7 +226,7 @@ class RouterWiring(unittest.TestCase):
         body, alf = self._submit(start_at="2026-10-24T02:00")
         self.assertEqual(self.calls, (1, 0))
         self.assertEqual(body["freeze_when"], "start")
-        self.assertTrue(body["usd"].endswith("_job/SQ01_SH010_frozen.usda"))
+        self.assertTrue(body["usd"].endswith("_sq010_sh0010_frozen.usda"), body["usd"])
         self.assertTrue((Path(body["output"]) / "_job" / "flux_freeze_at_start.py").is_file())
         self.assertIn("gel au demarrage", alf)
         self.assertIn('"frozen": "start"', alf)
@@ -250,7 +248,7 @@ class RouterWiring(unittest.TestCase):
         self.assertNotIn("gel au demarrage", alf)
 
     def test_bad_freeze_when_is_400(self):
-        r = self.client.post("/render/submit", json={"project": "P", "seq": "sq01", "shot": "sh010",
+        r = self.client.post("/render/submit", json={"project": "P", "seq": "010", "shot": "0010",
                                                       "start_at": "2026-10-24T02:00", "freeze_when": "later"})
         self.assertEqual(r.status_code, 400)
 

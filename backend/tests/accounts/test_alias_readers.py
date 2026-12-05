@@ -82,17 +82,17 @@ class AliasReaderTests(unittest.TestCase):
         self.assertFalse(cal._same("OLD", "BOB"))
 
     def test_production_assignee_resolved_on_a_copy(self):
-        doc = {"shots": [{"locked": {"by": "OLD"}, "task_details": {
-            "ANIM": {"assignee": "OLD, BOB",
+        doc = {"shots": [{"locked": {"by": "OLD"}, "step_details": {
+            "anim": {"assignee": "OLD, BOB",
                      "comments": [{"author": "OLD"}], "retakes": [{"author": "OLD"}]}}}],
                "assets": []}
         out = resolve_production_doc(doc)
-        detail = out["shots"][0]["task_details"]["ANIM"]
+        detail = out["shots"][0]["step_details"]["anim"]
         self.assertEqual(detail["assignee"], "NEW, BOB")
         self.assertEqual(detail["comments"][0]["author"], "NEW")
         self.assertEqual(detail["retakes"][0]["author"], "NEW")
         self.assertEqual(out["shots"][0]["locked"]["by"], "NEW")
-        self.assertEqual(doc["shots"][0]["task_details"]["ANIM"]["assignee"], "OLD, BOB")
+        self.assertEqual(doc["shots"][0]["step_details"]["anim"]["assignee"], "OLD, BOB")
 
 
 if __name__ == "__main__":

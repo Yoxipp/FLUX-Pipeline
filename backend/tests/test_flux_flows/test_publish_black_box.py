@@ -55,9 +55,11 @@ class PublishBlackBox(unittest.TestCase):
         return asyncio.run(scenario())
 
     def test_publish_maya_flow_calls_the_runner_in_a_thread(self) -> None:
-        last = self.project / "publish" / "CHAR_MODEL_chair_null_LAST.ma"
-        (self.project / "publish" / "CHAR_MODEL_chair_null_v003.ma").write_text("x")
-        last.write_text("x")
+        last = self.project / "publish" / "last" / "demo_char_chair_geo_modeling_main_last.ma"
+        ver = self.project / "publish" / "v003" / "demo_char_chair_geo_modeling_main_v003.ma"
+        for p in (last, ver):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("x")
         seen = {}
 
         def runner(**kwargs):
@@ -72,13 +74,13 @@ class PublishBlackBox(unittest.TestCase):
                     mock.patch("core.dcc_instances.resolve_port", return_value=srv.port), \
                     mock.patch("flux_actions.runner.run_maya_publish_action", side_effect=runner):
                 rec, outputs = self._run(_shipped("publish_maya"),
-                                         {"name": "CHAR_MODEL_chair_null", "format": ".ma", "description": "retopo"})
+                                         {"name": "demo_char_chair_geo_modeling_main", "format": ".ma", "description": "retopo"})
         finally:
             restore_modules(saved)
         self.assertEqual(rec["status"], "ok", rec.get("error"))
         self.assertTrue(seen["thread"].startswith("flux-flows"), seen["thread"])
         self.assertEqual((seen["base_name"], seen["extension"], seen["port"], seen["description"], seen["user"]),
-                         ("CHAR_MODEL_chair_null", ".ma", srv.port, "retopo", "ADAM"))
+                         ("demo_char_chair_geo_modeling_main", ".ma", srv.port, "retopo", "ADAM"))
         self.assertEqual(outputs, {"path": str(last), "version": 3, "files": [str(last)], "warnings": []})
 
     def test_houdini_session_on_another_instance_is_refused(self) -> None:
@@ -92,7 +94,7 @@ class PublishBlackBox(unittest.TestCase):
                                                                  "format": ".abc"})
             runner.assert_not_called()
             self.assertIn("publie dans le Houdini choisi", rec["nodes"]["pub"]["error"])
-            runner.return_value = {"ok": True, "path": str(self.project / "publish" / "FX_cache_LAST.abc"),
+            runner.return_value = {"ok": True, "path": str(self.project / "publish" / "last" / "demo_sq010_sh0010_fx_cache_main_last.abc"),
                                    "version": 7}
             with mock.patch("core.dcc_instances.resolve_port", return_value=srv.port):
                 rec, outputs = self._run(_shipped("publish_houdini"), {"name": "cache", "node": "/out/cache",
@@ -105,20 +107,21 @@ class PublishBlackBox(unittest.TestCase):
 
     def test_dry_run_computes_the_destination_and_writes_nothing(self) -> None:
         hou = FakeHou()
-        (self.project / "publish" / "FX_SIM_smoke_null_v001.abc").write_text("x")
+        (self.project / "publish" / "v001").mkdir()
+        (self.project / "publish" / "v001" / "demo_sq010_sh0010_fx_sim_smoke_v001.abc").write_text("x")
         with FakeHttp(hou.run) as srv, \
                 mock.patch.object(primitives, "scan_ports", return_value=[{"port": srv.port, "pid": 1}]), \
                 mock.patch("core.dcc_instances.resolve_port", return_value=srv.port), \
                 mock.patch("features.publisher.publish_core.resolve_publish_path",
                            return_value=self.project / "publish"), \
                 mock.patch("flux_actions.runner.run_houdini_publish_action") as runner:
-            rec, outputs = self._run(_shipped("publish_houdini"), {"name": "FX_SIM_smoke_null", "format": ".abc"},
+            rec, outputs = self._run(_shipped("publish_houdini"), {"name": "demo_sq010_sh0010_fx_sim_smoke", "format": ".abc"},
                                      mode="dry")
         runner.assert_not_called()
         self.assertEqual(rec["status"], "ok", rec.get("error"))
         line = [r for r in rec["report"] if r.get("kind") == "publish"][0]
-        self.assertIn("publierait FX_SIM_smoke_null v002", line["text_fr"])
-        self.assertTrue(line["path"].endswith("FX_SIM_smoke_null_v002.abc"))
+        self.assertIn("publierait demo_sq010_sh0010_fx_sim_smoke v002", line["text_fr"])
+        self.assertEqual(Path(line["path"]), self.project / "publish" / "v002" / "demo_sq010_sh0010_fx_sim_smoke_v002.abc")
 
 
 if __name__ == "__main__":

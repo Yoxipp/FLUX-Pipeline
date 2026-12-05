@@ -361,9 +361,11 @@ def _submit(body: SubmitBody, user: str) -> dict:
         if not usd.is_file():
             raise HTTPException(status_code=404, detail=f"USD introuvable : {usd}")
         frozen = freeze.freeze_usd(usd, freeze=do_freeze and not at_start)
-        name, folder, rng = usd.stem.replace("_LAST", ""), usd.parent, _usd_range(usd)
+        from flux_naming.naming import get_base_name
+
+        name, folder, rng = get_base_name(usd.name), freeze.usd_render_folder(usd), _usd_range(usd)
     if body.seq and body.shot:
-        seq, shot = body.seq.upper(), body.shot.upper()
+        seq, shot = body.seq, body.shot
         if not body.usd_path:
             try:
                 if at_start:
@@ -372,8 +374,8 @@ def _submit(body: SubmitBody, user: str) -> dict:
                     frozen = freeze.freeze_shot(root, seq, shot, user=user, freeze=do_freeze)
             except FileNotFoundError as exc:
                 raise HTTPException(status_code=404, detail=str(exc))
-        name = shot_stage.entity(seq, shot)
-        folder = shot_stage.shot_dir(root, seq, shot)
+        name = shot_stage.render_name(shot_stage.stage_base(root, seq, shot))
+        folder = freeze.shot_render_folder(root, seq, shot)
         production, _ = shot_stage.load_project_production(root)
         rng = shot_stage.read_frame_range(production, seq, shot) or rng
 

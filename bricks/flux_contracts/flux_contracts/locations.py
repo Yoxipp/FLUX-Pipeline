@@ -59,7 +59,7 @@ LAST = Version(None)
 
 @dataclass(frozen=True, slots=True)
 class Traits:
-    """What is asked for on an entity: ``step``, ``instance``, ``format``... (str -> str)."""
+    """What is asked for on an entity: ``step``, ``task``, ``variant``, ``format``... (str -> str)."""
 
     values: Mapping[str, str] = field(default_factory=dict)
 

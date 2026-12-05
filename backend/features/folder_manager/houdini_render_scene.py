@@ -1,6 +1,6 @@
 # houdini_render_scene.py — the default render scene of a sequence, shipped by FLUX.
 #
-# <SEQ>/usd/lighting/<SEQ>_render.hip (.hiplc / .hipnc per licence), made in an ISOLATED
+# shots/[<ep>/]<seq>/<seq>_render.hip (.hiplc / .hipnc per licence), made in an ISOLATED
 # hython (never the artist's session: creating a usdrender ROP in a live Houdini crashed it
 # once, ADR 0021).
 #
@@ -10,11 +10,11 @@
 # renderpass). FLUX only adds:
 #   * FLUX Sequence (settings, top of the tree, feeds STRUCTURE): the number of shot
 #     blocks; "Appliquer" copies the last block, shifted like the others, never deletes;
-#   * per shot block, the render chain CRYPTO_SHOTnnn -> RENDER_SETTINGS_SHOTnnn ->
-#     FLUX_RENDER_SHOTnnn (copied from shot 1's; shot 1 keeps the maintainer's chain after the
-#     switch) and its ROP /out/RENDER_<SEQ>_SHOTnnn;
+#   * per shot block, the render chain crypto_shotnnn -> render_settings_shotnnn ->
+#     flux_render_shotnnn (copied from block 1's; block 1 keeps the maintainer's chain after
+#     the switch) and its ROP /out/render_<seq>_shotnnn (node names lowercase, ADR 0097);
 #   * the project resolution on every Render Settings, the sequence name on the ROPs.
-# The shot blocks are slots (SHOT001, SHOT002...): the artist puts a FLUX Shot Import at
+# The shot blocks are slots (shot001, shot002...): the artist puts a FLUX Shot Import at
 # the top of a branch to load a shot, FLUX Render follows it.
 #
 # The scene opens on the Solaris desktop, network editor in /stage (hou.session).
@@ -27,12 +27,10 @@ import threading
 from pathlib import Path
 
 from core.logger import get_logger
-from features.folder_manager.houdini_scene_template import (
-    LIGHTING_SUBDIR,
-    USD_SUBDIR,
-    _run_offline,
-    existing_hip,
-)
+from core.tokens_store import load_tokens
+from features.folder_manager.houdini_scene_template import _run_offline, existing_hip
+from flux_naming.layout import seq_root
+from flux_naming.tokens import ep_of_seq
 
 log = get_logger(__name__)
 
@@ -40,8 +38,8 @@ DEFAULT_RESOLUTION = (1920, 1080)
 # the maintainer's render scene (ADR 0037), copied as the start of every sequence render scene.
 TEMPLATE = (Path(__file__).parent.parent.parent / "resources" / "scenes" / "houdini"
             / "flux_template_sequence_render.hip")
-# The template's own sequence name (its /out ROPs), renamed to the real sequence.
-TEMPLATE_SEQ = "SEQ001"
+# The template's own sequence (its /out ROPs render_<seq>_shotnnn), renamed to the real one.
+TEMPLATE_SEQ = "001"
 # Shot blocks of a new scene: the template's 3, more when the sequence already has more.
 MIN_SHOT_BLOCKS = 3
 # HDAs the generator places: missing ones mean the Shelf Manager rebuild was not done.
@@ -77,17 +75,17 @@ TEMPLATE_PRESET_ID = BUILTIN_PREFIX + "__template__"
 
 
 def builtin_presets(project_path: Path) -> list[dict]:
-    """One read-only "Rendu de sequence" preset per sequence of the project (Houdini, SEQ).
+    """One read-only "Rendu de sequence" preset per sequence of the project (Houdini, seq).
 
     Launching it builds <SEQ>_render.hip when missing and opens the real scene."""
     # The template itself (2026-09-28): what every new sequence starts from.
     out = [{"id": TEMPLATE_PRESET_ID, "name": "Modele scene de rendu (FLUX)", "file": TEMPLATE.name,
-            "task": "SEQ", "soft": "houdini", "builtin": True, "exists": TEMPLATE.is_file()}]
+            "task": "seq", "soft": "houdini", "builtin": True, "exists": TEMPLATE.is_file()}]
     for seq in project_sequences(project_path):
         current = find_render_scene(project_path, seq)
         out.append({"id": BUILTIN_PREFIX + seq, "name": f"Rendu {seq}",
                     "file": current.name if current else f"{seq}_render.hip (a creer)",
-                    "task": "SEQ", "soft": "houdini", "builtin": True, "exists": current is not None})
+                    "task": "seq", "soft": "houdini", "builtin": True, "exists": current is not None})
     return out
 
 
@@ -114,42 +112,33 @@ def open_template_copy() -> dict:
 
 
 def render_scene_base(project_path: Path, seq: str) -> Path:
-    """<project>/shot/<SEQ>/<SEQ>_render (no extension): the render scene alone at the root
-    of the sequence (ADR 0038, 2026-09-28)."""
-    seq = seq.upper()
-    return Path(project_path) / "shot" / seq / f"{seq}_render"
-
-
-def legacy_render_scene_base(project_path: Path, seq: str) -> Path:
-    """Where sequences made before ADR 0038 keep it: shot/<SEQ>/usd/lighting/<SEQ>_render."""
-    seq = seq.upper()
-    return Path(project_path) / "shot" / seq / USD_SUBDIR / LIGHTING_SUBDIR / f"{seq}_render"
+    """shots/[<ep>/]<seq>/<seq>_render (no extension): the render scene alone at the root of
+    the sequence (ADR 0038, layout ADR 0097)."""
+    ep = ep_of_seq(load_tokens(Path(project_path)) or {}, seq)
+    return seq_root(Path(project_path), seq, ep) / f"{seq}_render"
 
 
 def find_render_scene(project_path: Path, seq: str) -> Path | None:
-    """The render scene of *seq* (new place, else the old one), None when not made yet."""
-    return existing_hip(render_scene_base(project_path, seq)) or existing_hip(
-        legacy_render_scene_base(project_path, seq))
+    """The render scene of *seq*, None when not made yet."""
+    return existing_hip(render_scene_base(project_path, seq))
 
 
 def project_sequences(project_path: Path) -> list[str]:
-    """SEQ tokens of the project plus the sequences of its SHOT tokens (a new sequence has
+    """seq tokens of the project plus the sequences of its shot tokens (a new sequence has
     no shot yet but already has its render scene)."""
-    from core.tokens_store import load_tokens
     from features.importer.library_import import _stage_shots
 
     project_path = Path(project_path)
-    seqs = {str(k).upper() for k in ((load_tokens(project_path) or {}).get("SEQ") or {})}
+    seqs = {str(k) for k in ((load_tokens(project_path) or {}).get("seq") or {})}
     seqs |= {seq for seq, _ in _stage_shots(project_path)}
     return sorted(seqs)
 
 
 def sequence_shots(project_path: Path, seq: str) -> list[dict]:
-    """Shots of *seq* (SHOT tokens), with the range / fps of their stage when it exists."""
+    """Shots of *seq* (shot tokens), with the range / fps of their stage when it exists."""
     from features.importer.library_import import _stage_shots
     from features.usd_assembler.shot_light import list_stage_shots
 
-    seq = seq.upper()
     staged = {(s["seq"], s["shot"]): s for s in list_stage_shots(project_path)}
     names = {shot for s_seq, shot in _stage_shots(Path(project_path)) if s_seq == seq}
     out = []
@@ -188,7 +177,7 @@ def build_plan(project_path: Path, seq: str) -> dict:
     shots = sequence_shots(project_path, seq)
     return {
         "project": Path(project_path).name,
-        "seq": seq.upper(),
+        "seq": seq,
         "shots": shots,
         "blocks": max(MIN_SHOT_BLOCKS, len(shots)),
         "resolution": _resolution(project_path),
@@ -242,14 +231,16 @@ try:
     seq = plan["seq"]
     ns = {{}}
     exec(plan["sequence_module"], ns)
-    # The template's ROPs carry its sequence name.
+    # The template's ROPs carry its sequence: render_<template seq>_shotnnn. By prefix, a
+    # plain replace would also hit the block number (render_001_shot001).
     out = hou.node("/out")
+    old_prefix, new_prefix = "render_%s_" % plan["template_seq"], "render_%s_" % seq
     if out is not None and seq != plan["template_seq"]:
         for rop in out.children():
-            if plan["template_seq"] in rop.name():
-                rop.setName(rop.name().replace(plan["template_seq"], seq), unique_name=True)
+            if rop.name().startswith(old_prefix):
+                rop.setName(new_prefix + rop.name()[len(old_prefix):], unique_name=True)
     # FLUX Sequence at the top of the tree, feeding STRUCTURE.
-    top = stage.node("FLUX_SEQUENCE") or stage.createNode("flux_sequence", "FLUX_SEQUENCE")
+    top = stage.node("flux_sequence") or stage.createNode("flux_sequence", "flux_sequence")
     for name, value in (("project", plan["project"]), ("seq", seq), ("shot_count", plan["blocks"])):
         top.parm(name).set(value)
     structure = stage.node("STRUCTURE")
@@ -261,7 +252,7 @@ try:
         top.setPosition(structure.position() + hou.Vector2(0, 1.5))
         # Into the innermost big box around STRUCTURE (SEQUENCE), not STRUCTURE's own.
         holders = [b for b in stage.networkBoxes()
-                   if structure in b.items() and b.comment().upper() != "STRUCTURE"]
+                   if structure in b.items() and b.comment() != "STRUCTURE"]
         if holders:
             holder = min(holders, key=lambda b: len(b.items()))
             holder.addItem(top)
@@ -273,8 +264,8 @@ try:
     real = [s["shot"] for s in plan["shots"]]
     for n in ns["shot_numbers"](stage):
         shot = real[n - 1] if n - 1 < len(real) else ""
-        for prefix in ("IMPORT_ENV_", "IMPORT_CHAR_", "FLUX_RENDER_"):
-            node = stage.node("%sSHOT%03d" % (prefix, n))
+        for prefix in ns["BLOCK_PARMS"]:
+            node = stage.node(ns["block_node"](prefix, n))
             if node is None:
                 continue
             for pname, pval in (("project", plan["project"]), ("seq", seq), ("shot", shot)):
@@ -305,7 +296,7 @@ except Exception as exc:
 
 
 def create_sequence_render_scene(project_path: Path, seq: str) -> dict:
-    """Build <SEQ>_render.hip from the maintainer's template (ADR 0037): N shot blocks, each with its
+    """Build <seq>_render.hip from the maintainer's template (ADR 0037): N shot blocks, each with its
     render chain, FLUX Render and ROP.
 
     Never overwrites: an existing scene is returned as is ({"created": False}).

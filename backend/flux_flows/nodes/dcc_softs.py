@@ -708,7 +708,7 @@ def mvd_export(ctx, inputs, params):
 
 @flow_node("dcc.mvd_import", "mvdImport", icon="FileInput",
            inputs=[dc.EXEC, _MVD, port("path", "path", "Fichier a importer (avatar, obj, abc...)", "File to import",
-                                       "$FLUX/PROJ/ASSET/body_LAST.obj", required=True)],
+                                       "$FLUX/demo/assets/char/body/geo/modeling/main/last/demo_char_body_geo_modeling_main_last.obj", required=True)],
            outputs=[dc.THEN, dc.ERR, port("nodes", "list[dcc_node]", "Fonction d'import utilisee", "Import function used")],
            params=[port("options", "dict", "Options d'import Marvelous", "Marvelous import options", {})],
            session="marvelous", live_only=True, effect=True,

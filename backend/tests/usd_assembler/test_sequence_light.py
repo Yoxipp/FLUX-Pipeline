@@ -1,6 +1,7 @@
-# FLUX Lighting (2026-09-25): the sequence light rig is published as vNNN + LAST
-# (never in place), the sequence root sublayers the LAST, and editing the published
-# rig (overs on top of it) keeps its lights (flattened).
+# FLUX Lighting (2026-09-25, layout ADR 0097): the sequence light rig is the product light
+# of the sequence (shots/[ep/]seq/usd/light/vNNN + last/, never in place), every shot
+# stage of the sequence sublayers its last/, and editing the published rig (overs on top
+# of it) keeps its lights (flattened).
 
 from __future__ import annotations
 
@@ -33,33 +34,44 @@ class SequenceLight(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.project = Path(self._tmp.name) / "PROJ"
+        self.project = Path(self._tmp.name) / "proj"
         self.project.mkdir()
         tokens = naming_tokens.build_default_tokens()
-        tokens["SEQ"]["SEQ001"] = "shot/SEQ001"
+        tokens["seq"]["010"] = None
         tok.save_tokens(self.project, tokens)
-        usd = self.project / "shot/SEQ001/usd"
-        (usd / "lighting").mkdir(parents=True)
-        root = Sdf.Layer.CreateNew(str(usd / "SEQ001.usda"))
-        root.subLayerPaths = ["./lighting/SEQ001_light.usda"]      # starter rig of the template
-        root.Save()
-        self.root = usd / "SEQ001.usda"
 
-    def test_publish_is_versioned_and_the_root_follows_last(self) -> None:
-        res = sl.publish_sequence_light(_lights(Path(self._tmp.name) / "a.usda"), self.project, "SEQ001", user="adam")
-        self.assertEqual((res["base"], res["version"]), ("SEQ001_LIGHT", "v001"))
-        self.assertTrue(sl.seq_light_last(self.project, "SEQ001").is_file())
-        root = Sdf.Layer.FindOrOpen(str(self.root))
-        root.Reload()
-        self.assertEqual(list(root.subLayerPaths), ["./lighting/SEQ001_LIGHT_LAST.usda"])
+    def test_publish_is_versioned_under_the_sequence_usd_folder(self) -> None:
+        res = sl.publish_sequence_light(_lights(Path(self._tmp.name) / "a.usda"), self.project, "010", user="adam")
+        self.assertEqual((res["base"], res["version"]), ("proj_sq010_light", "v001"))
+        self.assertEqual(res["root"], self.project / "shots/010/usd/light/v001/proj_sq010_light_v001.usda")
+        last = sl.seq_light_last(self.project, "010")
+        self.assertEqual(last, self.project / "shots/010/usd/light/last/proj_sq010_light_last.usda")
+        stage = Usd.Stage.Open(str(last))
+        self.assertTrue(stage.GetPrimAtPath("/World/Lighting/key"))
         seqs = sl.list_sequences(self.project)
-        self.assertEqual((seqs[0]["seq"], seqs[0]["versions"]), ("SEQ001", ["v001"]))
+        self.assertEqual((seqs[0]["seq"], seqs[0]["versions"]), ("010", ["v001"]))
+
+    def test_shot_stages_of_the_sequence_sublayer_the_rig(self) -> None:
+        from features.usd_assembler import shot_stage as ss
+
+        tok.add_token(self.project, "shot", "010/0010")
+        prod = {"version": 1, "assets": [], "asset_groups": [],
+                "sequences": [{"id": "s", "name": "010", "assets": []}],
+                "shots": [{"id": "h", "seq_id": "s", "name": "0010", "assets": []}]}
+        (self.project / "production.json").write_text(__import__("json").dumps(prod), encoding="utf-8")
+        self.assertEqual(ss.write_stage(self.project, "010", "0010", production=prod)["version"], "v001")
+        res = sl.publish_sequence_light(_lights(Path(self._tmp.name) / "a.usda"), self.project, "010")
+        self.assertEqual(res["stages"], {"0010": "v002"})
+        entry = Sdf.Layer.FindOrOpen(str(ss.version_entry(self.project, "010", "0010", "v002")))
+        self.assertTrue(entry.subLayerPaths[-1].endswith("usd/light/last/proj_sq010_light_last.usda"))
+        stage = Usd.Stage.Open(str(ss.last_file(self.project, "010", "0010")))
+        self.assertTrue(stage.GetPrimAtPath("/World/Lighting/dome"))
 
     def test_editing_the_published_rig_keeps_its_lights(self) -> None:
-        sl.publish_sequence_light(_lights(Path(self._tmp.name) / "a.usda"), self.project, "SEQ001")
-        last = sl.seq_light_last(self.project, "SEQ001")
+        sl.publish_sequence_light(_lights(Path(self._tmp.name) / "a.usda"), self.project, "010")
+        last = sl.seq_light_last(self.project, "010")
         res = sl.publish_sequence_light(_lights(Path(self._tmp.name) / "b.usda", over_of=last, intensity=7.0),
-                                        self.project, "SEQ001")
+                                        self.project, "010")
         self.assertEqual(res["version"], "v002")
         stage = Usd.Stage.Open(str(res["root"]))
         self.assertTrue(stage.GetPrimAtPath("/World/Lighting/dome"))
@@ -71,7 +83,7 @@ class SequenceLight(unittest.TestCase):
         empty = Path(self._tmp.name) / "empty.usda"
         Sdf.Layer.CreateNew(str(empty)).Save()
         with self.assertRaises(ValueError):
-            sl.publish_sequence_light(empty, self.project, "SEQ001")
+            sl.publish_sequence_light(empty, self.project, "010")
 
 
 if __name__ == "__main__":

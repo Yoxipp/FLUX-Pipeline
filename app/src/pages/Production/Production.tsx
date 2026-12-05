@@ -18,12 +18,15 @@ import { usePipe } from '../../hooks/usePipe'
 import { ProductionContracts } from './ProductionContracts'
 
 export type Selection = { kind: 'none' } | { kind: 'asset' | 'group' | 'seq' | 'shot'; id: string }
+// What to open in Production (favorite, home lists, USD page). A shot is given as
+// type = seq name, name = shot name. step is a step token or a panel: 'ENTITY' | 'USD' |
+// 'SETTINGS' (upper case, so it never collides with a lowercase token value).
 export interface FavoriteOpenTarget {
   project: string
-  class:   string
+  type:    string
   name:    string
-  task:    string
-  subtask?: string
+  step:    string
+  task?:   string
 }
 
 
@@ -53,41 +56,41 @@ function ProductionNative() {
   const [dialog, setDialog] = useState<'new' | 'edit' | null>(null)
   const [createKind, setCreateKind] = useState<CreateKind | undefined>(undefined)
   const openCreate = (kind?: CreateKind) => { setCreateKind(kind); setDialog('new') }
-  const [pendingSpec, setPendingSpec] = useState<{ task: string; subtask?: string; version?: string } | null>(null)
+  const [pendingSpec, setPendingSpec] = useState<{ step: string; task?: string; version?: string } | null>(null)
   const favorite = (location.state as { openFavorite?: FavoriteOpenTarget } | null)?.openFavorite
   useEffect(() => {
     if (!favorite || favorite.project !== project) return
-    const asset = prod.state.assets.find(a => a.class.toUpperCase() === favorite.class.toUpperCase() && a.name.toUpperCase() === favorite.name.toUpperCase())
-    // A shot target (home "Mes tâches", retake 07): class = sequence name, name = shot name.
-    const seq = asset ? undefined : prod.state.sequences.find(s => s.name.toUpperCase() === favorite.class.toUpperCase())
-    const shot = seq ? prod.state.shots.find(s => s.seq_id === seq.id && s.name.toUpperCase() === favorite.name.toUpperCase()) : undefined
+    const asset = prod.state.assets.find(a => a.type === favorite.type && a.name === favorite.name)
+    // A shot target (home "Mes tâches", retake 07): type = sequence name, name = shot name.
+    const seq = asset ? undefined : prod.state.sequences.find(s => s.name === favorite.type)
+    const shot = seq ? prod.state.shots.find(s => s.seq_id === seq.id && s.name === favorite.name) : undefined
     if (!asset && !shot) return
     const kind = asset ? 'asset' : 'shot'
     setStoredMode(kind); setSelection({ kind, id: (asset ?? shot)!.id })
-    setPendingSpec({ task: favorite.task, subtask: favorite.subtask })
+    setPendingSpec({ step: favorite.step, task: favorite.task })
     navigate(`/production?mode=${kind}`, { replace: true, state: null })
   }, [favorite, project, prod.state.assets, prod.state.shots, prod.state.sequences])
   const openEntity = (sel: Selection) => {
     setSelection(sel)
     if (sel.kind === 'asset' || sel.kind === 'shot') navigate(`/production?mode=${sel.kind}`, { replace: true })
-    setPendingSpec({ task: 'ENTITY' })
+    setPendingSpec({ step: 'ENTITY' })
   }
   if (!project) return <NoProject />
   return <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, zoom: 0.9 }}>
     <MenuSpec state={prod.state} setState={prod.setState} selection={selection} publishesByTask={prod.publishesByTask} loading={prod.loading} workspaceMode={mode}
       initialOpen={pendingSpec} onInitialOpenApplied={() => setPendingSpec(null)}
       main={<ProductionTracking key={`${project}:${mode}`} project={project} mode={mode} state={prod.state} setState={prod.setState} selection={selection} setSelection={setSelection} loading={prod.loading} publishesByTask={prod.publishesByTask}
-        onEdit={() => setDialog('edit')} onNew={openCreate} onSettings={() => setPendingSpec({ task: 'SETTINGS' })}
+        onEdit={() => setDialog('edit')} onNew={openCreate} onSettings={() => setPendingSpec({ step: 'SETTINGS' })}
         onOpenEntity={openEntity}
-        onOpenDetail={(sel, task, subtask, version) => { setSelection(sel); setPendingSpec({ task: task.name, subtask, version }) }} />}
+        onOpenDetail={(sel, task, subtask, version) => { setSelection(sel); setPendingSpec({ step: task.name, task: subtask, version }) }} />}
       settingsPane={<ProductionSettings key={`${project}:${mode}`} project={project} state={prod.state} setState={prod.setState} mode={mode} />}
       entityView={id => {
         const asset = prod.state.assets.find(a => a.id === id)
         const shot = prod.state.shots.find(a => a.id === id)
         if (!asset && !shot) return null
         return <ProductionTracking key={`${project}:entity:${id}`} project={project} mode={asset ? 'asset' : 'shot'} onlyEntityId={id} state={prod.state} setState={prod.setState} selection={selection} setSelection={setSelection} loading={prod.loading} publishesByTask={prod.publishesByTask}
-          onEdit={() => setDialog('edit')} onNew={openCreate} onSettings={() => setPendingSpec({ task: 'SETTINGS' })} onOpenEntity={openEntity}
-          onOpenDetail={(sel, task, subtask, version) => { setSelection(sel); setPendingSpec({ task: task.name, subtask, version }) }} />
+          onEdit={() => setDialog('edit')} onNew={openCreate} onSettings={() => setPendingSpec({ step: 'SETTINGS' })} onOpenEntity={openEntity}
+          onOpenDetail={(sel, task, subtask, version) => { setSelection(sel); setPendingSpec({ step: task.name, task: subtask, version }) }} />
       }}
       timeline={mode === 'shot' ? <div style={{ flex: 1, overflow: 'auto' }}><ProductionShot state={prod.state} setState={prod.setState} selection={selection} setSelection={setSelection} onEntityClicked={() => setDialog('edit')} onCreate={openCreate} /></div> : undefined} />
     {dialog === 'new' && <NewProductionDialog key={`${project}:${mode}:${createKind ?? ''}`} initialKind={createKind} project={project} mode={mode} state={prod.state} setState={prod.setState} selection={selection} setSelection={setSelection} onClose={() => setDialog(null)} />}

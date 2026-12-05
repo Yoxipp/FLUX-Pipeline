@@ -152,8 +152,11 @@ class FactoryIntegrationTests(unittest.TestCase):
         with p1, p2, p3, p4:
             rf.reset_repository()
             from core.tokens_store import load_tokens, save_tokens
-            self.assertTrue(save_tokens(project, {"CLASS": {"CH": "chara"}}))
-            self.assertEqual(load_tokens(project)["CLASS"]["CH"], "chara")
+            from flux_naming.tokens import build_default_tokens
+            data = build_default_tokens()
+            data["name"]["hero"] = "char"
+            self.assertTrue(save_tokens(project, data))
+            self.assertEqual(load_tokens(project)["name"]["hero"], "char")
             self.assertEqual(rf.get_repository().get("production", "PROJ"), {"old": True})
         self.assertEqual(_rows(self.db), {("tokens", _PID), ("production", _PID)})
 

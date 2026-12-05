@@ -5,7 +5,7 @@
 # project-relative location (never a client-given absolute path), then written to
 # <dest>/<name>_<date>/:
 #
-#   media/0010_SEQ001_SHOT010_ANIM.mov   ← the picked LAST files, in edit order
+#   media/0010_010_0020_anim.mov   ← the picked last files, in edit order
 #   <name>.otio                          ← timeline for Resolve / OTIO tools
 #   <name>.edl                           ← CMX 3600 timeline (Premiere, Resolve, Avid)
 #   <name>.mov                           ← one H.264 movie of the whole edit (ffmpeg)
@@ -214,10 +214,10 @@ def export_montage(project_path: Path, clips: list[dict], fps: float, dest_dir: 
         if media:
             try:
                 src = resolve_clip_media(project_path, media)
-                row["label"] = str(media.get("label") or media.get("task") or "")
+                row["label"] = str(media.get("label") or media.get("step") or "")
                 if folder:
                     copy = out_dir / "media" / (f"{(i + 1) * 10:04d}_{_safe(row['seq'])}_{_safe(row['shot'])}_"
-                                                f"{_safe(str(media.get('task') or 'MEDIA'))}{src.suffix.lower()}")
+                                                f"{_safe(str(media.get('step') or 'media'))}{src.suffix.lower()}")
                     copy.parent.mkdir(exist_ok=True)
                     shutil.copy2(src, copy)
                     row["file"] = str(copy)

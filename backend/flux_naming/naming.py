@@ -1,4 +1,11 @@
-# naming.py — token parsing, formatting and filename validation (pure, stdlib only).
+# naming.py — token formatting, filename building / parsing / validation (pure, stdlib only).
+#
+# Convention (ADR 0097, amended by USD design D61): a value is letters and digits only, camelCase
+# for several words ("oldTree"), so it is the same string in a file name, a folder, a USD prim and
+# a Maya node, and a filename has fixed slots joined by '_':
+#   asset: {project}_{type}_{name}_{step}_{task}_{variant}_{version}.ext
+#   shot:  {project}[_ep{ep}]_sq{seq}_sh{shot}_{step}_{task}_{variant}_{version}.ext
+# {version} is vNNN or "last".
 
 from __future__ import annotations
 
@@ -6,217 +13,280 @@ import re
 import unicodedata
 
 from .constants import (
-    ACTIVE_VERSION_LABEL,
-    DEFAULT_INSTANCE,
-    SEQ_SHOT_PADDING,
+    DEFAULT_PADDING,
+    DEFAULT_VARIANT,
+    EP_PADDING,
+    EP_PREFIX,
+    LAST_LABEL,
+    SEQ_PADDING,
+    SEQ_PREFIX,
+    SHOT_PADDING,
+    SHOT_PREFIX,
+    USD_PRODUCTS,
 )
 
-# Characters forbidden in any token
-_FORBIDDEN = re.compile(r'[\\/:*?"<>|&\s]')
-_VERSION_RE = re.compile(r'^v(\d+)$', re.IGNORECASE)
-_SEQ_RE  = re.compile(r'^SEQ(\d+)$', re.IGNORECASE)
-
-
-# ── token formatting ──────────────────────────────────────────────────────────
-
-def format_token(raw: str) -> str:
-    """Normalise *raw* into a valid uppercase token.
-
-    Steps:
-      1. Strip accents (NFD decompose → drop combining chars)
-      2. Replace spaces / hyphens with underscores
-      3. Strip remaining forbidden characters
-      4. Uppercase
-    """
-    # decompose unicode and drop combining (accent) characters
-    nfd = unicodedata.normalize("NFD", raw)
-    ascii_only = "".join(c for c in nfd if unicodedata.category(c) != "Mn")
-    # spaces and hyphens → underscore
-    cleaned = re.sub(r"[\s\-]+", "_", ascii_only)
-    # strip anything else that is forbidden
-    cleaned = _FORBIDDEN.sub("", cleaned)
-    return cleaned.upper().strip("_")
-
-
-def format_seq(number: int, padding: int = SEQ_SHOT_PADDING) -> str:
-    return f"SEQ{str(number).zfill(padding)}"
-
-
-def format_shot(number: int, padding: int = SEQ_SHOT_PADDING) -> str:
-    return f"SHOT{str(number).zfill(padding)}"
-
-
-def format_version(number: int, padding: int = 3) -> str:
-    return f"v{str(number).zfill(padding)}"
-
-
-# ── filename building ─────────────────────────────────────────────────────────
-
-def build_asset_filename(
-    class_token: str,
-    type_token: str,
-    name_token: str,
-    instance: str = DEFAULT_INSTANCE,
-    variante: str = "",
-    version: str = ACTIVE_VERSION_LABEL,
-    extension: str = "",
-) -> str:
-    """Return a properly formatted asset filename.
-
-    Format: CLASS_TYPE_NAME_INSTANCE[_VARIANTE]_ITER — VARIANTE is optional.
-    """
-    parts = [
-        format_token(class_token),
-        format_token(type_token),
-        format_token(name_token),
-        format_token(instance) if instance else DEFAULT_INSTANCE,
-    ]
-    if variante:
-        parts.append(format_token(variante))
-    parts.append(version.upper())
-    name = "_".join(parts)
-    return f"{name}.{extension.lstrip('.')}" if extension else name
-
-
-# ── filename parsing ──────────────────────────────────────────────────────────
-
-def parse_filename(filename: str) -> dict | None:
-    """Parse a Flux filename into its token components.
-
-    Returns a dict with keys matching TOKEN_TYPES / TOKEN_TYPES_SHOT,
-    plus 'extension' and 'is_shot'. Returns None if unparseable.
-    """
-    stem = _strip_ext(filename)
-    ext = filename[len(stem) + 1:]
-
-    parts = stem.split("_")
-    if not parts or not parts[0]:
-        return None
-
-    # Trailing ITER (LAST or vNNN) is optional; strip it so token slots line up
-    # whether the filename is a base (CHAR_RIG_HERO_null) or active (…_LAST).
-    has_iter = bool(_VERSION_RE.match(parts[-1])) or parts[-1].upper() == ACTIVE_VERSION_LABEL
-    iter_val = parts[-1] if has_iter else ""
-    core = parts[:-1] if has_iter else list(parts)
-
-    # shot, current form (ADR 0019): SEQ###_SHOT###_TYPE[_VARIANTE] — the department
-    # sits where an asset has its TYPE. "CLASS" repeats it so old readers still work.
-    if core and _SEQ_RE.match(core[0]):
-        dept = core[2] if len(core) > 2 else ""
-        variante = core[3] if len(core) > 3 else DEFAULT_INSTANCE
-        return {
-            "CLASS":     dept,
-            "TYPE":      dept,
-            "SEQ":       core[0],
-            "SHOT":      core[1] if len(core) > 1 else "",
-            "INSTANCE":  variante,   # kept for back-compat with path resolution
-            "VARIANTE":  variante,
-            "ITER":      iter_val,
-            "extension": ext,
-            "is_shot":   True,
-        }
-
-    # shot, legacy form: CLASS_SEQ###_SHOT###[_VARIANTE]
-    if len(core) >= 2 and _SEQ_RE.match(core[1]):
-        variante = core[3] if len(core) > 3 else DEFAULT_INSTANCE
-        return {
-            "CLASS":     core[0],
-            "TYPE":      core[0],
-            "SEQ":       core[1],
-            "SHOT":      core[2] if len(core) > 2 else "",
-            "INSTANCE":  variante,   # kept for back-compat with path resolution
-            "VARIANTE":  variante,
-            "ITER":      iter_val,
-            "extension": ext,
-            "is_shot":   True,
-        }
-
-    # asset: CLASS_TYPE_NAME_INSTANCE[_VARIANTE]
-    if len(core) < 3:
-        return None
-    return {
-        "CLASS":     core[0],
-        "TYPE":      core[1],
-        "NAME":      core[2],
-        "INSTANCE":  core[3] if len(core) > 3 else DEFAULT_INSTANCE,
-        "VARIANTE":  core[4] if len(core) > 4 else "",
-        "ITER":      iter_val,
-        "extension": ext,
-        "is_shot":   False,
-    }
-
-
-def build_shot_filename(
-    seq: str,
-    shot: str,
-    type_token: str,
-    variante: str = DEFAULT_INSTANCE,
-    version: str = ACTIVE_VERSION_LABEL,
-    extension: str = "",
-) -> str:
-    """Return a shot filename: SEQ###_SHOT###_TYPE[_VARIANTE]_ITER (ADR 0019).
-
-    Unlike build_asset_filename (whose output only feeds path resolution), this keeps
-    the case of *variante* and *version* so it can name a real published file.
-    """
-    parts = [format_token(seq), format_token(shot), format_token(type_token),
-             variante or DEFAULT_INSTANCE, version]
-    name = "_".join(p for p in parts if p)
-    return f"{name}.{extension.lstrip('.')}" if extension else name
-
+# A valid token value: ASCII letters and digits, first character lowercase or a digit.
+_VALUE_RE = re.compile(r"^[a-z0-9][A-Za-z0-9]*$")
+_VERSION_RE = re.compile(r"^v(\d+)$")
+_EP_RE = re.compile(rf"^{EP_PREFIX}(\d+)$")
+_SEQ_RE = re.compile(rf"^{SEQ_PREFIX}(\d+)$")
+_SHOT_RE = re.compile(rf"^{SHOT_PREFIX}(\d+)$")
 
 # Multi-dot extensions that Path.suffix / rpartition would cut in two.
 _COMPOUND_EXTS = (".bgeo.sc", ".bgeo.gz", ".geo.sc", ".geo.gz")
 
 
-def _strip_ext(filename: str) -> str:
-    """*filename* without its extension, compound ones included ('a.bgeo.sc' -> 'a')."""
+# ── token formatting ──────────────────────────────────────────────────────────
+
+def format_token(raw: str) -> str:
+    """Normalise *raw* into a valid token value (camelCase, letters and digits only).
+
+    Accents dropped; any other character splits words; an all-caps word is lowercased; the
+    first word starts lowercase, the next ones uppercase ("Big Rock_01" -> "bigRock01",
+    "CHAR" -> "char"). Idempotent: an existing value ("oldTree") is kept as is.
+    """
+    nfd = unicodedata.normalize("NFD", str(raw))
+    ascii_only = "".join(c for c in nfd if unicodedata.category(c) != "Mn")
+    out: list[str] = []
+    for word in re.split(r"[^A-Za-z0-9]+", ascii_only):
+        if not word:
+            continue
+        if word.isupper():
+            word = word.lower()
+        head = word[0].upper() if out else word[0].lower()
+        out.append(head + word[1:])
+    return "".join(out)
+
+
+def project_token(project) -> str:
+    """Project slot of a file name, from the project folder (path or bare name):
+    ``format_token`` of its last part ("C:/prod/My_Proj" -> "myProj")."""
+    return format_token(re.split(r"[\\/]", str(project).rstrip("\\/"))[-1])
+
+
+def format_version(number: int, padding: int = DEFAULT_PADDING) -> str:
+    """3 -> 'v003'."""
+    return f"v{str(int(number)).zfill(padding)}"
+
+
+def parse_version(value: str) -> int | None:
+    """'v003' -> 3; 'last' or anything else -> None."""
+    m = _VERSION_RE.match(value or "")
+    return int(m.group(1)) if m else None
+
+
+def is_version_label(value: str) -> bool:
+    """True for 'vNNN' and 'last'."""
+    return value == LAST_LABEL or bool(_VERSION_RE.match(value or ""))
+
+
+def format_ep(number: int | str, padding: int = EP_PADDING) -> str:
+    """Bare episode number used as folder and token value: 10 -> '010'."""
+    return str(int(number)).zfill(padding)
+
+
+def format_seq(number: int | str, padding: int = SEQ_PADDING) -> str:
+    """Bare sequence number: 10 -> '010'."""
+    return str(int(number)).zfill(padding)
+
+
+def format_shot(number: int | str, padding: int = SHOT_PADDING) -> str:
+    """Bare shot number: 20 -> '0020'."""
+    return str(int(number)).zfill(padding)
+
+
+# ── filename building ─────────────────────────────────────────────────────────
+
+def _join(parts: list[str], extension: str) -> str:
+    name = "_".join(parts)
+    ext = extension.lstrip(".")
+    return f"{name}.{ext.lower()}" if ext else name
+
+
+def build_asset_filename(
+    project: str,
+    type_: str,
+    name: str,
+    step: str,
+    task: str,
+    variant: str = DEFAULT_VARIANT,
+    version: str = LAST_LABEL,
+    extension: str = "",
+) -> str:
+    """{project}_{type}_{name}_{step}_{task}_{variant}_{version}[.ext]."""
+    parts = [format_token(v) for v in (project, type_, name, step, task, variant or DEFAULT_VARIANT)]
+    return _join(parts + [version.lower()], extension)
+
+
+def build_shot_filename(
+    project: str,
+    seq: str,
+    shot: str,
+    step: str,
+    task: str,
+    variant: str = DEFAULT_VARIANT,
+    version: str = LAST_LABEL,
+    extension: str = "",
+    ep: str | None = None,
+) -> str:
+    """{project}[_ep{ep}]_sq{seq}_sh{shot}_{step}_{task}_{variant}_{version}[.ext]."""
+    parts = [format_token(project)]
+    if ep:
+        parts.append(f"{EP_PREFIX}{format_token(ep)}")
+    parts += [f"{SEQ_PREFIX}{format_token(seq)}", f"{SHOT_PREFIX}{format_token(shot)}"]
+    parts += [format_token(v) for v in (step, task, variant or DEFAULT_VARIANT)]
+    return _join(parts + [version.lower()], extension)
+
+
+def build_filename(tokens: dict, extension: str = "") -> str:
+    """Build an asset or shot filename from a parse_filename()-shaped dict."""
+    if tokens.get("is_shot") or tokens.get("seq"):
+        return build_shot_filename(
+            tokens["project"], tokens["seq"], tokens["shot"], tokens["step"], tokens["task"],
+            tokens.get("variant") or DEFAULT_VARIANT, tokens.get("version") or LAST_LABEL,
+            extension, ep=tokens.get("ep") or None)
+    return build_asset_filename(
+        tokens["project"], tokens["type"], tokens["name"], tokens["step"], tokens["task"],
+        tokens.get("variant") or DEFAULT_VARIANT, tokens.get("version") or LAST_LABEL, extension)
+
+
+def _entity_parts(tokens: dict) -> list[str]:
+    """Filename slots of an asset (type, name), a shot ([ep]sq sh) or a sequence ([ep]sq)."""
+    if tokens.get("seq"):
+        parts = [f"{EP_PREFIX}{format_token(tokens['ep'])}"] if tokens.get("ep") else []
+        parts.append(f"{SEQ_PREFIX}{format_token(tokens['seq'])}")
+        if tokens.get("shot"):
+            parts.append(f"{SHOT_PREFIX}{format_token(tokens['shot'])}")
+        return parts
+    return [format_token(tokens["type"]), format_token(tokens["name"])]
+
+
+def build_product_filename(tokens: dict, product: str, version: str = LAST_LABEL,
+                           extension: str = "usda") -> str:
+    """Generated USD product (ADR 0097 point 3): {project}_{entity}_{product}_{version}.ext.
+
+    *tokens* holds project plus type/name (asset), seq/shot[/ep] (shot) or seq[/ep] (sequence).
+    """
+    parts = [format_token(tokens["project"])] + _entity_parts(tokens) + [format_token(product)]
+    return _join(parts + [(version or LAST_LABEL).lower()], extension)
+
+
+def parse_product_filename(filename: str) -> dict | None:
+    """Inverse of build_product_filename: {project, type, name, ep, seq, shot, product, version,
+    extension}; None when the name is not a product name (a publish name never matches)."""
+    stem, ext = split_extension(filename)
+    parts = stem.split("_")
+    if len(parts) < 4 or any(not _VALUE_RE.match(p) for p in parts):
+        return None
+    if not is_version_label(parts[-1]) or parts[-2] not in USD_PRODUCTS:
+        return None
+    out = {"project": parts[0], "type": "", "name": "", "ep": "", "seq": "", "shot": "",
+           "product": parts[-2], "version": parts[-1], "extension": ext}
+    mid = parts[1:-2]
+    if mid and _EP_RE.match(mid[0]):
+        out["ep"] = _EP_RE.match(mid[0]).group(1)
+        mid = mid[1:]
+    if mid and _SEQ_RE.match(mid[0]):
+        out["seq"] = _SEQ_RE.match(mid[0]).group(1)
+        if len(mid) == 2 and _SHOT_RE.match(mid[1]):
+            out["shot"] = _SHOT_RE.match(mid[1]).group(1)
+        elif len(mid) != 1:
+            return None
+        return out
+    if out["ep"] or len(mid) != 2:
+        return None
+    out["type"], out["name"] = mid
+    return out
+
+
+# ── filename parsing ──────────────────────────────────────────────────────────
+
+def split_extension(filename: str) -> tuple[str, str]:
+    """('a.bgeo.sc') -> ('a', 'bgeo.sc'); no extension -> (filename, '')."""
     low = filename.lower()
     for comp in _COMPOUND_EXTS:
         if low.endswith(comp) and len(filename) > len(comp):
-            return filename[: -len(comp)]
-    stem, _, _ = filename.rpartition(".")
-    return stem or filename
+            return filename[: -len(comp)], comp[1:]
+    stem, dot, ext = filename.rpartition(".")
+    return (stem, ext) if dot and stem else (filename, "")
+
+
+def parse_filename(filename: str) -> dict | None:
+    """Parse a FLUX filename (with or without extension, with or without version).
+
+    Returns {project, type, name, ep, seq, shot, step, task, variant, version, extension,
+    is_shot}; slots that do not apply are "". None when the name does not follow the convention.
+    """
+    stem, ext = split_extension(filename)
+    parts = stem.split("_")
+    if any(not _VALUE_RE.match(p) for p in parts):
+        return None
+
+    version = parts[-1] if is_version_label(parts[-1]) else ""
+    core = parts[:-1] if version else parts
+
+    out = {"project": core[0] if core else "", "type": "", "name": "", "ep": "", "seq": "",
+           "shot": "", "step": "", "task": "", "variant": "", "version": version,
+           "extension": ext, "is_shot": False}
+
+    # shot: project[_epNNN]_sqNNN_shNNNN_step_task_variant
+    i = 1
+    ep_m = _EP_RE.match(core[i]) if len(core) > i else None
+    if ep_m:
+        i += 1
+    seq_m = _SEQ_RE.match(core[i]) if len(core) > i else None
+    shot_m = _SHOT_RE.match(core[i + 1]) if seq_m and len(core) > i + 1 else None
+    if seq_m and shot_m:
+        rest = core[i + 2:]
+        if len(rest) != 3:
+            return None
+        out.update(ep=ep_m.group(1) if ep_m else "", seq=seq_m.group(1), shot=shot_m.group(1),
+                   step=rest[0], task=rest[1], variant=rest[2], is_shot=True)
+        return out
+    if ep_m:
+        return None
+
+    # asset: project_type_name_step_task_variant
+    if len(core) != 6:
+        return None
+    out.update(type=core[1], name=core[2], step=core[3], task=core[4], variant=core[5])
+    return out
 
 
 def get_base_name(filename: str) -> str:
-    """Return CLASS_TYPE_NAME_instance without version or extension."""
-    stem = _strip_ext(filename)
+    """Filename without version and extension ('..._main_v003.ma' -> '..._main')."""
+    stem, _ = split_extension(filename)
     parts = stem.split("_")
-    # strip last part if it looks like a version or LAST
-    if parts and (parts[-1].upper() == ACTIVE_VERSION_LABEL or _VERSION_RE.match(parts[-1])):
+    if parts and is_version_label(parts[-1]):
         parts = parts[:-1]
     return "_".join(parts)
 
 
 def strip_version(filename: str) -> str:
-    """Return filename without the _vXXX or _LAST suffix (keeps extension)."""
-    stem = _strip_ext(filename)
-    ext = filename[len(stem):]
-    return f"{get_base_name(stem)}{ext}"
+    """Filename without its version slot, extension kept."""
+    stem, ext = split_extension(filename)
+    base = get_base_name(stem)
+    return f"{base}.{ext}" if ext else base
 
 
 # ── validation ────────────────────────────────────────────────────────────────
 
 def validate_token(value: str) -> str | None:
-    """Return an error message if *value* is not a valid token, else None."""
+    """Return an error message if *value* is not a valid token value, else None."""
     if not value:
         return "Token cannot be empty."
-    if _FORBIDDEN.search(value):
-        return f"Token contains forbidden characters: {value!r}"
-    if value != value.upper():
-        return f"Token must be uppercase: {value!r}"
+    if not _VALUE_RE.match(value):
+        return (f"Token must be letters and digits only, camelCase for several words "
+                f"(e.g. 'oldTree'): {value!r}")
     return None
 
 
 def validate_filename(filename: str) -> str | None:
     """Return an error message if *filename* cannot be parsed, else None."""
-    parsed = parse_filename(filename)
-    if parsed is None:
+    if parse_filename(filename) is None:
         return (
-            f"Cannot parse '{filename}'. "
-            "Expected: CLASS_TYPE_NAME_instance_ITER[.ext] "
-            "or CLASS_SEQ###_SHOT###_instance_ITER[.ext]"
+            f"Cannot parse '{filename}'. Expected: "
+            "project_type_name_step_task_variant_version[.ext] or "
+            "project[_epNNN]_sqNNN_shNNNN_step_task_variant_version[.ext]"
         )
     return None
-

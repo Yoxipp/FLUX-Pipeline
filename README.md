@@ -35,7 +35,7 @@ DCC license.
     <td><img src="docs/images/file_browser.png" alt="Project browser"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Publish from your DCC: <code>vNNN</code> + <code>LAST</code>, named for you</sub></td>
+    <td align="center"><sub>Publish from your DCC: <code>vNNN</code> + <code>last</code>, named for you</sub></td>
     <td align="center"><sub>Project browser with token search</sub></td>
   </tr>
   <tr>
@@ -57,7 +57,7 @@ DCC license.
 ## What FLUX does
 
 * **Project tree from naming rules.** Define your tokens once, FLUX creates and names every asset, shot and task folder.
-* **Safe, versioned publishes.** Every publish is an immutable `vNNN` folder plus a `LAST` pointer. Nothing is overwritten.
+* **Safe, versioned publishes.** Every publish is an immutable `vNNN/` folder plus a `last/` pointer. Nothing is overwritten.
 * **One-click import into your software.** Load the right version of an asset in Maya, Houdini and the other DCCs.
 * **USD assembly.** Assets, sets and shots are assembled as USD layers automatically after each publish.
 * **Production tracking.** Tasks, statuses, reviews, team activity, chat and calendar in the same app.

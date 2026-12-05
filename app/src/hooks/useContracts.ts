@@ -66,6 +66,6 @@ export function useTasks(ref: EntityRef | null): ContractQuery<Task[]> {
 /** Published versions of *ref* for *traits* (null = idle), oldest first. */
 export function useVersions(ref: EntityRef | null, traits: TraitsQuery | null): ContractQuery<Version[]> {
   const key = ref === null || traits === null ? null
-    : `versions|${ref.project}|${refId(ref)}|${traits.step}|${traits.instance ?? ''}|${traits.format ?? ''}`
+    : `versions|${ref.project}|${refId(ref)}|${traits.step}|${traits.task ?? ''}|${traits.format ?? ''}`
   return useContractQuery(key, () => contracts.listVersions(ref as EntityRef, traits as TraitsQuery).then(r => r.versions))
 }

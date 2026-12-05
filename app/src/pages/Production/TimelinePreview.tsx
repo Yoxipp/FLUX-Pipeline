@@ -80,7 +80,7 @@ export function TimelinePreview({ project, state, selection, previews, loading, 
     const withMedia = list.filter(c => c.media)
     if (withMedia.length === 0) { void openInKeyframe(project, []); return }
     void openInKeyframe(project, withMedia.map(c => ({
-      path: c.media!.abs_path, label: `${c.seq} ${c.shot} · ${c.media!.label} · ${c.media!.version || 'LAST'}`,
+      path: c.media!.abs_path, label: `${c.seq} ${c.shot} · ${c.media!.label} · ${c.media!.version || 'last'}`,
     })), { title, siblings: false, fallbackPath: withMedia[0].media!.abs_path })
   }
   // Montage open: its scope; else the selected sequence (or the shot's), else the film.
@@ -103,7 +103,7 @@ export function TimelinePreview({ project, state, selection, previews, loading, 
       const r = await api.exportMontage(project, {
         name, dest_dir: dest, fps, mov: true, folder: true,
         clips: list.map(c => ({ seq: c.seq, shot: c.shot, frames: c.frames,
-          media: c.media ? { task: c.media.task, label: c.media.label, rel_path: c.media.rel_path, file: c.media.file, source: c.media.source } : null })),
+          media: c.media ? { step: c.media.step, label: c.media.label, rel_path: c.media.rel_path, file: c.media.file, source: c.media.source } : null })),
       })
       toast.success(r.mov ? 'Montage exporté (.mov + timeline)' : 'Montage exporté (timeline seulement)', {
         id, description: r.dir, action: { label: 'Ouvrir', onClick: () => void window.electronAPI?.openPath(r.dir) },
@@ -215,13 +215,13 @@ function ShotOriginPicker({ shot, versions, onPick }: {
         {ORIGIN_LABELS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
       </select>
     </label>
-    <label className="timeline-preview-source" title="Version utilisée pour ce plan (LAST par défaut)">
+    <label className="timeline-preview-source" title="Version utilisée pour ce plan (last par défaut)">
       <span>Version</span>
       <select value={version} onChange={e => onPick({ preview_version: e.target.value || undefined })}
         aria-label={`Version de ${shot.name} dans le montage`}>
-        <option value="">LAST</option>
+        <option value="">last</option>
         {versions.map(v => <option key={v.version} value={v.version}>{v.version}</option>)}
-        {missing && <option value={version}>{version} (absente, LAST)</option>}
+        {missing && <option value={version}>{version} (absente, last)</option>}
       </select>
     </label>
   </>)
@@ -236,7 +236,7 @@ function ShotPreview({ rev, project, label, media, loading, empty }: {
   return (
     <div className="timeline-preview-grid" data-count={media.length}>
       {media.map(m => (
-        <figure key={m.task} className="timeline-preview-card">
+        <figure key={m.step} className="timeline-preview-card">
           <div className="timeline-preview-media">
             {!playable(m.file) || failed.has(m.rel_path + m.file)
               ? <div className="timeline-preview-gap"><Film size={16} /> Format non lisible dans FLUX (Keyframe)</div>
@@ -247,11 +247,11 @@ function ShotPreview({ rev, project, label, media, loading, empty }: {
           </div>
           <figcaption>
             <strong>{m.label}</strong>
-            <span>{m.version || 'LAST'}{m.version_count > 1 ? ` · ${m.version_count} versions` : ''}</span>
+            <span>{m.version || 'last'}{m.version_count > 1 ? ` · ${m.version_count} versions` : ''}</span>
             <span style={{ flex: 1 }} />
             {m.kind === 'video' && (
               <button className="timeline-preview-btn" title="Ouvrir dans Keyframe Pro, avec les autres versions"
-                onClick={() => void openInKeyframe(project, [{ path: m.abs_path, label: `${label} · ${m.label} · ${m.version || 'LAST'}` }], { title: label, fallbackPath: m.abs_path })}>
+                onClick={() => void openInKeyframe(project, [{ path: m.abs_path, label: `${label} · ${m.label} · ${m.version || 'last'}` }], { title: label, fallbackPath: m.abs_path })}>
                 <Clapperboard size={10} /> Keyframe
               </button>
             )}
@@ -320,7 +320,7 @@ function MontagePlayer({ rev, project, clips, loading, onPlayingShot, shotPicker
         <button className="timeline-preview-btn" aria-label={playing ? 'Pause' : 'Lecture'} onClick={() => { if (!playing && index >= clips.length - 1) setIndex(0); setPlaying(p => !p) }}>{playing ? <Pause size={11} /> : <Play size={11} />}</button>
         <button className="timeline-preview-btn" aria-label="Shot suivant" onClick={() => setIndex(i => Math.min(clips.length - 1, i + 1))}><SkipForward size={11} /></button>
         <span className="timeline-montage-label">
-          <strong>{clip.seq} {clip.shot}</strong> {clip.media ? `· ${clip.media.label} · ${clip.media.version || 'LAST'}` : ''} · {index + 1}/{clips.length}
+          <strong>{clip.seq} {clip.shot}</strong> {clip.media ? `· ${clip.media.label} · ${clip.media.version || 'last'}` : ''} · {index + 1}/{clips.length}
         </span>
         {shotPicker(clip)}
         {missing > 0 && <span className="timeline-montage-missing">{missing} shot{missing > 1 ? 's' : ''} sans média</span>}

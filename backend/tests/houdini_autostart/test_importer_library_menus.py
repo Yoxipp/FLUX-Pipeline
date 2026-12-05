@@ -1,5 +1,6 @@
 # 2026-09-19: the USD library source of FLUX Import had one menu mixing components,
-# decors and shots. It now goes Type -> Classe (assets) / Sequence (shots) -> Element.
+# decors and shots. It now goes Kind -> Type (assets) / Sequence (shots) -> Element.
+# ADR 0097: the token source is an entity (asset type/name or shot [ep]/seq/shot) + step/task/variant/version.
 
 from __future__ import annotations
 
@@ -8,17 +9,24 @@ import unittest
 from dcc.houdini.hda import flux_importer_hda
 
 _ITEMS = [
-    {"key": "component:DINGO", "name": "DINGO", "label": "Component  DINGO", "kind": "asset",
-     "class": "CHAR", "seq": "", "versions": ["LAST"]},
-    {"key": "component:BOX", "name": "BOX", "label": "Component  BOX", "kind": "asset",
-     "class": "PROPS", "seq": "", "versions": ["LAST"]},
-    {"key": "assembly:PARK", "name": "PARK", "label": "Assembly  PARK", "kind": "decor",
-     "class": "SET", "seq": "", "versions": ["LAST"]},
-    {"key": "shot:SEQ001/SHOT010", "name": "SHOT010", "label": "Shot  SEQ001 SHOT010", "kind": "shot",
-     "class": "", "seq": "SEQ001", "versions": ["LAST"]},
-    {"key": "shot:SEQ002/SHOT010", "name": "SHOT010", "label": "Shot  SEQ002 SHOT010", "kind": "shot",
-     "class": "", "seq": "SEQ002", "versions": ["LAST"]},
+    {"key": "component:dingo", "name": "dingo", "label": "Component  dingo", "kind": "asset",
+     "type": "char", "seq": "", "versions": ["last"]},
+    {"key": "component:box", "name": "box", "label": "Component  box", "kind": "asset",
+     "type": "props", "seq": "", "versions": ["last"]},
+    {"key": "assembly:park", "name": "park", "label": "Assembly  park", "kind": "decor",
+     "type": "set", "seq": "", "versions": ["last"]},
+    {"key": "shot:010/0010", "name": "0010", "label": "Shot  010 0010", "kind": "shot",
+     "type": "", "seq": "010", "versions": ["last"]},
+    {"key": "shot:020/0010", "name": "0010", "label": "Shot  020 0010", "kind": "shot",
+     "type": "", "seq": "020", "versions": ["last"]},
 ]
+
+_TOKENS = {
+    "type": ["char", "props"], "name": {"dingo": "char", "box": "props", "hero": "char"},
+    "step": ["geo", "rig"], "step_shot": ["anim", "lighting"], "ep": ["001"],
+    "seq": {"010": "001", "020": None}, "shot": {"010/0010": {}, "010/0020": {}, "020/0010": {}},
+    "tasks": {"asset": {"geo": ["main"], "rig": ["main", "face"]}, "shot": {"anim": ["main", "block"]}},
+}
 
 
 class _Parm:
@@ -52,53 +60,53 @@ def _module() -> dict:
     ns["_library"] = lambda node: _ITEMS
     ns["_apply"] = lambda node, r: None
     ns["_get"] = lambda *a, **kw: {"ok": True}
+    ns["_tokens"] = lambda node: _TOKENS
     return ns
 
 
 def _node(**over) -> _Node:
-    base = dict(project="P", source_mode="library", lib_kind="asset", lib_class="", lib_seq="",
-                lib_item="", lib_version="LAST", status_msg="")
+    base = dict(project="p", source_mode="library", lib_kind="asset", lib_type="", lib_seq="",
+                lib_item="", lib_version="last", status_msg="")
     base.update(over)
     return _Node(**base)
 
 
 class LibraryMenus(unittest.TestCase):
-    def test_elements_are_filtered_by_type_and_class(self) -> None:
+    def test_elements_are_filtered_by_kind_and_type(self) -> None:
         ns = _module()
         # Nothing picked by default (2026-09-26): an empty choice comes first.
         pick = ["", "(choisir un element)"]
-        self.assertEqual(ns["menu_lib_item"](_node()), pick + ["component:BOX", "BOX", "component:DINGO", "DINGO"])
-        self.assertEqual(ns["menu_lib_item"](_node(lib_class="CHAR")), pick + ["component:DINGO", "DINGO"])
-        self.assertEqual(ns["menu_lib_item"](_node(lib_kind="decor")), pick + ["assembly:PARK", "PARK"])
-        self.assertEqual(ns["menu_lib_class"](_node()), ["", "Toutes", "CHAR", "CHAR", "PROPS", "PROPS"])
+        self.assertEqual(ns["menu_lib_item"](_node()), pick + ["component:box", "box", "component:dingo", "dingo"])
+        self.assertEqual(ns["menu_lib_item"](_node(lib_type="char")), pick + ["component:dingo", "dingo"])
+        self.assertEqual(ns["menu_lib_item"](_node(lib_kind="decor")), pick + ["assembly:park", "park"])
+        self.assertEqual(ns["menu_lib_type"](_node()), ["", "Tous", "char", "char", "props", "props"])
 
     def test_shots_are_filtered_by_sequence(self) -> None:
         ns = _module()
-        self.assertEqual(ns["menu_lib_seq"](_node(lib_kind="shot")), ["", "Toutes", "SEQ001", "SEQ001",
-                                                                       "SEQ002", "SEQ002"])
-        self.assertEqual(ns["menu_lib_item"](_node(lib_kind="shot", lib_seq="SEQ002")),
-                         ["", "(choisir un element)", "shot:SEQ002/SHOT010", "SHOT010"])
+        self.assertEqual(ns["menu_lib_seq"](_node(lib_kind="shot")), ["", "Toutes", "010", "010", "020", "020"])
+        self.assertEqual(ns["menu_lib_item"](_node(lib_kind="shot", lib_seq="020")),
+                         ["", "(choisir un element)", "shot:020/0010", "0010"])
 
     def test_changing_the_type_never_picks_an_element(self) -> None:
         # 2026-09-26: the element no longer matching is cleared, nothing is chosen.
         ns = _module()
-        node = _node(lib_kind="shot", lib_item="component:DINGO")
+        node = _node(lib_kind="shot", lib_item="component:dingo")
         ns["on_lib_filter"](node)
         self.assertEqual(node.value("lib_item"), "")
-        node = _node(lib_class="CHAR", lib_item="component:DINGO")
+        node = _node(lib_type="char", lib_item="component:dingo")
         ns["on_lib_filter"](node)
-        self.assertEqual(node.value("lib_item"), "component:DINGO")
+        self.assertEqual(node.value("lib_item"), "component:dingo")
 
     def test_open_in_sets_the_filters_from_the_element(self) -> None:
         # "Open in" only sets lib_item: resolve puts Type / Classe / Sequence in line.
         ns = _module()
-        node = _node(lib_kind="asset", lib_class="PROPS", lib_item="shot:SEQ002/SHOT010")
+        node = _node(lib_kind="asset", lib_type="props", lib_item="shot:020/0010")
         ns["resolve_path"](node)
-        self.assertEqual((node.value("lib_kind"), node.value("lib_class"), node.value("lib_seq")),
+        self.assertEqual((node.value("lib_kind"), node.value("lib_type"), node.value("lib_seq")),
                          ("shot", "", ""))
-        node = _node(lib_class="PROPS", lib_item="component:DINGO")
+        node = _node(lib_type="props", lib_item="component:dingo")
         ns["resolve_path"](node)
-        self.assertEqual(node.value("lib_class"), "CHAR")
+        self.assertEqual(node.value("lib_type"), "char")
 
     def test_every_menu_and_callback_of_the_build_exists_in_the_module(self) -> None:
         # Live 2026-09-19: menu_lib_version had been dropped, the Version menu failed.
@@ -109,16 +117,68 @@ class LibraryMenus(unittest.TestCase):
         called = set(re.findall(r'"(menu_[a-z_]+)"', code)) | set(re.findall(r"hou\.phm\(\)\.([a-z_]+)\(", code))
         self.assertIn("menu_lib_version", called)
         self.assertEqual(sorted(n for n in called if n not in ns), [])
-        self.assertEqual(ns["menu_lib_version"](_node(lib_item="component:DINGO")), ["LAST", "LAST"])
+        self.assertEqual(ns["menu_lib_version"](_node(lib_item="component:dingo")), ["last", "last"])
 
     def test_the_build_adds_the_filter_menus(self) -> None:
         code = flux_importer_hda._build_code("x.hda", flux_importer_hda.PYTHON_MODULE)
         compile(code, "build", "exec")
-        for parm in ('"lib_kind"', '"lib_class"', '"lib_seq"', '"lib_item"'):
+        for parm in ('"lib_kind"', '"lib_type"', '"lib_seq"', '"lib_item"'):
             self.assertIn(parm, code)
         self.assertLess(code.index('"lib_kind"'), code.index('"lib_item"'))
         compile(flux_importer_hda.PYTHON_MODULE, "bootstrap", "exec")
         self.assertIn("on_lib_filter", flux_importer_hda.PYTHON_MODULE)
+
+
+
+def _tok_node(**over) -> _Node:
+    base = dict(project="p", source_mode="tokens", flux_kind="asset", flux_type="", flux_name="",
+                flux_ep="", flux_seq="", flux_shot="", flux_step="", flux_task="",
+                flux_variant="main", flux_version="last", status_msg="")
+    base.update(over)
+    return _Node(**base)
+
+
+class TokenMenus(unittest.TestCase):
+    """ADR 0097 entity menus of the token source."""
+
+    def test_names_follow_the_type(self) -> None:
+        ns = _module()
+        self.assertEqual(ns["menu_name"](_tok_node(flux_type="char")), ["dingo", "dingo", "hero", "hero"])
+        self.assertEqual(len(ns["menu_name"](_tok_node())), 6)
+
+    def test_shot_menus_follow_ep_and_seq(self) -> None:
+        ns = _module()
+        self.assertEqual(ns["menu_seq"](_tok_node(flux_ep="001")), ["010", "010"])
+        self.assertEqual(ns["menu_shot"](_tok_node(flux_seq="010")), ["0010", "0010", "0020", "0020"])
+        self.assertEqual(ns["menu_ep"](_tok_node()), ["", "(aucun)", "001", "001"])
+
+    def test_steps_and_tasks_follow_the_kind(self) -> None:
+        ns = _module()
+        self.assertEqual(ns["menu_step"](_tok_node()), ["geo", "geo", "rig", "rig"])
+        self.assertEqual(ns["menu_step"](_tok_node(flux_kind="shot")), ["anim", "anim", "lighting", "lighting"])
+        self.assertEqual(ns["menu_task"](_tok_node(flux_step="rig")), ["main", "main", "face", "face"])
+        self.assertEqual(ns["menu_task"](_tok_node(flux_kind="shot", flux_step="anim")),
+                         ["main", "main", "block", "block"])
+
+    def test_resolve_sends_only_the_kind_shown(self) -> None:
+        ns = _module()
+        calls = []
+        ns["_get"] = lambda path, **kw: calls.append((path, kw)) or {"ok": True}
+        node = _tok_node(flux_type="char", flux_name="hero", flux_seq="010", flux_shot="0010",
+                         flux_step="anim", flux_task="main", flux_version="v002")
+        ns["resolve_path"](node)
+        # a seq on the node (Open in) switches it to a shot: type / name are not sent
+        self.assertEqual(node.value("flux_kind"), "shot")
+        path, kw = calls[-1]
+        self.assertEqual(path, "/dcc/houdini/importer/resolve")
+        self.assertEqual((kw["type"], kw["name"], kw["seq"], kw["shot"], kw["version"]),
+                         ("", "", "010", "0010", "v002"))
+
+    def test_changing_the_kind_resets_step_and_task(self) -> None:
+        ns = _module()
+        node = _tok_node(flux_kind="shot", flux_step="geo", flux_task="main")
+        ns["on_kind_change"](node)
+        self.assertEqual((node.value("flux_step"), node.value("flux_task")), ("anim", "main"))
 
 
 if __name__ == "__main__":

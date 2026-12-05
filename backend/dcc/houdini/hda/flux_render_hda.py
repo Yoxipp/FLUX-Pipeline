@@ -174,7 +174,7 @@ def link_rop(node, rop):
     if rop.parm("override_camera") is not None:
         rop.parm("override_camera").setExpression('chs("%s/camera")' % me, hou.exprLanguage.Hscript)
     if rop.parm("outputimage") is not None:
-        rop.parm("outputimage").set('`chs("%s/render_picture")`' % me)
+        rop.parm("outputimage").set('`chs("%s/render_picture")`' % me, follow_parm_reference=False)
     _set(node, "render_rop", rop.path())
 
 def _render(node):

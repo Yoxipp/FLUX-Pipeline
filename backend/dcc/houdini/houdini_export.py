@@ -167,8 +167,8 @@ def build_rop_output_path(
     Reuses resolve_publish_path (tokens) + reserve_version (publish_layout).
     The ROP writes the immutable version; LAST is derived after the cook (ADR 0017).
 
-    Single file : dest_folder/basename_vNNN.ext
-    Sequence    : dest_folder/basename_vNNN/basename_vNNN.$F4.ext
+    Single file : dest_folder/vNNN/basename_vNNN.ext
+    Sequence    : dest_folder/vNNN/basename_vNNN.$F4.ext   (ADR 0097: one base per dest_folder)
 
     Returns (output_path, version) or (None, None) on failure.
     """
@@ -195,7 +195,7 @@ def build_rop_output_path(
         seq_folder = sequence_folder(dest_folder, base_name, ver)
         ensure_dir(seq_folder)
         frame_token = f"$F{frame_padding}"
-        output_path = seq_folder / f"{seq_folder.name}.{frame_token}{ext}"
+        output_path = seq_folder / f"{base_name}_{seq_folder.name}.{frame_token}{ext}"
     else:
         output_path = flat_version_path(dest_folder, base_name, ver, ext)
 
@@ -518,7 +518,7 @@ def publish_houdini_rop(
             return {"ok": False, "error": f"Cannot resolve pipeline path for: {filename}{ext}"}
 
         full_name   = f"{filename}{ext}"
-        dest_folder = output_path.parent
+        dest_folder = output_path.parent.parent   # <dest>/vNNN/<file>
         base_name   = get_base_name(full_name)
         effective_ver = next_ver
 
@@ -531,7 +531,7 @@ def publish_houdini_rop(
 
         ver_str = format_version(effective_ver, DEFAULT_PADDING)
         try:
-            # Log the versioned name (not the _LAST alias) so history shows each version.
+            # Log the versioned name (not the last alias) so history shows each version.
             log_publish(user or "unknown", f"{base_name}_{ver_str}{ext}", project_path.name, dest_folder=output_path.parent,
                         soft="houdini")
             from features.publisher.modif_log import append_log
@@ -567,7 +567,7 @@ def publish_houdini_rop(
     # 3. The ROP renders straight into the reserved immutable version.
     full_name = f"{filename}{ext}"
     base_name = get_base_name(full_name)
-    dest_folder = output_path.parent.parent if is_sequence else output_path.parent
+    dest_folder = output_path.parent.parent   # <dest>/vNNN/<file or frames>
     effective_ver = next_ver
 
     # 4+5. Export: reuse the node if it is a ROP, else auto-create the right output ROP
@@ -598,7 +598,7 @@ def publish_houdini_rop(
 
     # 6. Log
     ver_str = format_version(effective_ver, DEFAULT_PADDING)
-    # Versioned display name so publish history shows each version (not the _LAST alias).
+    # Versioned display name so publish history shows each version (not the last alias).
     _log_base = get_base_name(f"{filename}{ext}")
     _log_name = f"{_log_base}_{ver_str}{ext}"
     try:

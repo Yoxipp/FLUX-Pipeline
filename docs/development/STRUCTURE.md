@@ -33,7 +33,7 @@ FLUX_Pipeline/
 │   │                         render (job_builder, freeze, team_settings, exit_codes, farm_paths, farm_targets, farm_limits, image_sequence, tractor_bridge, bridge/flux_tractor_bridge.py, blade/flux_freeze_at_start.py ; router routers/render.py, page pages/Render.tsx + onglets pages/render/* (EnvPanel = config farm verrouillee), HDA flux_render_submit_hda.py),
 │   │                         review (Keyframe Pro, ADR 0047), settings, shelf_manager, system, usd_assembler, usd_export
 │   ├── flux_core/            moteur d'actions (zero dependance FLUX/DCC)
-│   ├── flux_naming/          lib pure du nommage : constants, naming (noms de fichiers), tokens (forme de tokens.json) ;
+│   ├── flux_naming/          lib pure du nommage : constants, naming (noms de fichiers), tokens (forme de tokens.json), layout (gabarit des chemins, ADR 0097) ;
 │   │                         stdlib seule (contrat import-linter), I/O de tokens.json dans core/tokens_store.py
 │   ├── flux_flows/           Flows v2 : model, types, store, rights, migrate_v1, engine, runs, events, scheduler, hosts, hooks, dcc_nodes,
 │   │                         pages, page_store, page_links, page_data (pages TOOL, P7), shipped/pages/ (modeles de pages), board_templates + shipped/boards/ (modeles de board),

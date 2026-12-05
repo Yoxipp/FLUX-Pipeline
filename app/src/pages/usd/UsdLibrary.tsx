@@ -2,7 +2,7 @@
 // Left: assets (components created by hand, ADR 0023, links in blocks ADR 0024) and decors
 // (assemblies), with search, sort and filter by classification tokens (retake 03, lib/usdTokenSort).
 // Right: one entity in four views, like a documented USD pipeline tool (AYON scene
-// inventory / Solaris stage manager): Content (departments or instances, editable),
+// inventory / Solaris stage manager): Content (steps or instances, editable),
 // Versions, Composition (what the file really gives) and Dependencies.
 // Backend: GET /usd/library, /usd/composition, POST /usd/component/{create,save,refresh,add-proposed},
 // /usd/assembly/{create,edit,layout/publish}.
@@ -23,6 +23,7 @@ import { OpenInMenu, projectRelPath } from '../../components/shared/OpenInMenu'
 import { ExpandPicker } from '../../components/shared/ExpandPicker'
 import { useSessionState } from '../../hooks/useSessionState'
 import { NO_TOKEN, SORT_NAME, sortAndFilter, tokenValue, tokenValues } from '../../lib/usdTokenSort'
+import { DEFAULT_VARIANT, LAST_LABEL } from '../../lib/fluxNaming'
 
 type Tab = 'components' | 'assemblies'
 type DetailTab = 'content' | 'versions' | 'composition' | 'deps'
@@ -46,7 +47,6 @@ export function UsdLibrary({ project, projects, onProject }: {
   const [sortKey, setSortKey] = useSessionState<string>('usd.lib.sort', SORT_NAME)
   const [tokenFilter, setTokenFilter] = useSessionState<Record<string, string[]>>('usd.lib.tokenFilter', {})
   const [sel, setSel] = useState<Selection>(null)
-  const [legacy, setLegacy] = useState<{ name: string; rel_path: string }[]>([])
 
   const load = useCallback(() => {
     if (!project) { setLib(null); return }
@@ -55,10 +55,6 @@ export function UsdLibrary({ project, projects, onProject }: {
       .then(setLib)
       .catch(e => { setLib(null); toast.error(e instanceof Error ? e.message : String(e)) })
       .finally(() => setLoading(false))
-    // V4: old flat Constructor files, never imported, deletable (moved to a backup).
-    api.getUsdLegacy(project)
-      .then(r => setLegacy(r.files))
-      .catch(() => setLegacy([]))
   }, [project])
 
   useEffect(() => { load() }, [load])
@@ -237,27 +233,6 @@ export function UsdLibrary({ project, projects, onProject }: {
             />
             </div>
           ))}
-          {tab === 'assemblies' && legacy.length > 0 && (
-            <div style={{ marginTop: 10, padding: '8px 6px', borderTop: '1px solid var(--rule)' }}>
-              <div className="lbl" style={{ fontSize: 11, color: 'var(--ink-3)', marginBottom: 4 }}>
-                Anciens fichiers ({legacy.length}) : plus proposes a l'import
-              </div>
-              {legacy.map(f => (
-                <div key={f.rel_path} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
-                  <span style={{ ...mono, flex: 1, color: 'var(--ink-3)', overflow: 'hidden', textOverflow: 'ellipsis' }} title={f.rel_path}>{f.name}</span>
-                  <Btn sm ghost title="Deplace le fichier dans <projet>/_backup_flux (rien n'est efface)"
-                    onClick={() => {
-                      if (!project) return
-                      api.deleteUsdLegacy(project, f.rel_path)
-                        .then(() => { toast.success(`${f.name} deplace dans le backup`); load() })
-                        .catch(e => toast.error(e instanceof Error ? e.message : String(e)))
-                    }}>
-                    <Trash2 size={10} strokeWidth={2} /> Supprimer
-                  </Btn>
-                </div>
-              ))}
-            </div>
-          )}
           {lib &&(tab === 'components' ? components : assemblies).length === 0 && (
             <div className="lbl" style={{ padding: '8px 6px', fontSize: 11, color: 'var(--ink-4)', lineHeight: 1.5 }}>
               {tr('usd.lib.empty')}
@@ -270,7 +245,7 @@ export function UsdLibrary({ project, projects, onProject }: {
       {/* ── right: detail ──────────────────────────────────────────────────── */}
       <div style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: '14px 20px 20px' }}>
         {selComponent ? (
-          <ComponentDetail project={project} comp={selComponent} departments={lib?.departments ?? []}
+          <ComponentDetail project={project} comp={selComponent} steps={lib?.steps ?? []}
             rules={lib?.rules as UsdComponentRules} onChanged={load} onOpenAssembly={n => goTo('assemblies', n)} />
         ) : selAssembly ? (
           <AssemblyDetail project={project} asm={selAssembly} components={lib?.components ?? []}
@@ -330,7 +305,7 @@ const ID_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 function toRecipe(comp: UsdComponentInfo): UsdComponentRecipe {
   return {
     blocks: comp.blocks.map(b => ({ ...b })),
-    departments: [],   // derived from the links by the backend
+    steps: [],   // derived from the links by the backend
     // A proxy of its whole block goes back with no proxy_of (the backend fills it), so a
     // link added to the block later is covered too; a single pick stays explicit.
     files: comp.files.map(({ resolved_version: _r, composed_version: _c, found: _f, ...f }) =>
@@ -338,13 +313,14 @@ function toRecipe(comp: UsdComponentInfo): UsdComponentRecipe {
   }
 }
 
-// Same rule as component_recipe.default_targets: the geometries / grooms whose name
-// (publish instance, else label without its task prefix) matches, else all of them.
-function nameKey(f: { source?: string; instance?: string; variante?: string; label?: string; department?: string }): string {
-  if (f.source === 'publish' && f.instance) return `${f.instance}${f.variante ? `_${f.variante}` : ''}`.toLowerCase()
+// Same rule as component_recipe.name_key: the publish task (+ variant when not the
+// default), else the label without its step prefix ("geo_body" -> "body").
+const KIND_PREFIXES = ['geo', 'groom', 'shading', 'rig', 'anim', 'lookdev', 'look', 'shader']
+function nameKey(f: { source?: string; task?: string; variant?: string; label?: string; step?: string }): string {
+  if (f.source === 'publish' && f.task) return `${f.task}${f.variant && f.variant !== DEFAULT_VARIANT ? `_${f.variant}` : ''}`.toLowerCase()
   let key = f.label ?? ''
-  for (const p of [f.department ?? '', 'GEO', 'GROOM', 'SHADING', 'RIG', 'ANIM', 'LOOKDEV', 'LOOK', 'SHADER']) {
-    if (p && key.toUpperCase().startsWith(`${p.toUpperCase()}_`)) { key = key.slice(p.length + 1); break }
+  for (const p of [f.step ?? '', ...KIND_PREFIXES]) {
+    if (p && key.toLowerCase().startsWith(`${p.toLowerCase()}_`)) { key = key.slice(p.length + 1); break }
   }
   return key.toLowerCase()
 }
@@ -434,24 +410,24 @@ function NewComponent({ project, creatable, onCreated }: {
   )
 }
 
-// Versions of one published base: "latest" follows its LAST, a vNNN freezes it.
+// Versions of one published base: "last" follows its last, a vNNN freezes it.
 function VersionSelect({ project, name, file, disabled, onChange }: {
   project: string; name: string; file: UsdComponentFile; disabled: boolean; onChange: (v: string) => void
 }) {
   const { t: tr } = useI18n()
   const [versions, setVersions] = useState<string[]>([])
   useEffect(() => {
-    api.getUsdLayers(project, name, file.department, file.instance ?? '')
-      .then(d => setVersions(Object.keys(d.versions).filter(v => v !== 'LAST')
+    api.getUsdLayers(project, name, file.step, file.task ?? '', file.variant ?? '')
+      .then(d => setVersions(Object.keys(d.versions).filter(v => /^v\d+$/.test(v))
         .sort((a, b) => Number(b.slice(1)) - Number(a.slice(1)))))
       .catch(() => setVersions([]))
-  }, [project, name, file.department, file.instance])
-  const value = file.version ?? 'latest'
+  }, [project, name, file.step, file.task, file.variant])
+  const value = !file.version || file.version === 'latest' ? LAST_LABEL : file.version
   return (
     <select value={value} disabled={disabled} onChange={e => onChange(e.target.value)}
       style={{ ...selectStyle, width: 70, fontFamily: 'var(--mono)' }}>
-      <option value="latest">{tr('usd.lib.followLast')}</option>
-      {!versions.includes(value) && value !== 'latest' && <option value={value}>{value}</option>}
+      <option value={LAST_LABEL}>{tr('usd.lib.followLast')}</option>
+      {!versions.includes(value) && value !== LAST_LABEL && <option value={value}>{value}</option>}
       {versions.map(v => <option key={v} value={v}>{v}</option>)}
     </select>
   )
@@ -481,8 +457,8 @@ function LinkRow({ project, comp, link, files, rules, busy, onPatch, onRemove, o
   const info = comp.files.find(f => f.id === link.id)
   const sublayer = link.arc === 'sublayer'
   // The name field stays open while it is being retyped (an empty name = no variant).
-  const [variantOn, setVariantOn] = useState(!!link.variant)
-  const showVariant = variantOn || !!link.variant
+  const [variantOn, setVariantOn] = useState(!!link.choice)
+  const showVariant = variantOn || !!link.choice
   const canProxy = Object.keys(rules.proxy).includes(link.kind)
   const needsTarget = link.kind === 'shader' || link.kind === 'animation'
   // Files this link may be the proxy of: any geometry / groom of the component (2026-09-26).
@@ -492,7 +468,7 @@ function LinkRow({ project, comp, link, files, rules, busy, onPatch, onRemove, o
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 5, borderTop: '1px solid var(--rule)', paddingTop: 6 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        {!sublayer && !link.variant && (
+        {!sublayer && !link.choice && (
           <input type="checkbox" checked={link.active} disabled={busy || rules.preview.includes(link.kind)}
             title={tr('usd.comp.activeHint')} onChange={e => onPatch({ active: e.target.checked })} />
         )}
@@ -504,7 +480,7 @@ function LinkRow({ project, comp, link, files, rules, busy, onPatch, onRemove, o
         {info && info.found === false && (
           <span className="lbl" style={{ fontSize: 11, color: 'var(--err)' }}>{tr('usd.comp.notFound')}</span>
         )}
-        <span className="lbl" style={{ fontSize: 11, color: 'var(--ink-3)' }}>{link.department}</span>
+        <span className="lbl" style={{ fontSize: 11, color: 'var(--ink-3)' }}>{link.step}</span>
         {link.source === 'publish'
           ? <VersionSelect project={project} name={comp.name} file={link} disabled={busy} onChange={v => onPatch({ version: v })} />
           : <span className="lbl" style={{ fontSize: 11, color: 'var(--ink-4)', width: 70 }}>{tr('usd.comp.manual')}</span>}
@@ -523,12 +499,12 @@ function LinkRow({ project, comp, link, files, rules, busy, onPatch, onRemove, o
           </span>
         )}
         <Check2 label={tr('usd.lib.variant')} checked={showVariant} disabled={busy || sublayer}
-          onChange={on => { setVariantOn(on); onPatch({ variant: on ? 'default' : '' }) }} />
+          onChange={on => { setVariantOn(on); onPatch({ choice: on ? 'default' : '' }) }} />
         {showVariant && (
-          <input value={link.variant} disabled={busy} placeholder={tr('usd.comp.variantName')}
-            onChange={e => onPatch({ variant: cleanId(e.target.value) })}
+          <input value={link.choice} disabled={busy} placeholder={tr('usd.comp.variantName')}
+            onChange={e => onPatch({ choice: cleanId(e.target.value) })}
             style={{ ...selectStyle, width: 110, fontFamily: 'var(--mono)', cursor: 'text',
-                     borderColor: ID_RE.test(link.variant) ? undefined : 'var(--err)' }} />
+                     borderColor: ID_RE.test(link.choice) ? undefined : 'var(--err)' }} />
         )}
         <Check2 label="Proxy" checked={!!link.proxy} disabled={busy || sublayer || !canProxy}
           title={canProxy ? tr('usd.comp.proxyHint') : tr('usd.comp.proxyKinds')}
@@ -557,57 +533,57 @@ function LinkRow({ project, comp, link, files, rules, busy, onPatch, onRemove, o
   )
 }
 
-// Block a task's links go in (GEO -> model, SHADING -> look), same rule as the backend.
-function blockOfTask(rules: UsdComponentRules, dept: string): string {
-  return rules?.block_of_task?.[dept.toUpperCase()] ?? dept.toLowerCase()
+// Block a step's links go in (geo -> model, shading -> look), same rule as the backend.
+function blockOfStep(rules: UsdComponentRules, step: string): string {
+  return rules?.block_of_step?.[step] ?? step
 }
 
-// Task of a block (model -> GEO), "" when the block is not a task's own.
-function taskOfBlock(rules: UsdComponentRules, departments: string[], block: string): string {
+// Step of a block (model -> geo), "" when the block is not a step's own.
+function stepOfBlock(rules: UsdComponentRules, steps: string[], block: string): string {
   const b = block.toLowerCase()
-  return departments.find(d => blockOfTask(rules, d).toLowerCase() === b || d.toLowerCase() === b) ?? ''
+  return steps.find(d => blockOfStep(rules, d).toLowerCase() === b || d.toLowerCase() === b) ?? ''
 }
 
-// "New link": pick a task (the block's own by default), then one of its publishes or
+// "New link": pick a step (the block's own by default), then one of its publishes or
 // any file of the project.
-function NewLink({ comp, departments, taken, busy, onAdd, defaultDept = '' }: {
-  comp: UsdComponentInfo; departments: string[]; taken: Set<string>; busy: boolean
-  onAdd: (dept: string, what: UsdProposedFile | string) => void
-  defaultDept?: string
+function NewLink({ comp, steps, taken, busy, onAdd, defaultStep = '' }: {
+  comp: UsdComponentInfo; steps: string[]; taken: Set<string>; busy: boolean
+  onAdd: (step: string, what: UsdProposedFile | string) => void
+  defaultStep?: string
 }) {
   const { t: tr } = useI18n()
   const [open, setOpen] = useState(false)
-  const [dept, setDept] = useState(defaultDept)
+  const [step, setStep] = useState(defaultStep)
   const [pick, setPick] = useState('')
   const [path, setPath] = useState('')
   // USD publishes by base, other formats (abc, fbx...) by the path of their LAST.
-  const publishes = comp.proposed.filter(p => p.department === dept && !taken.has(p.path ?? p.base))
+  const publishes = comp.proposed.filter(p => p.step === step && !taken.has(p.path ?? p.base))
   const keyOf = (p: UsdProposedFile) => p.path ?? p.base
   const manual = pick === '__manual__'
-  const ok = !!dept && (manual ? !!fmtOf(path) : !!pick)
+  const ok = !!step && (manual ? !!fmtOf(path) : !!pick)
 
-  function reset() { setOpen(false); setDept(defaultDept); setPick(''); setPath('') }
+  function reset() { setOpen(false); setStep(defaultStep); setPick(''); setPath('') }
   function add() {
     if (!ok) return
-    onAdd(dept, manual ? path.trim() : publishes.find(p => keyOf(p) === pick) as UsdProposedFile)
+    onAdd(step, manual ? path.trim() : publishes.find(p => keyOf(p) === pick) as UsdProposedFile)
     reset()
   }
 
   if (!open) {
     return (
       <div>
-        <Btn sm ghost disabled={busy} onClick={() => { setDept(defaultDept); setOpen(true) }}><Plus size={11} strokeWidth={2} /> New link</Btn>
+        <Btn sm ghost disabled={busy} onClick={() => { setStep(defaultStep); setOpen(true) }}><Plus size={11} strokeWidth={2} /> New link</Btn>
       </div>
     )
   }
   return (
     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px solid var(--rule)', paddingTop: 6 }}>
-      <select autoFocus value={dept} onChange={e => { setDept(e.target.value); setPick('') }} style={{ ...selectStyle, width: 110 }}>
+      <select autoFocus value={step} onChange={e => { setStep(e.target.value); setPick('') }} style={{ ...selectStyle, width: 110 }}>
         <option value="">{tr('usd.col.task')}</option>
-        {departments.map(d => <option key={d} value={d}>{d}</option>)}
+        {steps.map(d => <option key={d} value={d}>{d}</option>)}
       </select>
-      <select value={pick} disabled={!dept} onChange={e => setPick(e.target.value)} style={{ ...selectStyle, flex: 1, minWidth: 160, fontFamily: 'var(--mono)' }}>
-        <option value="">{dept && publishes.length === 0 ? tr('usd.comp.noPublish') : tr('usd.comp.pickFile')}</option>
+      <select value={pick} disabled={!step} onChange={e => setPick(e.target.value)} style={{ ...selectStyle, flex: 1, minWidth: 160, fontFamily: 'var(--mono)' }}>
+        <option value="">{step && publishes.length === 0 ? tr('usd.comp.noPublish') : tr('usd.comp.pickFile')}</option>
         {publishes.map(p => <option key={keyOf(p)} value={keyOf(p)}>{p.base} {p.version} .{p.format}</option>)}
         <option value="__manual__">{tr('usd.comp.otherFile')}</option>
       </select>
@@ -623,8 +599,8 @@ function NewLink({ comp, departments, taken, busy, onAdd, defaultDept = '' }: {
   )
 }
 
-function ComponentDetail({ project, comp, departments, rules, onChanged, onOpenAssembly }: {
-  project: string; comp: UsdComponentInfo; departments: string[]; rules: UsdComponentRules
+function ComponentDetail({ project, comp, steps, rules, onChanged, onOpenAssembly }: {
+  project: string; comp: UsdComponentInfo; steps: string[]; rules: UsdComponentRules
   onChanged: () => void; onOpenAssembly: (name: string) => void
 }) {
   const { t: tr } = useI18n()
@@ -636,7 +612,7 @@ function ComponentDetail({ project, comp, departments, rules, onChanged, onOpenA
   useEffect(() => { setDraft(toRecipe(comp)); setNewBlock(null) }, [comp])
   const dirty = JSON.stringify(draft) !== JSON.stringify(toRecipe(comp))
   const assetDir = comp.dir.replace(/[\\/]usd[\\/]?$/i, '')
-  const invalid = draft.files.some(f => f.variant && !ID_RE.test(f.variant))
+  const invalid = draft.files.some(f => f.choice && !ID_RE.test(f.choice))
 
   async function run(call: () => Promise<UsdComponentResult>) {
     setBusy(true)
@@ -673,20 +649,20 @@ function ComponentDetail({ project, comp, departments, rules, onChanged, onOpenA
   const blockOk = ID_RE.test(blockName) && !draft.blocks.some(b => b.name.toLowerCase() === blockName.toLowerCase())
   function addBlock() {
     if (!blockOk) return
-    setDraft(d => ({ ...d, blocks: [...d.blocks, { name: blockName, variant: '' }] }))
+    setDraft(d => ({ ...d, blocks: [...d.blocks, { name: blockName, choice: '' }] }))
     setNewBlock(null)
   }
 
-  function addLink(block: string, dept: string, what: UsdProposedFile | string) {
+  function addLink(block: string, step: string, what: UsdProposedFile | string) {
     const taken = new Set([...draft.files.map(f => f.id), ...draft.blocks.map(b => b.name)])
-    const kind = typeof what === 'string' ? (rules.default_kind[dept] ?? 'other') : what.kind
+    const kind = typeof what === 'string' ? (rules.default_kind[step] ?? 'other') : what.kind
     // A shader targets the geometry of its name, else all of them (editable), like "add all".
     const key = typeof what === 'string'
-      ? nameKey({ label: what.replace(/\\/g, '/').split('/').pop()?.replace(/\.[^.]+$/, '') ?? '', department: dept })
-      : nameKey({ source: 'publish', instance: what.instance, variante: what.variante })
+      ? nameKey({ label: what.replace(/\\/g, '/').split('/').pop()?.replace(/\.[^.]+$/, '') ?? '', step: step })
+      : nameKey({ source: 'publish', task: what.task, variant: what.variant })
     const targets = kind === 'shader' ? defaultTargets(draft.files, key) : []
     const common = {
-      block, department: dept, kind, arc: 'reference' as UsdLinkArc, variant: '', proxy: false,
+      block, step: step, kind, arc: 'reference' as UsdLinkArc, choice: '', proxy: false,
       targets, proxy_of: [], depends: [], active: !rules.preview.includes(kind),
     }
     if (typeof what === 'string') {
@@ -695,15 +671,15 @@ function ComponentDetail({ project, comp, departments, rules, onChanged, onOpenA
         ...common, id: makeId(stem, taken), label: stem, format: fmtOf(what), source: 'manual', path: what }] }))
     } else if (what.path) {
       // A non-USD publish (abc, fbx...): linked as a file, its LAST follows new publishes.
-      const id = makeId(`${dept.toLowerCase()}_${what.instance}${what.variante ? `_${what.variante}` : ''}_${what.format}`, taken)
+      const id = makeId(`${step}_${what.task}${what.variant && what.variant !== DEFAULT_VARIANT ? `_${what.variant}` : ''}_${what.format}`, taken)
       const filePath = what.path
       setDraft(d => ({ ...d, files: [...d.files, {
         ...common, id, label: what.base, format: what.format, source: 'manual', path: filePath }] }))
     } else {
-      const id = makeId(`${dept.toLowerCase()}_${what.instance}${what.variante ? `_${what.variante}` : ''}`, taken)
+      const id = makeId(`${step}_${what.task}${what.variant && what.variant !== DEFAULT_VARIANT ? `_${what.variant}` : ''}`, taken)
       setDraft(d => ({ ...d, files: [...d.files, {
         ...common, id, label: what.base, format: what.format, source: 'publish',
-        base: what.base, instance: what.instance, variante: what.variante, version: 'latest' }] }))
+        base: what.base, task: what.task, variant: what.variant, version: LAST_LABEL }] }))
     }
   }
 
@@ -719,10 +695,10 @@ function ComponentDetail({ project, comp, departments, rules, onChanged, onOpenA
         <Btn sm ghost onClick={() => navigate('/projects', { state: { openPath: assetDir } })} title={assetDir}>
           <FolderOpen size={11} strokeWidth={2} /> {tr('usd.lib.openFolder')}
         </Btn>
-        {comp.class && (
+        {comp.type && (
           <Btn sm ghost onClick={() => navigate('/production', {
-            // The asset's "USD assemble" task (2026-09-26), not its first department.
-            state: { openFavorite: { project, class: comp.class, name: comp.name, task: 'USD' } },
+            // The asset's "USD assemble" panel (2026-09-26), not its first step.
+            state: { openFavorite: { project, type: comp.type ?? '', name: comp.name, step: 'USD' } },
           })}>
             <ClipboardList size={11} strokeWidth={2} /> {tr('usd.lib.openProduction')}
           </Btn>
@@ -747,15 +723,15 @@ function ComponentDetail({ project, comp, departments, rules, onChanged, onOpenA
 
         {draft.blocks.map(block => {
           const links = draft.files.filter(f => f.block === block.name)
-          const variants = [...new Set(links.map(f => f.variant).filter(Boolean))] as string[]
+          const variants = [...new Set(links.map(f => f.choice).filter(Boolean))] as string[]
           return (
             <div key={block.name} className="card" style={{ padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)' }}>{block.name}</span>
                 {variants.length > 0 && (
-                  <select value={variants.includes(block.variant) ? block.variant : variants[0]} disabled={busy}
+                  <select value={variants.includes(block.choice) ? block.choice : variants[0]} disabled={busy}
                     title={tr('usd.comp.defaultVariant')}
-                    onChange={e => setBlock(block.name, { variant: e.target.value })}
+                    onChange={e => setBlock(block.name, { choice: e.target.value })}
                     style={{ ...selectStyle, width: 120, fontFamily: 'var(--mono)' }}>
                     {variants.map(v => <option key={v} value={v}>{v}</option>)}
                   </select>
@@ -772,9 +748,9 @@ function ComponentDetail({ project, comp, departments, rules, onChanged, onOpenA
                   onPatch={p => patch(f.id, p)} onRemove={() => removeFiles(x => x.id === f.id)}
                   onToggleTarget={id => toggleTarget(f.id, id)} />
               ))}
-              <NewLink comp={comp} departments={departments} taken={usedBases} busy={busy}
-                defaultDept={taskOfBlock(rules, departments, block.name)}
-                onAdd={(dept, what) => addLink(block.name, dept, what)} />
+              <NewLink comp={comp} steps={steps} taken={usedBases} busy={busy}
+                defaultStep={stepOfBlock(rules, steps, block.name)}
+                onAdd={(step, what) => addLink(block.name, step, what)} />
             </div>
           )
         })}
@@ -792,14 +768,14 @@ function ComponentDetail({ project, comp, departments, rules, onChanged, onOpenA
             <Btn sm primary disabled={!blockOk} onClick={addBlock}><Check size={11} strokeWidth={2} /></Btn>
             <Btn sm ghost onClick={() => setNewBlock(null)}><X size={11} strokeWidth={2} /></Btn>
             {/* The project's tasks that have no block yet: one click names the block. */}
-            {departments
-              .filter(d => !draft.blocks.some(b => b.name.toLowerCase() === blockOfTask(rules, d).toLowerCase()))
+            {steps
+              .filter(d => !draft.blocks.some(b => b.name.toLowerCase() === blockOfStep(rules, d).toLowerCase()))
               .map(d => (
                 <Pill key={d} style={{ cursor: 'pointer' }}>
-                  <span title={`Block ${blockOfTask(rules, d)} pour la task ${d}`}
+                  <span title={`Block ${blockOfStep(rules, d)} pour le step ${d}`}
                     onClick={() => {
-                      const name = cleanId(blockOfTask(rules, d))
-                      setDraft(dr => ({ ...dr, blocks: [...dr.blocks, { name, variant: '' }] }))
+                      const name = cleanId(blockOfStep(rules, d))
+                      setDraft(dr => ({ ...dr, blocks: [...dr.blocks, { name, choice: '' }] }))
                       setNewBlock(null)
                     }}>+ {d}</span>
                 </Pill>
@@ -826,7 +802,7 @@ function ComponentDetail({ project, comp, departments, rules, onChanged, onOpenA
       <div className="card" style={{ padding: '6px 10px', display: 'flex', flexDirection: 'column', gap: 3 }}>
         {comp.files.map(f => (
           <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 11, color: 'var(--ink-2)', width: 70 }}>{f.department}</span>
+            <span style={{ fontSize: 11, color: 'var(--ink-2)', width: 70 }}>{f.step}</span>
             <span style={{ ...mono, color: 'var(--ink-3)', flex: 1 }}>{f.source === 'publish' ? f.base : f.path}</span>
             <span style={{ ...mono, color: 'var(--ink-3)' }}>{f.composed_version ?? ''}</span>
           </div>
@@ -909,11 +885,11 @@ function AssemblyDetail({ project, asm, components, onOpenComponent, onChanged }
   // prim of the row being relinked / renamed
   const [editing, setEditing] = useState<{ prim: string; mode: 'link' | 'rename' } | null>(null)
   const [target, setTarget] = useState('')
-  const [version, setVersion] = useState('LAST')
+  const [version, setVersion] = useState(LAST_LABEL)
   const [newName, setNewName] = useState('')
   const [addComp, setAddComp] = useState('')
   const [addCount, setAddCount] = useState(1)
-  const [addVersion, setAddVersion] = useState('LAST')
+  const [addVersion, setAddVersion] = useState(LAST_LABEL)
   const [busy, setBusy] = useState(false)
   const [tab, setTab] = useState<DetailTab>('content')
   useEffect(() => { setEditing(null) }, [asm.file])
@@ -930,7 +906,7 @@ function AssemblyDetail({ project, asm, components, onOpenComponent, onChanged }
   }
   const instName = (prim: string) => prim.split('/').pop() ?? prim
   const instVersion = (i: UsdAssemblyInfo['instances'][number]) =>
-    i.follows_last ? 'LAST' : (i.asset_path.match(/_(v\d+)\//)?.[1] ?? 'LAST')
+    i.follows_last ? LAST_LABEL : (i.asset_path.match(/[\\/](v\d+)[\\/]/)?.[1] ?? LAST_LABEL)
 
   async function publishLayout(dcc: 'houdini' | 'maya') {
     setBusy(true)
@@ -972,7 +948,7 @@ function AssemblyDetail({ project, asm, components, onOpenComponent, onChanged }
   const freezeOps: UsdAssemblyOp[] = asm.instances
     .filter(i => i.follows_last && i.component)
     .map(i => ({ op: 'set_version', name: instName(i.prim),
-                 version: components.find(c => c.name === i.component)?.version ?? 'LAST' }))
+                 version: components.find(c => c.name === i.component)?.version ?? LAST_LABEL }))
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 820 }}>
@@ -987,9 +963,9 @@ function AssemblyDetail({ project, asm, components, onOpenComponent, onChanged }
         <Btn sm ghost onClick={() => navigate('/projects', { state: { openPath: asm.file.replace(/[\\/][^\\/]+$/, '') } })}>
           <FolderOpen size={11} strokeWidth={2} /> {tr('usd.lib.openFolder')}
         </Btn>
-        {asm.class && (
+        {asm.type && (
           <Btn sm ghost onClick={() => navigate('/production', {
-            state: { openFavorite: { project, class: asm.class, name: asm.name, task: 'USD' } },
+            state: { openFavorite: { project, type: asm.type, name: asm.name, step: 'USD' } },
           })}>
             <ClipboardList size={11} strokeWidth={2} /> {tr('usd.lib.openProduction')}
           </Btn>
@@ -999,9 +975,6 @@ function AssemblyDetail({ project, asm, components, onOpenComponent, onChanged }
           <Copy size={11} strokeWidth={2} />
         </Btn>
       </div>
-      {asm.legacy && (
-        <span className="lbl" style={{ fontSize: 11, color: 'var(--warn)' }}>{tr('usd.lib.legacy')}</span>
-      )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
         <span className="lbl" style={{ fontSize: 11, color: 'var(--ink-4)' }} title={asm.layout ?? undefined}>
           {tr('usd.lib.layout')} : {asm.layout_version ?? (asm.layout ? asm.layout.split(/[\\/]/).pop() : tr('usd.lib.noLayout'))}
@@ -1023,7 +996,7 @@ function AssemblyDetail({ project, asm, components, onOpenComponent, onChanged }
       {tab === 'content' && (<>
       <SecTitle>{tr('usd.lib.add')}</SecTitle>
       <div className="card" style={{ padding: '6px 10px', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        <select value={addComp} onChange={e => { setAddComp(e.target.value); setAddVersion('LAST') }} style={{ ...selectStyle, width: 170 }}>
+        <select value={addComp} onChange={e => { setAddComp(e.target.value); setAddVersion(LAST_LABEL) }} style={{ ...selectStyle, width: 170 }}>
           <option value="">{tr('usd.lib.components')}</option>
           {linkable.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
         </select>
@@ -1031,7 +1004,7 @@ function AssemblyDetail({ project, asm, components, onOpenComponent, onChanged }
         <input type="number" min={1} max={500} value={addCount} onChange={e => setAddCount(Math.max(1, Number(e.target.value) || 1))}
           style={{ ...selectStyle, width: 56, fontFamily: 'var(--mono)' }} />
         <select value={addVersion} onChange={e => setAddVersion(e.target.value)} style={{ ...selectStyle, width: 100, fontFamily: 'var(--mono)' }}>
-          <option value="LAST">{tr('usd.lib.followLast')}</option>
+          <option value={LAST_LABEL}>{tr('usd.lib.followLast')}</option>
           {[...versionsOf(addComp)].reverse().map(v => <option key={v} value={v}>{v}</option>)}
         </select>
         <div style={{ flex: 1 }} />
@@ -1045,7 +1018,7 @@ function AssemblyDetail({ project, asm, components, onOpenComponent, onChanged }
         <SecTitle>{tr('usd.lib.instances')}</SecTitle>
         <div style={{ flex: 1 }} />
         <Btn sm ghost disabled={busy || asm.instances.length === 0}
-          onClick={() => void edit([{ op: 'set_version', all: true, version: 'LAST' }])}>{tr('usd.lib.allLast')}</Btn>
+          onClick={() => void edit([{ op: 'set_version', all: true, version: LAST_LABEL }])}>{tr('usd.lib.allLast')}</Btn>
         <Btn sm ghost disabled={busy || freezeOps.length === 0} onClick={() => void edit(freezeOps)}>
           <PinIcon size={10} strokeWidth={2} /> {tr('usd.lib.freezeAll')}
         </Btn>
@@ -1072,16 +1045,16 @@ function AssemblyDetail({ project, asm, components, onOpenComponent, onChanged }
                 <span className="lbl" style={{ fontSize: 11, color: 'var(--ink-4)' }}>{tr('usd.lib.notComponent')}</span>
               )}
               <span className="lbl" style={{ fontSize: 11, color: 'var(--ink-3)', width: 40, textAlign: 'right' }}>
-                {i.follows_last ? tr('usd.lib.followLast') : (i.asset_path.match(/_(v\d+)\//)?.[1] ?? tr('usd.lib.frozen'))}
+                {i.follows_last ? tr('usd.lib.followLast') : (i.asset_path.match(/[\\/](v\d+)[\\/]/)?.[1] ?? tr('usd.lib.frozen'))}
               </span>
               {/* ADR 0023/0024: a variant set per toggled link (on / off) or per block (its variants);
                   an instance may override the component default. */}
               {variantSetsOf(i).map(([set, variants]) => {
                 const label = componentOf(i)?.files.find(f => f.id === set)?.label ?? set
                 return (
-                  <select key={set} value={i.variants?.[set] ?? ''} disabled={busy}
+                  <select key={set} value={i.choices?.[set] ?? ''} disabled={busy}
                     title={`${tr('usd.lib.variant')} ${label}`}
-                    onChange={e => void edit([{ op: 'set_variant', name, department: set, variant: e.target.value }])}
+                    onChange={e => void edit([{ op: 'set_choice', name, set, choice: e.target.value }])}
                     style={{ ...selectStyle, width: 110, fontFamily: 'var(--mono)' }}>
                     <option value="">{label} ·</option>
                     {variants.map(v => <option key={v} value={v}>{label} {v}</option>)}
@@ -1111,12 +1084,12 @@ function AssemblyDetail({ project, asm, components, onOpenComponent, onChanged }
             {rowEdit === 'link' && (
               <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px solid var(--rule)', paddingTop: 6 }}>
                 <span className="cap">{tr('usd.lib.components')}</span>
-                <select value={target} onChange={e => { setTarget(e.target.value); setVersion('LAST') }} style={{ ...selectStyle, width: 160 }}>
+                <select value={target} onChange={e => { setTarget(e.target.value); setVersion(LAST_LABEL) }} style={{ ...selectStyle, width: 160 }}>
                   {linkable.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
                 </select>
                 <span className="cap">{tr('usd.col.version')}</span>
                 <select value={version} onChange={e => setVersion(e.target.value)} style={{ ...selectStyle, width: 110, fontFamily: 'var(--mono)' }}>
-                  <option value="LAST">{tr('usd.lib.followLast')}</option>
+                  <option value={LAST_LABEL}>{tr('usd.lib.followLast')}</option>
                   {[...versionsOf(target)].reverse().map(v => <option key={v} value={v}>{v}</option>)}
                 </select>
                 <div style={{ flex: 1 }} />

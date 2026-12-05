@@ -3,15 +3,14 @@ FLUX - Houdini "FLUX Lighting" HDA for Solaris: the SEQUENCE light rig (2026-09-
 
 Replaces the old template node (usd_input / usd_output rewritten in place, input
 ignored, output empty). Same pattern as FLUX Shot:
-  * menus: project, sequence, version of the published rig (LAST / vNNN);
+  * menus: project, sequence, version of the published rig (last / vNNN);
   * a Layer Break at the input: the lights the lighter adds after this node are new
-    layers; "Partir du rig publie" loads the published rig (LAST) after the break so its
+    layers; "Partir du rig publie" loads the published rig (last) after the break so its
     lights can be edited;
   * "Publier le light rig de sequence" writes those layers (USD ROP, layers above the
     break stripped) to a temp file, FLUX flattens them (the published rig + the edits)
-    and publishes <SEQ>_LIGHT as vNNN + LAST in <SEQ>/usd/lighting. The sequence root
-    <SEQ>.usda sublayers that LAST: every shot of the sequence gets the rig, under its
-    own shot lighting (FLUX Shot).
+    and publishes the sequence product light (ADR 0097: <seq>/usd/light/vNNN + last/).
+    Every shot stage of the sequence gets that rig, under its own shot lighting (FLUX Shot).
 
 The HDA holds a small bootstrap that fetches the real module from
 GET /dcc/houdini/lighting/module, so a fix needs no HDA rebuild.
@@ -155,7 +154,7 @@ def menu_seq(node):
 
 def menu_version(node):
     item = _current(node)
-    return _flat(["LAST"] + list(reversed((item or {}).get("versions", []))))
+    return _flat(["last"] + list(reversed((item or {}).get("versions", []))))
 
 def _reload(node):
     n = node.node("published_rig")
@@ -167,7 +166,7 @@ def _reload(node):
             pass
 
 def resolve_path(node, opening=False):
-    """Find the published rig of the sequence (LAST or a frozen vNNN) and load it when
+    """Find the published rig of the sequence (last or a frozen vNNN) and load it when
     "Partir du rig publie" is on."""
     project = _pval(node, "project")
     if not project:
@@ -180,19 +179,16 @@ def resolve_path(node, opening=False):
     if item is None:
         _set(node, "resolved_path", "")
         _status(node, "Choisis une sequence"); return
-    version = _pval(node, "version") or "LAST"
-    if version != "LAST" and version not in (item.get("files") or {}):
-        version = "LAST"
-        _set(node, "version", "LAST")
-    path = item.get("last") if version == "LAST" else item["files"][version]
+    version = _pval(node, "version") or "last"
+    if version != "last" and version not in (item.get("files") or {}):
+        version = "last"
+        _set(node, "version", "last")
+    path = item.get("last") if version == "last" else item["files"][version]
     _set(node, "resolved_path", (path or "").replace(chr(92), "/"))
     _reload(node)
     if not path:
         _status(node, "%s : aucun rig publie. Ajoute les lumieres apres ce node puis Publier" % item["seq"])
         return
-    if not item.get("root"):
-        _status(node, "%s %s charge. ATTENTION : %s.usda absent, les shots ne le voient pas"
-                % (item["seq"], version, item["seq"])); return
     _status(node, "%s %s%s" % (item["seq"], version, "" if opening else "  (rig publie charge)"))
 
 def _branch_end(node):
@@ -244,7 +240,7 @@ def publish_light(node):
     if not r.get("ok"):
         _status(node, "Publish echoue : %s" % r.get("error", "?")); return
     _cache.pop("seqs:" + project, None)
-    _set(node, "version", "LAST")
+    _set(node, "version", "last")
     resolve_path(node, opening=True)
     warns = r.get("warnings") or []
     _status(node, "Light rig publie : %s %s%s" % (r.get("base", ""), r.get("version", ""),
@@ -288,8 +284,8 @@ def _menu(name, label, default, fn, help_txt, cb=_CB):
 _ptg = hou.ParmTemplateGroup()
 _ptg.append(_menu("project", "Projet", "", "menu_project", "Projet FLUX"))
 _ptg.append(_menu("seq", "Sequence", "", "menu_seq", "Sequence dont on eclaire le rig general"))
-_ptg.append(_menu("version", "Version du rig", "LAST", "menu_version",
-                  "LAST suit les nouveaux publishs, vNNN est fige"))
+_ptg.append(_menu("version", "Version du rig", "last", "menu_version",
+                  "last suit les nouveaux publishs, vNNN est fige"))
 _ptg.append(hou.ToggleParmTemplate("from_rig", "Partir du rig publie", default_value=True,
                                    script_callback=_CB, script_callback_language=_PY,
                                    help="Charge le rig publie apres ce node : ses lumieres se modifient, "
@@ -301,7 +297,7 @@ _ptg.append(hou.StringParmTemplate("light_node", "Light Node", 1, default_value=
 _ptg.append(hou.ButtonParmTemplate("btn_publish_light", "Publier le light rig de sequence",
                                    script_callback="hou.phm().publish_light(kwargs['node'])",
                                    script_callback_language=_PY,
-                                   help="Publie les lumieres apres ce node en SEQ_LIGHT (vNNN + LAST) ; "
+                                   help="Publie les lumieres apres ce node en light rig de sequence (vNNN + last) ; "
                                         "tous les shots de la sequence le recoivent"))
 _ptg.append(hou.SeparatorParmTemplate("sep_resolved"))
 _ptg.append(hou.StringParmTemplate("resolved_path", "Rig publie", 1, default_value=("",)))

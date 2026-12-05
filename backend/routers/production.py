@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from core import config
-from core.constants import DEFAULT_TYPE_TOKENS, JSON_MODIF_LOG
+from core.constants import JSON_MODIF_LOG
 from core.executors import HEAVY
 from core.json_repository import JsonFileRepository
 from core.logger import get_logger
@@ -26,9 +26,9 @@ from core.repository_factory import get_repository
 from features.accounts.alias_views import alias_etag, resolve_production_doc
 from features.activity.activity_reader import get_all_events
 from features.activity.activity_writer import log_event
-from core.tokens_store import load_tokens, remove_token
-from flux_naming.naming import get_base_name
-from core.constants import DEFAULT_CLASS_TOKENS
+from core.tokens_store import load_tokens, remove_token, save_tokens
+from flux_naming.naming import build_asset_filename, build_shot_filename, get_base_name, strip_version
+from flux_naming.tokens import default_task, ep_of_seq
 from features.production import archive as prod_archive
 from features.production import lock as prod_lock
 from features.production import production_store as store
@@ -52,11 +52,11 @@ class ProductionPayload(BaseModel):
 
 
 class CommentNotify(BaseModel):
-    class_token: str
-    name:        str
-    task:        str
-    subtask:     str | None = None
-    text:        str | None = None
+    type:  str
+    name:  str
+    step:  str
+    task:  str | None = None
+    text:  str | None = None
 
 
 def _ensure_project(project: str) -> None:
@@ -99,12 +99,12 @@ def _cached_modif_logs(folder) -> list[dict]:
 _VERSION_IN_FILE = re.compile(r"_(v\d{3,})(?=\.|$)")
 
 
-def _attach_publish_comments(project_path, publishes_by_task: dict) -> None:
+def _attach_publish_comments(project_path, publishes_by_step: dict) -> None:
     """Attach each publish's modif-log comment as event['description'] (in place).
 
     The comment (the publish description) lives in modif_logs.json inside the
-    shared publish folder. An event's dest_folder may point at that folder or at
-    a ``<base>_<FMT>_LAST`` child, so we search the folder and up to two parents,
+    variant folder. An event's dest_folder may point at that folder or at one of
+    its vNNN/ or last/ children, so we search the folder and up to two parents,
     matching by base name and preferring the entry whose timestamp equals the
     event's. Reads go through the mtime cache so disk is touched only on change.
     Best-effort — any failure just leaves description unset.
@@ -123,7 +123,7 @@ def _attach_publish_comments(project_path, publishes_by_task: dict) -> None:
         inside = "/".join(parts).strip("/")
         return inside or None
 
-    for bucket in publishes_by_task.values():
+    for bucket in publishes_by_step.values():
         for ev in bucket:
             rel = rel_for(ev)
             fname = ev.get("file") or ""
@@ -169,7 +169,7 @@ async def get_production(project: str, request: Request):
         log.warning("Production read fallback: %s", e)
         return {
             "production": store.default_schema(),
-            "publishes_by_task": {},
+            "publishes_by_step": {},
             "publishes_unmatched": [],
             "sequences_on_disk": [],
             "shots_on_disk": [],
@@ -194,28 +194,16 @@ async def _compute_production(project: str) -> dict:
             events = get_all_events(limit=10_000, action="publish", project=project)
         except RuntimeError:
             events = []
-        # Known TYPE tokens (defaults + project custom entries) — used by the
-        # old-vs-new nomenclature disambiguator in reconcile.
+        project_tokens = load_tokens(get_project_path(project))
+        # Disk-scan: surface assets / shots scaffolded outside the Production tab so
+        # non-empty step folders and their task folders appear before any publish.
         try:
-            project_tokens = load_tokens(get_project_path(project))
-            type_map  = project_tokens.get("TYPE")  or {}
-            class_map = project_tokens.get("CLASS") or {}
-        except Exception:
-            type_map, class_map = {}, {}
-        merged_type_map  = {**DEFAULT_TYPE_TOKENS,  **type_map}
-        merged_class_map = {**DEFAULT_CLASS_TOKENS, **class_map}
-        known_type_tokens = {k.upper() for k in merged_type_map.keys()}
-
-        # Disk-scan: surface assets scaffolded outside Production Tab so tasks
-        # with a non-empty folder + instance subdirs appear even before any
-        # publish exists.
-        try:
-            disk_assets = scan_project_assets(get_project_path(project), merged_class_map, merged_type_map)
+            disk_assets = scan_project_assets(get_project_path(project), project_tokens)
         except Exception as e:
             log.warning("disk_scan (assets) failed: %s", e)
             disk_assets = []
         try:
-            disk_shots = scan_project_shots(get_project_path(project), merged_class_map)
+            disk_shots = scan_project_shots(get_project_path(project), project_tokens)
         except Exception as e:
             log.warning("disk_scan (shots) failed: %s", e)
             disk_shots = []
@@ -226,8 +214,8 @@ async def _compute_production(project: str) -> dict:
             version = store.version_of(production)
             # Snapshot the state we would persist, to skip a disk write when nothing changed.
             before = _fingerprint(production)
-            production, publishes_by_task, unmatched = reconcile(
-                production, events, known_type_tokens, disk_assets, disk_shots,
+            production, publishes_by_step, unmatched = reconcile(
+                production, events, disk_assets, disk_shots,
             )
             # Disk → logical: drop AUTO entities whose folder was deleted on disk.
             # User-planned entities are never auto-pruned (guards against OneDrive/AV
@@ -246,17 +234,17 @@ async def _compute_production(project: str) -> dict:
                 if attempt < 2:
                     production = store.load_production(project)
         try:
-            _attach_publish_comments(get_project_path(project), publishes_by_task)
+            _attach_publish_comments(get_project_path(project), publishes_by_step)
         except Exception as e:
             log.warning("attach_publish_comments failed: %s", e)
-        seqs_on_disk = sorted({(d.get("seq") or "").upper() for d in disk_shots if d.get("seq")})
-        shots_on_disk = sorted({((d.get("seq") or "").upper(), (d.get("shot") or "").upper())
+        seqs_on_disk = sorted({d["seq"] for d in disk_shots if d.get("seq")})
+        shots_on_disk = sorted({(d["seq"], d["shot"])
                                 for d in disk_shots
                                 if d.get("seq") and d.get("shot")})
         return {
             "production": production,
             "production_version": version,
-            "publishes_by_task": publishes_by_task,
+            "publishes_by_step": publishes_by_step,
             "publishes_unmatched": unmatched,
             "sequences_on_disk": seqs_on_disk,
             "shots_on_disk": [list(x) for x in shots_on_disk],
@@ -267,7 +255,7 @@ async def _compute_production(project: str) -> dict:
 
 
 def _shot_keys(production: dict) -> dict[tuple[str, str], tuple]:
-    """(SEQ, SHOT) -> what the shot stage reads from Production (casting with its pinned
+    """(seq, shot) -> what the shot stage reads from Production (casting with its pinned
     versions, ADR 0048, + frame range)."""
     from features.usd_assembler.shot_stage import read_casting, read_frame_range
 
@@ -285,7 +273,7 @@ def _shot_keys(production: dict) -> dict[tuple[str, str], tuple]:
 def _refresh_changed_shot_stages(project: str, before: dict, after: dict,
                                  changed: list | None = None) -> list[str]:
     """Regenerate the stage of every shot whose casting or range changed. Returns the
-    ``SEQ_SHOT vNNN`` written; *changed* (optional) receives their (seq, shot)."""
+    ``seq_shot vNNN`` written; *changed* (optional) receives their (seq, shot)."""
     from features.usd_assembler.shot_stage import stage_versions, write_stage
 
     old, new = _shot_keys(before or {}), _shot_keys(after or {})
@@ -309,7 +297,7 @@ async def put_production(project: str, payload: ProductionPayload) -> dict:
     planning to disk.
 
     The disk mirror is the Production → Disk half of the bidirectional sync: every
-    asset / sequence / shot / task / subtask declared in production.json is ensured
+    asset / sequence / shot / step / task declared in production.json is ensured
     to exist on disk. It is strictly CREATE-ONLY (see features/production/sync.py):
     a save can add missing folders but can never delete, move or overwrite existing
     files. A sync failure never fails the save — the planning is persisted first.
@@ -384,12 +372,10 @@ async def notify_comment(project: str, payload: CommentNotify) -> dict:
     """
     _ensure_project(project)
     user = config.get_current_user() or "unknown"
-    # Build a filename token string so the client's Fav filter can parse it
-    # with the same rules as a publish event.
-    parts = [payload.class_token.upper(), payload.name.upper(), payload.task.upper()]
-    if payload.subtask:
-        parts.append(payload.subtask.upper())
-    filename = "_".join(parts)
+    # A versionless filename so the client's Fav filter parses it with the same rules
+    # as a publish event (flux_naming.parse_filename).
+    task = payload.task or default_task(load_tokens(get_project_path(project)), payload.step)
+    filename = strip_version(build_asset_filename(project, payload.type, payload.name, payload.step, task))
     loop = asyncio.get_running_loop()
     await loop.run_in_executor(
         None,
@@ -401,15 +387,15 @@ async def notify_comment(project: str, payload: CommentNotify) -> dict:
 class ShotRetake(BaseModel):
     seq:  str
     shot: str
-    task: str
+    step: str
     text: str
 
 
 @router.post("/{project}/retake")
 async def add_shot_retake(project: str, payload: ShotRetake) -> dict:
-    """Add one 'retake' comment to a shot task (ADR 0083: an idea of the board shotboard
+    """Add one 'retake' comment to a shot step (ADR 0083: an idea of the board shotboard
     sent to Production). Read, append, save in one step on the backend: the board never
-    PUTs the whole production.json. A locked shot still takes it (task progress stays
+    PUTs the whole production.json. A locked shot still takes it (step progress stays
     editable on a locked record, features/production/lock.py)."""
     _ensure_project(project)
     user = config.get_current_user() or "unknown"
@@ -421,7 +407,7 @@ async def add_shot_retake(project: str, payload: ShotRetake) -> dict:
         production = store.load_production(project)
         previous = copy.deepcopy(production)
         now = datetime.now()
-        comment = store.add_shot_retake_comment(production, payload.seq, payload.shot, payload.task,
+        comment = store.add_shot_retake_comment(production, payload.seq, payload.shot, payload.step,
                                                 payload.text, user, now.strftime("%Y-%m-%d"), now.strftime("%H:%M"))
         if not store.save_production(project, production):
             raise RuntimeError("Écriture production.json échouée")
@@ -441,7 +427,10 @@ async def add_shot_retake(project: str, payload: ShotRetake) -> dict:
     except Exception as e:  # noqa: BLE001 — the retake is saved
         log.warning("Notify after board retake skipped for %r: %s", project, e)
     try:
-        filename = "_".join([payload.seq.upper(), payload.shot.upper(), payload.task.upper()])
+        tokens = load_tokens(get_project_path(project))
+        filename = strip_version(build_shot_filename(
+            project, payload.seq, payload.shot, payload.step, default_task(tokens, payload.step, is_shot=True),
+            ep=ep_of_seq(tokens, payload.seq)))
         await loop.run_in_executor(None, lambda: log_event(user, "comment", project, filename=filename, dest_folder=None))
     except Exception as e:  # noqa: BLE001
         log.warning("Activity event after board retake skipped for %r: %s", project, e)
@@ -458,7 +447,7 @@ class ArchiveRequest(BaseModel):
 async def entity_folder(
     project: str,
     kind: str = "asset",
-    class_token: str = "",
+    type: str = "",
     name: str = "",
     seq: str = "",
     shot: str = "",
@@ -472,7 +461,7 @@ async def entity_folder(
     loop = asyncio.get_running_loop()
 
     def _do() -> dict:
-        rel = prod_archive.resolve_entity_rel(project_path, kind, class_token, name, seq, shot)
+        rel = prod_archive.resolve_entity_rel(project_path, kind, type, name, seq, shot)
         if rel is None:
             return {"rel_path": "", "exists": False, "file_count": 0}
         return prod_archive.inspect_folder(project_path, rel, count=count)
@@ -548,7 +537,7 @@ class DeleteSeqShotRequest(BaseModel):
 
 @router.post("/{project}/delete-seq-shot")
 async def delete_seq_shot(project: str, payload: DeleteSeqShotRequest) -> dict:
-    """Delete a sequence / shot: archive its folders (shot tree + comp / lighting), drop
+    """Delete a sequence / shot: archive its folder (shots/[ep/]seq[/shot]), drop
     its tokens and remove it from production.json in one go, with a tombstone so neither
     an old publish nor a stale save brings it back."""
     _ensure_project(project)
@@ -582,7 +571,7 @@ class RenameSeqShotRequest(BaseModel):
     kind: str            # 'seq' | 'shot'
     seq:  str
     shot: str = ""
-    new:  str            # SEQnnn / SHOTnnn
+    new:  str            # token value, a bare number (010 / 0020)
 
 
 @router.post("/{project}/rename-seq-shot")
@@ -667,51 +656,63 @@ async def lock_seq_shot(project: str, payload: LockSeqShotRequest) -> dict:
 # ── Composer token archive (Publisher ghost-token cross) ──────────────────────
 
 class ArchiveTokenRequest(BaseModel):
-    field:       str                 # 'name' | 'instance' | 'seq' | 'shot'
-    class_token: str = ""
-    name:        str = ""
-    task:        str = ""
-    instance:    str = ""
-    seq:         str = ""
-    shot:        str = ""
+    field: str = "name"      # 'name' | 'task' | 'seq' | 'shot'
+    type:  str = ""
+    name:  str = ""
+    step:  str = ""
+    task:  str = ""
+    seq:   str = ""
+    shot:  str = ""
 
 
-def _resolve_token_rel(project_path, req_like) -> tuple[str | None, tuple[str, str] | None]:
-    """Return (project-relative folder, (token_section, token_value)) for a
-    composer token, or (None, None) when the field is unsupported.
-
-    The token tuple is what to drop from tokens.json after archiving (or None
-    when the field maps to no persisted token entry)."""
+def _resolve_token_rel(project_path, req_like) -> tuple[str | None, tuple | None]:
+    """(project-relative folder, token to drop) for a composer token, or (None, None)
+    when the field is unsupported. The token is ``(section, value)``, or
+    ``("task", step, task)`` for a task value of a step."""
     field = (getattr(req_like, "field", "") or "").lower()
-    cls   = getattr(req_like, "class_token", "") or ""
+    typ   = getattr(req_like, "type", "") or ""
     name  = getattr(req_like, "name", "") or ""
+    step  = getattr(req_like, "step", "") or ""
     task  = getattr(req_like, "task", "") or ""
-    inst  = getattr(req_like, "instance", "") or ""
     seq   = getattr(req_like, "seq", "") or ""
     shot  = getattr(req_like, "shot", "") or ""
 
     if field == "name":
-        rel = ref_media.resolve_ref_root(project_path, "asset", class_token=cls, name=name)
-        return rel or None, ("NAME", name.upper())
-    if field == "instance":
-        rel = ref_media.resolve_ref_root(project_path, "asset", class_token=cls, name=name, task=task, subtask=inst)
-        return rel or None, ("INSTANCE", inst.lower())
+        rel = prod_archive.resolve_entity_rel(project_path, "asset", typ, name)
+        return rel, ("name", name)
+    if field == "task":
+        rel = ref_media.resolve_ref_root(project_path, "asset", type_=typ, name=name, step=step, task=task)
+        return rel or None, ("task", step, task)
     if field == "seq":
-        return prod_archive.resolve_entity_rel(project_path, "seq", seq=seq), ("SEQ", seq.upper())
+        return prod_archive.resolve_entity_rel(project_path, "seq", seq=seq), ("seq", seq)
     if field == "shot":
         rel = prod_archive.resolve_entity_rel(project_path, "shot", seq=seq, shot=shot)
-        return rel, ("SHOT", f"{seq.upper()}/{shot.upper()}")
+        return rel, ("shot", f"{seq}/{shot}")
     return None, None
+
+
+def _drop_token(project_path, tok: tuple) -> None:
+    """Remove a token returned by _resolve_token_rel from tokens.json."""
+    if tok[0] != "task":
+        remove_token(project_path, tok[0], tok[1])
+        return
+    _section, step, task = tok
+    tokens = load_tokens(project_path)
+    entry = (tokens.get("task") or {}).get(step) or {}
+    values = entry.get("values") or []
+    if task in values and task != entry.get("default"):
+        values.remove(task)
+        save_tokens(project_path, tokens)
 
 
 @router.get("/{project}/token-folder")
 async def token_folder(
     project: str,
     field: str = "name",
-    class_token: str = "",
+    type: str = "",
     name: str = "",
+    step: str = "",
     task: str = "",
-    instance: str = "",
     seq: str = "",
     shot: str = "",
 ) -> dict:
@@ -724,8 +725,8 @@ async def token_folder(
     class _R:
         pass
     r = _R()
-    r.field, r.class_token, r.name = field, class_token, name
-    r.task, r.instance, r.seq, r.shot = task, instance, seq, shot
+    r.field, r.type, r.name = field, type, name
+    r.step, r.task, r.seq, r.shot = step, task, seq, shot
 
     def _do() -> dict:
         rel, _tok = _resolve_token_rel(project_path, r)
@@ -758,9 +759,9 @@ async def archive_token(project: str, payload: ArchiveTokenRequest) -> dict:
             raise HTTPException(status_code=400, detail=str(e))
         if tok is not None:
             try:
-                remove_token(project_path, tok[0], tok[1])
+                _drop_token(project_path, tok)
             except Exception as e:  # noqa: BLE001 — token removal is best-effort
-                log.warning("remove_token %s/%s failed: %s", tok[0], tok[1], e)
+                log.warning("remove token %s failed: %s", tok, e)
         return {"archived": archived_to is not None, "archived_to": archived_to}
 
     try:
@@ -783,7 +784,7 @@ async def archive_token(project: str, payload: ArchiveTokenRequest) -> dict:
 
 class RefExport(BaseModel):
     rel_path: str = ""
-    name: str            # LAST.<ext> or vNNN.<ext>
+    name: str            # last.<ext> or vNNN.<ext>
     dest_path: str       # absolute path chosen via the OS save dialog
 
 
@@ -791,21 +792,21 @@ class RefExport(BaseModel):
 async def resolve_ref(
     project: str,
     kind: str = "asset",
-    class_token: str = "",
+    type: str = "",
     name: str = "",
     seq: str = "",
     shot: str = "",
+    step: str = "",
     task: str = "",
-    subtask: str = "",
 ) -> dict:
-    """Resolve the project-relative root of a task/subtask (where /ref lives)."""
+    """Resolve the project-relative root of a step / task (where /ref lives)."""
     _ensure_project(project)
     project_path = get_project_path(project)
     loop = asyncio.get_running_loop()
     rel = await loop.run_in_executor(
         None,
         lambda: ref_media.resolve_ref_root(
-            project_path, kind, class_token, name, seq, shot, task, subtask,
+            project_path, kind, type, name, seq, shot, step, task,
         ),
     )
     return {"rel_path": rel}
@@ -813,10 +814,10 @@ async def resolve_ref(
 
 @router.post("/{project}/ref")
 async def deposit_ref(project: str, request: Request, rel_path: str = "", filename: str = "") -> dict:
-    """Store a dropped image/video as the next version and refresh LAST.
+    """Store a dropped image/video as the next version and refresh last.
 
     The body is the raw file bytes (the renderer POSTs the File directly);
-    `rel_path` is the project-relative root of the task/subtask.
+    `rel_path` is the project-relative root of the step / task.
     """
     _ensure_project(project)
     data = await request.body()
@@ -838,7 +839,7 @@ async def deposit_ref(project: str, request: Request, rel_path: str = "", filena
 
 @router.get("/{project}/ref/latest")
 async def latest_ref(project: str, rel_path: str = "") -> dict:
-    """Return info about the current LAST file, or {found: false} when empty."""
+    """Return info about the current last file, or {found: false} when empty."""
     _ensure_project(project)
     project_path = get_project_path(project)
     loop = asyncio.get_running_loop()
@@ -869,7 +870,7 @@ async def ref_versions(project: str, rel_path: str = "") -> dict:
 class ShotPreviewQuery(BaseModel):
     seq: str
     shot: str
-    tasks: list[str] = []
+    steps: list[str] = []
 
 
 class ShotPreviewsRequest(BaseModel):
@@ -878,7 +879,7 @@ class ShotPreviewsRequest(BaseModel):
 
 @router.post("/{project}/shot-previews")
 async def shot_previews(project: str, payload: ShotPreviewsRequest) -> dict:
-    """LAST media of each task of the given shots (Timeline preview, auto edit)."""
+    """last media of each step of the given shots (Timeline preview, auto edit)."""
     _ensure_project(project)
     project_path = get_project_path(project)
     loop = asyncio.get_running_loop()
@@ -886,7 +887,7 @@ async def shot_previews(project: str, payload: ShotPreviewsRequest) -> dict:
     def _do() -> list[dict]:
         return [
             {"seq": q.seq, "shot": q.shot,
-             "media": ref_media.shot_previews(project_path, q.seq, q.shot, q.tasks)}
+             "media": ref_media.shot_previews(project_path, q.seq, q.shot, q.steps)}
             for q in payload.shots
         ]
 
@@ -897,7 +898,7 @@ class MontageClipIn(BaseModel):
     seq: str = ""
     shot: str = ""
     frames: int = 1
-    media: dict | None = None        # {task, label, rel_path, file, source} as shot-previews gave it
+    media: dict | None = None        # {step, label, rel_path, file, source} as shot-previews gave it
 
 
 class MontageExportRequest(BaseModel):
@@ -929,8 +930,8 @@ async def export_montage(project: str, payload: MontageExportRequest) -> dict:
 async def stream_ref(project: str, rel_path: str = "", name: str = "", scope: str = "ref") -> FileResponse:
     """Stream a ref file (Range-enabled by FileResponse) for the <img>/<video> src.
 
-    scope="publish": a published image/video (`*_LAST.ext`) in the folder
-    `rel_path` itself (Timeline preview fallback), not in its /ref zone.
+    scope="publish": a published image/video of the variant folder `rel_path`,
+    *name* ``last/<f>`` or ``vNNN/<f>`` (Timeline preview fallback), not its /ref zone.
     """
     _ensure_project(project)
     project_path = get_project_path(project)
@@ -955,7 +956,7 @@ class RefFileOp(BaseModel):
 
 @router.post("/{project}/ref/delete")
 async def delete_ref_version(project: str, payload: RefFileOp) -> dict:
-    """Delete one version of a /ref zone; LAST is re-pointed to the newest remaining one."""
+    """Delete one version of a /ref zone; last is re-pointed to the newest remaining one."""
     _ensure_project(project)
     project_path = get_project_path(project)
     loop = asyncio.get_running_loop()
@@ -970,7 +971,7 @@ async def delete_ref_version(project: str, payload: RefFileOp) -> dict:
 
 @router.post("/{project}/ref/restore")
 async def restore_ref_version(project: str, payload: RefFileOp) -> dict:
-    """Set an older version as LAST (re-deposited as the next version)."""
+    """Set an older version as last (re-deposited as the next version)."""
     _ensure_project(project)
     project_path = get_project_path(project)
     loop = asyncio.get_running_loop()
@@ -1007,21 +1008,15 @@ async def export_ref(project: str, payload: RefExport) -> dict:
 # ── helpers ──────────────────────────────────────────────────────────────────
 
 def _fingerprint(production: dict) -> tuple[Any, ...]:
-    """Cheap change-detection: len + concatenation of ids that reconcile can add.
+    """Cheap change-detection: ids and step rows that reconcile can add.
 
     We use it to skip a disk write when reconcile did not add/mutate anything.
     """
+    def rows(entities: list[dict]) -> tuple:
+        return tuple((e.get("id"), r.get("id"), tuple(r.get("known_tasks", [])), tuple(r.get("step_tokens", [])))
+                     for e in entities for r in e.get("steps", []))
+
     asset_ids = tuple(a.get("id") for a in production.get("assets", []))
-    task_sigs = tuple(
-        (a.get("id"), t.get("id"), tuple(t.get("known_subtasks", [])), tuple(t.get("type_tokens", [])))
-        for a in production.get("assets", [])
-        for t in a.get("tasks", [])
-    )
-    seq_ids  = tuple(s.get("id") for s in production.get("sequences", []))
+    seq_ids = tuple(s.get("id") for s in production.get("sequences", []))
     shot_ids = tuple((s.get("seq_id"), s.get("id")) for s in production.get("shots", []))
-    shot_task_sigs = tuple(
-        (s.get("id"), t.get("id"), tuple(t.get("known_subtasks", [])), tuple(t.get("type_tokens", [])))
-        for s in production.get("shots", [])
-        for t in s.get("tasks", [])
-    )
-    return (asset_ids, task_sigs, seq_ids, shot_ids, shot_task_sigs)
+    return (asset_ids, rows(production.get("assets", [])), seq_ids, shot_ids, rows(production.get("shots", [])))

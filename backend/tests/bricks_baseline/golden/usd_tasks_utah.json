@@ -1,7 +1,8 @@
 {
-  "asset": "UTAH",
-  "project": "BRICKS",
+  "asset": "utah",
+  "project": "bricks",
+  "step": "",
   "tasks": [
-    "GEO"
+    "modeling"
   ]
 }

@@ -1,16 +1,16 @@
 # component_recipe.py — what a component is made of (ADR 0023). Pure python, no pxr.
 #
 # A component is created by hand. Its recipe groups its files ("links") in blocks
-# (ADR 0024: free names, model / look / rig by default); each link names its task
-# (``department``, an asset TYPE token of the project) and how it is composed:
-#   {"blocks": [{"name": "model", "variant": "<default variant>"}, ...],
-#    "departments": ["GEO", "SHADING", ...],                  (tasks used by the links)
-#    "files": [{"id", "label", "block", "department", "kind", "format",
+# (ADR 0024: free names, model / look / rig by default); each link names its ``step``
+# (an asset step token of the project, ADR 0097) and how it is composed:
+#   {"blocks": [{"name": "model", "choice": "<default variantSet choice>"}, ...],
+#    "steps": ["geo", "shading", ...],                          (steps used by the links)
+#    "files": [{"id", "label", "block", "step", "kind", "format",
 #               "source": "publish" | "manual",
-#               "base", "instance", "variante", "version"   (publish: resolved by FluxResolver)
+#               "base", "task", "variant", "version"         (publish: resolved by FluxResolver)
 #               "path"                                       (manual: project-relative posix)
 #               "arc": "reference" | "payload" | "sublayer",
-#               "variant": ""  (else: one choice of the block's variantSet, exclusive),
+#               "choice": ""  (else: one choice of the block's variantSet, exclusive),
 #               "proxy": bool  (stands in for the other links of its block),
 #               "prim", "targets": [id], "proxy_of": [id], "depends": [id], "active": bool}]}
 # Targets are other files of the same component: a shader targets geometries, an
@@ -21,10 +21,12 @@ from __future__ import annotations
 
 import re
 
+from flux_naming.constants import DEFAULT_VARIANT
+
 KINDS: tuple[str, ...] = ("geometry", "groom", "shader", "rig", "animation", "other")
-# Default nature of a file from its department (TYPE token); anything else is "other".
+# Default nature of a file from its step; anything else is "other".
 DEFAULT_KIND: dict[str, str] = {
-    "GEO": "geometry", "GROOM": "groom", "SHADING": "shader", "RIG": "rig", "ANIM": "animation",
+    "geo": "geometry", "groom": "groom", "shading": "shader", "rig": "rig", "anim": "animation",
 }
 # What a file of that kind may target.
 TARGET_KINDS: dict[str, frozenset[str]] = {
@@ -55,17 +57,16 @@ HOUDINI_READS = frozenset({"abc", "fbx", "obj", "bgeo", "bgeo.sc", "vdb"})
 
 ARCS: tuple[str, ...] = ("reference", "payload", "sublayer")
 DEFAULT_BLOCKS: tuple[str, ...] = ("model", "look", "rig")
-# Block a link of an older recipe (before ADR 0024) lands in, from its task.
-BLOCK_OF_TASK: dict[str, str] = {"GEO": "model", "SHADING": "look", "LOOKDEV": "look", "RIG": "rig"}
+# Default block of a link, from its step.
+BLOCK_OF_STEP: dict[str, str] = {"geo": "model", "shading": "look", "rig": "rig"}
 
 _ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _VERSION_RE = re.compile(r"v\d+")
-_EXCLUDED_TYPES = frozenset({"MULT"})     # ADR 0019: kept to read old publishes, never offered
 
 
-def asset_departments(tokens: dict) -> list[str]:
-    """Departments a component may use: the asset TYPE tokens of the project."""
-    return [t for t in (tokens.get("TYPE") or {}) if t not in _EXCLUDED_TYPES]
+def asset_steps(tokens: dict) -> list[str]:
+    """Steps a component may use: the asset step tokens of the project."""
+    return list(tokens.get("step") or [])
 
 
 def format_of(path: str) -> str:
@@ -76,8 +77,8 @@ def format_of(path: str) -> str:
     return name.rsplit(".", 1)[1] if "." in name else ""
 
 
-def default_kind(department: str) -> str:
-    return DEFAULT_KIND.get(str(department).upper(), "other")
+def default_kind(step: str) -> str:
+    return DEFAULT_KIND.get(str(step), "other")
 
 
 def make_id(label: str, taken: set[str] | frozenset[str] = frozenset()) -> str:
@@ -91,28 +92,28 @@ def make_id(label: str, taken: set[str] | frozenset[str] = frozenset()) -> str:
     return out
 
 
-def default_block(department: str) -> str:
-    dept = str(department).upper()
-    return BLOCK_OF_TASK.get(dept) or make_id(dept.lower())
+def default_block(step: str) -> str:
+    step = str(step)
+    return BLOCK_OF_STEP.get(step) or make_id(step)
 
 
-def empty_recipe(departments: list[str], blocks: list[str] | None = None) -> dict:
+def empty_recipe(steps: list[str], blocks: list[str] | None = None) -> dict:
     names = list(blocks) if blocks is not None else list(DEFAULT_BLOCKS)
-    return {"blocks": [{"name": b, "variant": ""} for b in names],
-            "departments": list(departments), "files": []}
+    return {"blocks": [{"name": b, "choice": ""} for b in names],
+            "steps": list(steps), "files": []}
 
 
 def _blocks(recipe: dict) -> list[dict]:
-    """Blocks of *recipe*; an older recipe gets one per task used (model / look / rig names)."""
+    """Blocks of *recipe*; without a block list, one per step used (model / look / rig names)."""
     raw = recipe.get("blocks")
     if raw is None:
         names: list[str] = []
-        for dept in [*(recipe.get("departments") or []),
-                     *[f.get("department") or "" for f in recipe.get("files") or []]]:
-            if dept and default_block(dept) not in names:
-                names.append(default_block(dept))
-        return [{"name": n, "variant": ""} for n in names]
-    return [{"name": b, "variant": ""} if isinstance(b, str) else dict(b) for b in raw]
+        for step in [*(recipe.get("steps") or []),
+                     *[f.get("step") or "" for f in recipe.get("files") or []]]:
+            if step and default_block(step) not in names:
+                names.append(default_block(step))
+        return [{"name": n, "choice": ""} for n in names]
+    return [{"name": b, "choice": ""} if isinstance(b, str) else dict(b) for b in raw]
 
 
 def _ids(value) -> list[str]:
@@ -125,14 +126,14 @@ def _ids(value) -> list[str]:
 
 def normalize(recipe: dict, available: list[str]) -> dict:
     """Validated copy of *recipe*. Raises ValueError with a message for the artist."""
-    departments: list[str] = []
-    for dept in recipe.get("departments") or []:
-        dept = str(dept).upper()
-        if dept not in available:
-            raise ValueError(f"departement inexistant dans le projet : {dept}")
-        if dept in departments:
-            raise ValueError(f"departement en double : {dept}")
-        departments.append(dept)
+    steps: list[str] = []
+    for step in recipe.get("steps") or []:
+        step = str(step)
+        if step not in available:
+            raise ValueError(f"step inexistant dans le projet : {step}")
+        if step in steps:
+            raise ValueError(f"step en double : {step}")
+        steps.append(step)
 
     blocks: list[dict] = []
     for b in _blocks(recipe):
@@ -142,7 +143,7 @@ def normalize(recipe: dict, available: list[str]) -> dict:
         if bname.lower() in {x["name"].lower() for x in blocks}:
             raise ValueError(f"block en double : {bname}")
         # deferred (ADR 0031): the block is heavy and loads apart (its links as payloads).
-        blocks.append({"name": bname, "variant": str(b.get("variant") or ""),
+        blocks.append({"name": bname, "choice": str(b.get("choice") or ""),
                        "deferred": bool(b.get("deferred"))})
     block_names = {b["name"] for b in blocks}
 
@@ -155,39 +156,39 @@ def normalize(recipe: dict, available: list[str]) -> dict:
         if fid in seen:
             raise ValueError(f"identifiant de fichier en double : {fid}")
         seen.add(fid)
-        dept = str(raw.get("department") or "").upper()
-        if dept not in available:
-            raise ValueError(f"{fid} : task {dept or '?'} inexistante dans le projet")
-        if dept not in departments:
-            departments.append(dept)             # the tasks used come from the links
-        block = str(raw.get("block") or default_block(dept))
+        step = str(raw.get("step") or "")
+        if step not in available:
+            raise ValueError(f"{fid} : step {step or '?'} inexistant dans le projet")
+        if step not in steps:
+            steps.append(step)                   # the steps used come from the links
+        block = str(raw.get("block") or default_block(step))
         if block not in block_names:
             if raw.get("block"):
                 raise ValueError(f"{fid} : block {block} absent du component")
-            blocks.append({"name": block, "variant": "", "deferred": False})
+            blocks.append({"name": block, "choice": "", "deferred": False})
             block_names.add(block)
-        kind = str(raw.get("kind") or default_kind(dept))
+        kind = str(raw.get("kind") or default_kind(step))
         if kind not in KINDS:
             raise ValueError(f"{fid} : type inconnu {kind!r}")
         arc = str(raw.get("arc") or "reference")
         if arc not in ARCS:
             raise ValueError(f"{fid} : arc inconnu {arc!r}")
-        variant = str(raw.get("variant") or "").strip()
-        if variant and not _ID_RE.fullmatch(variant):
-            raise ValueError(f"{fid} : nom de variante invalide {variant!r} (lettres, chiffres, _)")
+        choice = str(raw.get("choice") or "").strip()
+        if choice and not _ID_RE.fullmatch(choice):
+            raise ValueError(f"{fid} : nom de variante invalide {choice!r} (lettres, chiffres, _)")
         source = str(raw.get("source") or "")
         f: dict = {"id": fid, "label": str(raw.get("label") or fid), "block": block,
-                   "department": dept, "kind": kind, "source": source, "arc": arc,
-                   "variant": variant, "prim": str(raw.get("prim") or "")}
+                   "step": step, "kind": kind, "source": source, "arc": arc,
+                   "choice": choice, "prim": str(raw.get("prim") or "")}
         if source == "publish":
             if not raw.get("base"):
                 raise ValueError(f"{fid} : publish sans base")
             version = str(raw.get("version") or "latest")
-            if version not in ("latest", "LAST") and not _VERSION_RE.fullmatch(version):
+            if version not in ("latest", "last") and not _VERSION_RE.fullmatch(version):
                 raise ValueError(f"{fid} : version invalide {version!r}")
-            f.update(base=str(raw["base"]), instance=str(raw.get("instance") or ""),
-                     variante=str(raw.get("variante") or ""),
-                     version="latest" if version == "LAST" else version)
+            f.update(base=str(raw["base"]), task=str(raw.get("task") or ""),
+                     variant=str(raw.get("variant") or ""),
+                     version="latest" if version == "last" else version)
             fmt = str(raw.get("format") or "usd").lower()
         elif source == "manual":
             path = str(raw.get("path") or "").replace("\\", "/")
@@ -206,13 +207,13 @@ def normalize(recipe: dict, available: list[str]) -> dict:
         f["proxy"] = bool(raw["proxy"]) if "proxy" in raw else bool(f["proxy_of"])
         if f["proxy"] and kind not in PROXY_KINDS:
             raise ValueError(f"{f['label']} : un proxy doit etre une geometrie ou un groom")
-        if arc == "sublayer" and (f["proxy"] or variant):
+        if arc == "sublayer" and (f["proxy"] or choice):
             raise ValueError(f"{f['label']} : un sublayer ne peut etre ni proxy ni variante")
         f["active"] = bool(raw.get("active", kind not in PREVIEW_KINDS)) and kind not in PREVIEW_KINDS
         files.append(f)
 
     # Arc (ADR 0031): no longer chosen per link. A link of a "deferred" block is a payload
-    # (loads apart), any other a reference inside the department layer; an older recipe's
+    # (loads apart), any other a reference inside the step layer; an older recipe's
     # payload link makes its block deferred, its sublayer links stay as they were.
     deferred = {b["name"] for b in blocks if b["deferred"]}
     deferred |= {f["block"] for f in files if f["arc"] == "payload"}
@@ -233,17 +234,17 @@ def normalize(recipe: dict, available: list[str]) -> dict:
                              and not o["proxy"] and o["kind"] in PROXY_KINDS[f["kind"]]]
     # Exclusive variants: one variantSet per block (named after it), one choice active.
     for b in blocks:
-        names = variant_names(files, b["name"])
+        names = choice_names(files, b["name"])
         if not names:
-            b["variant"] = ""
+            b["choice"] = ""
             continue
         if b["name"] in seen:
             raise ValueError(f"block {b['name']} : meme nom qu'un fichier, renommer l'un des deux")
-        if b["variant"] not in names:
-            b["variant"] = names[0]
+        if b["choice"] not in names:
+            b["choice"] = names[0]
         for f in files:
-            if f["block"] == b["name"] and f["variant"]:
-                f["active"] = f["variant"] == b["variant"] and f["kind"] not in PREVIEW_KINDS
+            if f["block"] == b["name"] and f["choice"]:
+                f["active"] = f["choice"] == b["choice"] and f["kind"] not in PREVIEW_KINDS
 
     by_id = {f["id"]: f for f in files}
     for f in files:
@@ -262,21 +263,21 @@ def normalize(recipe: dict, available: list[str]) -> dict:
         for tid in f["depends"]:
             if tid not in by_id or tid == f["id"]:
                 raise ValueError(f"{f['id']} : dependance inconnue {tid}")
-    return {"blocks": blocks, "departments": departments, "files": files}
+    return {"blocks": blocks, "steps": steps, "files": files}
 
 
-def variant_names(files: list[dict], block: str) -> list[str]:
-    """Variant choices of *block*, in link order (several links may share one)."""
+def choice_names(files: list[dict], block: str) -> list[str]:
+    """variantSet choices of *block*, in link order (several links may share one)."""
     out: list[str] = []
     for f in files:
-        if f.get("block") == block and f.get("variant") and f["variant"] not in out:
-            out.append(f["variant"])
+        if f.get("block") == block and f.get("choice") and f["choice"] not in out:
+            out.append(f["choice"])
     return out
 
 
 def toggled(f: dict) -> bool:
-    """A link with its own on / off variantSet (not a sublayer, not a variant choice)."""
-    return f.get("arc", "reference") != "sublayer" and not f.get("variant")
+    """A link with its own on / off variantSet (not a sublayer, not a variantSet choice)."""
+    return f.get("arc", "reference") != "sublayer" and not f.get("choice")
 
 
 def active_map(recipe: dict, active: dict[str, bool] | None = None) -> dict[str, bool]:
@@ -292,15 +293,16 @@ SURFACE_KINDS = frozenset({"geometry", "groom"})
 
 
 def name_key(f: dict) -> str:
-    """Name a file shares with its geometry: the publish instance (+ variante), else the
-    label without its task prefix ("GEO_body" / "shading_body" -> "body")."""
-    if f.get("source") == "publish" and f.get("instance"):
-        key = f["instance"] + (f"_{f['variante']}" if f.get("variante") else "")
+    """Name a file shares with its geometry: the publish task (+ variant when not the
+    default), else the label without its step prefix ("geo_body" / "shading_body" -> "body")."""
+    if f.get("source") == "publish" and f.get("task"):
+        variant = f.get("variant") or ""
+        key = f["task"] + (f"_{variant}" if variant and variant != DEFAULT_VARIANT else "")
     else:
         key = str(f.get("label") or f.get("id") or "")
-        dept = str(f.get("department") or "")
-        for prefix in {dept, *DEFAULT_KIND, "LOOKDEV", "LOOK", "SHADER"}:
-            if prefix and key.upper().startswith(prefix.upper() + "_"):
+        step = str(f.get("step") or "")
+        for prefix in {step, *DEFAULT_KIND, "lookdev", "look", "shader"}:
+            if prefix and key.lower().startswith(prefix + "_"):
                 key = key[len(prefix) + 1:]
                 break
     return key.lower()
@@ -433,8 +435,8 @@ def warnings(recipe: dict, active: dict[str, bool] | None = None) -> list[str]:
 
     chosen: dict[str, set[str]] = {}
     for f in files:
-        if f.get("variant") and state.get(f["id"]):
-            chosen.setdefault(f.get("block", ""), set()).add(f["variant"])
+        if f.get("choice") and state.get(f["id"]):
+            chosen.setdefault(f.get("block", ""), set()).add(f["choice"])
     for block, names in chosen.items():
         if len(names) > 1:
             out.append(f"ATTENTION : plusieurs variantes actives dans le block {block} "
@@ -449,7 +451,7 @@ def warnings(recipe: dict, active: dict[str, bool] | None = None) -> list[str]:
         if msg and f["kind"] == "shader" and f["format"] in _IMAGE_FORMATS:
             # component_auto makes a simple preview material from it (2026-09-26).
             msg = ("texture seule dans look : FLUX en fait un materiau simple (UsdPreviewSurface). "
-                   "Pour le vrai shader, publie le look (SHADING en USD) et lie-le ici")
+                   "Pour le vrai shader, publie le look (shading en USD) et lie-le ici")
         if msg:
             out.append(f"{f['label']} : {msg}.")
     return out

@@ -1,9 +1,10 @@
 # anim_apply.py — the layer the FLUX Anim HDA puts on the stage (2026-09-26).
 #
 # One FLUX Anim node applies the animations of SEVERAL characters: shot animations
-# (SEQ_SHOT_ANIM_<NAME>) and asset clips (CLASS_ANIM_<NAME>_<CLIP>). The backend
-# writes one small layer the HDA sublayers on its input:
-#   over <target>  (references = @anim root file@</NAME>)   one per character
+# (shot step anim, the character in the task slot) and asset clips (asset step anim,
+# the clip in the task slot), see shot_anim.py. The backend writes one small layer
+# the HDA sublayers on its input:
+#   over <target>  (references = @anim root file@</<root>>)   one per character
 #   over <target>/skel/Anim.rotations                       optional rotation noise,
 #        baked per frame (the crowd's noise: a still offset + two waves, root excluded)
 # plus the union of the frame ranges and the fps, so the scene timeline follows.
@@ -19,31 +20,29 @@ log = get_logger("importer.anim_apply")
 
 
 def list_anims(project_path: str | Path) -> list[dict]:
-    """Shot animations then asset clips, each with a unique ``key`` (its base name)
-    and a menu ``label``."""
+    """Shot animations then asset clips, each with a unique ``key`` (its publish base,
+    which holds the variant) and a menu ``label``."""
+    from flux_naming.constants import DEFAULT_VARIANT
+
     from .shot_anim import list_asset_clips, list_shot_anims
 
-    out = []
-    shots = list_shot_anims(project_path)
-    # The key stays the base when a character exists in one sub-task only: the FLUX Anim
-    # nodes saved before the sub-tasks keep finding their animation.
-    per_base: dict[str, int] = {}
-    for item in shots:
-        per_base[item["base"]] = per_base.get(item["base"], 0) + 1
-    for item in shots:
-        sub = (item.get("subtask") or "") if per_base[item["base"]] > 1 else ""
-        out.append({**item, "key": item["base"] + (f"@{sub}" if sub else ""),
-                    "label": f"PLAN {item['seq']}/{item['shot']}  {item['character']}"
-                             + (f"  [{sub}]" if sub else "")})
-    for item in list_asset_clips(project_path):
-        out.append({**item, "key": item["base"], "label": f"CLIP {item['name']}  {item['clip']}"})
+    def _variant(item: dict) -> str:
+        return f"  [{item['variant']}]" if item["variant"] != DEFAULT_VARIANT else ""
+
+    out = [{**item, "key": item["base"],
+            "label": f"PLAN {item['seq']}/{item['shot']}  {item['character']}{_variant(item)}"}
+           for item in list_shot_anims(project_path)]
+    out += [{**item, "key": item["base"], "label": f"CLIP {item['name']}  {item['clip']}{_variant(item)}"}
+            for item in list_asset_clips(project_path)]
     return out
 
 
-def anim_file(item: dict, version: str = "LAST") -> str:
-    """Root file of *item* at *version* (LAST pointer, else the newest version)."""
+def anim_file(item: dict, version: str = "last") -> str:
+    """Root file of *item* at *version*: "last" = its last/ pointer (else the newest vNNN)."""
+    from flux_naming.constants import LAST_LABEL
+
     versions = item.get("versions") or {}
-    if version and version != "LAST":
+    if version and version != LAST_LABEL:
         return versions.get(version, "")
     return item.get("last") or (versions[sorted(versions)[-1]] if versions else "")
 

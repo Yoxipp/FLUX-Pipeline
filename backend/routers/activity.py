@@ -172,8 +172,8 @@ async def get_notifications(project: str, scope: str = "self", limit: int = 200)
             production = load_production(project)
         except Exception:   # noqa: BLE001 - a project without production still has activity
             production = {}
-        seqs = {s.get("id"): str(s.get("name", "")).upper() for s in production.get("sequences", [])}
-        existing = {(seqs.get(s.get("seq_id"), ""), str(s.get("name", "")).upper())
+        seqs = {s.get("id"): str(s.get("name", "")) for s in production.get("sequences", [])}
+        existing = {(seqs.get(s.get("seq_id"), ""), str(s.get("name", "")))
                     for s in production.get("shots", [])}
         feed = personal_feed(events, project=project, scope=scope, favorites=favorites,
                              assigned=assignments(production, user))

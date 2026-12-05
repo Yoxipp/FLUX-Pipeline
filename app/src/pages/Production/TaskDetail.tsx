@@ -3,7 +3,7 @@
 //
 // Also used for the Subtask view; when `subtaskFilter` is set, the Subtasks
 // section is hidden and detail state (notes/completion/comments) writes into
-// `task_details[<taskName>|<subtask>]` — passed as `detailKey`.
+// `step_details[<taskName>|<subtask>]` — passed as `detailKey`.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -12,7 +12,7 @@ import {
   Check, ChevronDown, ChevronRight, Clapperboard, Copy, Download, Film, FolderOpen, FolderTree, Heart, History,
   Image as ImageIcon, List, RotateCcw, Trash2, UploadCloud, X,
 } from 'lucide-react'
-import { api, type RefVersion, type UsdAssetInfo, type UsdShotInfo } from '../../api/client'
+import { api, tasksOfStep, type FluxTokens, type RefVersion, type UsdAssetInfo, type UsdShotInfo } from '../../api/client'
 import { readSession, writeSession } from '../../hooks/useSessionState'
 import { openInKeyframe } from '../../lib/keyframe'
 import { useI18n } from '../../i18n'
@@ -22,7 +22,7 @@ import { useSettings } from '../../hooks/useSettings'
 import type {
   ProductionAsset as Asset,
   ProductionComment, ProductionPublish,
-  ProductionTask, ProductionTaskDetail,
+  ProductionStep, ProductionStepDetail,
 } from '../../types'
 import { expandFluxPath, taskColorFromName } from './util'
 import { notifyRefChange } from './previewSourceStore'
@@ -31,25 +31,20 @@ import { OpenInMenu, projectRelPath } from '../../components/shared/OpenInMenu'
 
 interface Props {
   asset:         Asset
-  task:          ProductionTask
+  task:          ProductionStep
   entityKind:    'asset' | 'shot' | 'seq'       // asset shim carries seq/shot names for shots
   publishes:     ProductionPublish[]
   subtaskFilter: string | null
-  detailKey:     string                         // task_details key : "<task>" or "<task>|<subtask>"
+  detailKey:     string                         // step_details key : "<task>" or "<task>|<subtask>"
   headerActions?: React.ReactNode
   initialVersion?: string                       // version picked from the entity context menu
   onClose:       () => void
-  onPatchTask:   (patch: Partial<ProductionTask>) => void
-  onPatchDetail: (patch: Partial<ProductionTaskDetail>) => void
+  onPatchTask:   (patch: Partial<ProductionStep>) => void
+  onPatchDetail: (patch: Partial<ProductionStepDetail>) => void
   renderHeader?: (actions: React.ReactNode) => React.ReactNode
 }
 
 const nid = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 12)}`
-
-// Pipeline CLASS token → Publisher composer category ("FX" is the label for FXRIG).
-const CLASS_TO_PUBLISHER_CATEGORY: Record<string, string> = {
-  CHAR: 'CHAR', PROPS: 'PROPS', ENV: 'ENV', FXRIG: 'FX',
-}
 
 export function TaskDetail({
   asset, task, entityKind, publishes, subtaskFilter, detailKey,
@@ -64,7 +59,7 @@ export function TaskDetail({
   const workspace    = settings?.workspace
   const color        = taskColorFromName(task.name)
 
-  const detail: ProductionTaskDetail = asset.task_details?.[detailKey] || { notes: '', completion: 0, comments: [] }
+  const detail: ProductionStepDetail = asset.step_details?.[detailKey] || { notes: '', completion: 0, comments: [] }
   const [subtaskInput, setSubtaskInput] = useState('')
   const [commentInput, setCommentInput] = useState('')
   // "Retake" toggle: the next comment is stored with kind 'retake' (home "Tes retakes").
@@ -74,7 +69,7 @@ export function TaskDetail({
   const [refBasePath, setRefBasePath] = useState('')
   const [refError, setRefError] = useState('')
   const [publishListOpen, setPublishListOpen] = useState(false)
-  // Current TASK/INSTANCE selection mirrored up from PathBrowser — feeds "Publish here".
+  // Current STEP/TASK selection mirrored up from PathBrowser — feeds "Publish here".
   const [sel, setSel] = useState<{ task: string; instance: string }>({ task: '', instance: '' })
 
   const sortedPublishes = sortPublishes(publishes)
@@ -85,10 +80,10 @@ export function TaskDetail({
   const selVersion = selPublish ? publishVersion(selPublish.file) : ''
 
   const addSubtask = () => {
-    const v = subtaskInput.trim().toUpperCase()
+    const v = formatToken(subtaskInput)
     if (!v) return
-    if (!task.known_subtasks.map(s => s.toUpperCase()).includes(v)) {
-      onPatchTask({ known_subtasks: [...task.known_subtasks, v] })
+    if (!task.known_tasks.includes(v)) {
+      onPatchTask({ known_tasks: [...task.known_tasks, v] })
     }
     setSubtaskInput('')
   }
@@ -111,8 +106,8 @@ export function TaskDetail({
     // sees it in Activity under the "Fav" filter.
     if (project) {
       void api.notifyProductionComment(project, {
-        class_token: asset.class, name: asset.name,
-        task: task.name, subtask: subtaskFilter, text: txt,
+        type: asset.type, name: asset.name,
+        step: task.name, task: subtaskFilter, text: txt,
       }).catch(() => { /* non-fatal — the comment is already persisted */ })
     }
   }
@@ -152,25 +147,23 @@ export function TaskDetail({
     navigate('/projects', { state: { openPath: taskFolderAbs } })
   }
 
-  // Open the Publisher with the composer pre-filled from this task/subtask, ready
-  // to publish. Assets → asset mode; shots/seqs → shot mode (TASK → the shot's
-  // "Name", subtask → "Variante").
+  // Open the Publisher with the composer pre-filled from this step / task, ready to
+  // publish (ADR 0097 slots). Assets → asset mode; shots / seqs → shot mode.
   const goPublishHere = () => {
-    const taskTok = (sel.task || task.type_tokens[0] || task.name || '').toUpperCase()
-    const instTok = '' // Artist supplies Instance in the Publisher.
+    const step = sel.task || task.step_tokens[0] || task.name || ''
+    const taskTok = subtaskFilter || ''      // empty: the Publisher takes the step's default task
     if (entityKind === 'asset') {
-      const category = CLASS_TO_PUBLISHER_CATEGORY[asset.class.toUpperCase()] ?? asset.class.toUpperCase()
       navigate('/publisher', { state: { prefill: {
         project, mode: 'asset',
-        sel: { category, name: asset.name.toUpperCase(), task: taskTok, instance: instTok, variante: '' },
+        sel: { type: asset.type, name: asset.name, step, task: taskTok, variant: '' },
       } } })
     } else {
-      // shot: class = SEQxxx, name = SHOTxxx ; seq: name = SEQxxx (shot left blank)
-      const seqLabel  = (entityKind === 'shot' ? asset.class : asset.name).toUpperCase()
-      const shotLabel = (entityKind === 'shot' ? asset.name : '').toUpperCase()
+      // shot: type = seq name, name = shot name; seq: name = seq name (shot left blank)
+      const seq  = entityKind === 'shot' ? asset.type : asset.name
+      const shot = entityKind === 'shot' ? asset.name : ''
       navigate('/publisher', { state: { prefill: {
         project, mode: 'shot',
-        sel: { seq: seqLabel, shot: shotLabel, name: taskTok, variante: instTok },
+        sel: { seq, shot, step, task: taskTok, variant: '' },
       } } })
     }
   }
@@ -191,9 +184,8 @@ export function TaskDetail({
         </button>
   </div>
 
-  const taskUpper = task.name.toUpperCase()
-  const artist = (subtaskFilter ? asset.task_details?.[`${taskUpper}|${subtaskFilter.toUpperCase()}`]?.assignee : undefined)
-    ?? asset.task_details?.[taskUpper]?.assignee ?? ''
+  const artist = (subtaskFilter ? asset.step_details?.[`${task.name}|${subtaskFilter}`]?.assignee : undefined)
+    ?? asset.step_details?.[task.name]?.assignee ?? ''
   const selRel = selPublish?.dest_folder && project ? projectRelPath(project, `${selPublish.dest_folder}/${selPublish.file}`) : ''
   const comments = (detail.comments || []).filter(c => !c.version || !selVersion || c.version === selVersion)
 
@@ -217,7 +209,7 @@ export function TaskDetail({
               <select value={selPublish?.id ?? ''} onChange={e => setPublishId(e.target.value)} title={t('prod.pickVersion')}
                 style={{ ..._input, flex: 1, minWidth: 0, height: 24, padding: '0 6px' }}>
                 {sortedPublishes.map(p => (
-                  <option key={p.id} value={p.id}>{publishVersion(p.file) || p.file}{p.instance ? ` · ${p.instance}` : ''}</option>
+                  <option key={p.id} value={p.id}>{publishVersion(p.file) || p.file}{p.task ? ` · ${p.task}` : ''}</option>
                 ))}
               </select>
             </label>
@@ -231,7 +223,7 @@ export function TaskDetail({
         </div>
 
         <Fold id="notes" label={t('prod.notes')} defaultOpen>
-          {/* Global task note (task_details[key].notes), always editable, saved on change. */}
+          {/* Global task note (step_details[key].notes), always editable, saved on change. */}
           <textarea
             value={detail.notes || ''}
             onChange={e => onPatchDetail({ notes: e.target.value })}
@@ -331,14 +323,14 @@ export function TaskDetail({
         </Fold>
 
         {!subtaskFilter && (
-          <Fold id="subtasks" label={t('prod.subtasks')} count={task.known_subtasks.length}>
+          <Fold id="subtasks" label={t('prod.subtasks')} count={task.known_tasks.length}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 6 }}>
-              {task.known_subtasks.map(s => <span key={s} style={_tag} title={s}>{s}</span>)}
-              {task.known_subtasks.length === 0 && <span style={{ fontSize: 11, color: 'var(--ink-4)' }}>—</span>}
+              {task.known_tasks.map(s => <span key={s} style={_tag} title={s}>{s}</span>)}
+              {task.known_tasks.length === 0 && <span style={{ fontSize: 11, color: 'var(--ink-4)' }}>—</span>}
             </div>
             <input
               value={subtaskInput}
-              onChange={e => setSubtaskInput(e.target.value.toUpperCase())}
+              onChange={e => setSubtaskInput(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') addSubtask() }}
               placeholder={t('prod.addSubtask')}
               style={{ ..._input, width: '100%', boxSizing: 'border-box' }}
@@ -379,7 +371,7 @@ export function TaskDetail({
 
         <Fold id="media" label="Médias">
           <MediaEmbed project={project || ''} relPath={refBasePath} unresolved={refError} color={color}
-            context={`${entityKind === 'shot' ? `${asset.class} ${asset.name}` : asset.name} · ${task.name}${subtaskFilter ? ` · ${subtaskFilter}` : ''}`} />
+            context={`${entityKind === 'shot' ? `${asset.type} ${asset.name}` : asset.name} · ${task.name}${subtaskFilter ? ` · ${subtaskFilter}` : ''}`} />
         </Fold>
 
         <Fold id="usd" label="USD">
@@ -465,8 +457,8 @@ function TaskUsd({ project, asset, entityKind, publishes, user }: {
 }) {
   const navigate = useNavigate()
   const layer = publishes.find(p => USD_FILE.test(p.file)) ?? null
-  const seq = asset.class.toUpperCase()
-  const shotName = asset.name.toUpperCase()
+  const seq = asset.type
+  const shotName = asset.name
   const [assetInfo, setAssetInfo] = useState<UsdAssetInfo | null>(null)
   const [shot, setShot] = useState<UsdShotInfo | null>(null)
   const [err, setErr] = useState('')
@@ -717,7 +709,7 @@ function PublishListModal({ title, publishes, color, onClose, onOpen, onCopy, on
 function FavoriteToggle({ detailKey, asset, task, subtask }: {
   detailKey: string
   asset:     Asset
-  task:      ProductionTask
+  task:      ProductionStep
   subtask:   string | null
 }) {
   // We display it live but reading/writing is delegated to a sibling hook via
@@ -744,10 +736,11 @@ function FavoriteToggle({ detailKey, asset, task, subtask }: {
 // tiny local hook wrapping the shared favorite store — declared inline so this
 // file remains self-contained; the real store lives in ../../hooks/useFavorites
 import { useFavoriteBinding } from '../../hooks/useFavorites'
+import { formatToken } from '../../lib/fluxNaming'
 
 // ── path browser ─────────────────────────────────────────────────────────────
-// Compact token selector. Four slots: CLASS / NAME / TASK / INSTANCE. CLASS +
-// NAME are pinned to the current asset; TASK and INSTANCE are selectable
+// Compact token selector. Four slots: TYPE / NAME / STEP / TASK. TYPE +
+// NAME are pinned to the current asset; STEP and TASK are selectable
 // dropdowns fed by the project's tokens.json (+ subtasks the artist has
 // actually seen on this task). Each slot change composes a new project-relative
 // path and writes it to task.path_override; the resolved path is bubbled up via
@@ -755,20 +748,15 @@ import { useFavoriteBinding } from '../../hooks/useFavorites'
 function PathBrowser({ project, asset, task, entityKind, subtaskFilter, onPatchTask, onResolvedPath, onSelChange }: {
   project:        string
   asset:          Asset
-  task:           ProductionTask
+  task:           ProductionStep
   entityKind:     'asset' | 'shot' | 'seq'
   subtaskFilter:  string | null
-  onPatchTask:    (patch: Partial<ProductionTask>) => void
+  onPatchTask:    (patch: Partial<ProductionStep>) => void
   onResolvedPath: (path: string, error?: string) => void   // '' + error = unresolved, and why
   onSelChange:    (task: string, instance: string) => void
 }) {
   const { t } = useI18n()
-  const [tokens, setTokens] = useState<{
-    CLASS?:    Record<string, string>
-    TYPE?:     Record<string, string>
-    INSTANCE?: Record<string, string>
-    NAME?:     Record<string, string>
-  }>({})
+  const [tokens, setTokens] = useState<Partial<FluxTokens>>({})
   useEffect(() => {
     let ok = true
     if (!project) { setTokens({}); return }
@@ -776,55 +764,34 @@ function PathBrowser({ project, asset, task, entityKind, subtaskFilter, onPatchT
     return () => { ok = false }
   }, [project])
 
-  // Effective selection: what the slots currently point at. TASK defaults to
-  // the task's first type_token; INSTANCE defaults to the subtask filter (in
-  // a subtask view) else empty.
-  const [selTask, setSelTask]         = useState<string>(() => (task.type_tokens[0] || task.name).toUpperCase())
-  const [selInstance, setSelInstance] = useState<string>(() => (subtaskFilter || '').toUpperCase())
-  useEffect(() => { setSelTask((task.type_tokens[0] || task.name).toUpperCase()) }, [task.id, task.type_tokens, task.name])
-  useEffect(() => { setSelInstance((subtaskFilter || '').toUpperCase()) }, [subtaskFilter, task.id])
+  // Effective selection: what the slots currently point at. STEP defaults to the
+  // row's first step token; TASK defaults to the task filter (in a task view) else empty.
+  const [selTask, setSelTask]         = useState<string>(() => (task.step_tokens[0] || task.name))
+  const [selInstance, setSelInstance] = useState<string>(() => (subtaskFilter || ''))
+  useEffect(() => { setSelTask((task.step_tokens[0] || task.name)) }, [task.id, task.step_tokens, task.name])
+  useEffect(() => { setSelInstance((subtaskFilter || '')) }, [subtaskFilter, task.id])
 
-  // Helpers that turn a token pick into an absolute-in-project path segment.
-  const clsPath = useMemo(
-    () => (tokens.CLASS?.[asset.class.toUpperCase()] || '').replace(/\\/g, '/').replace(/^\/|\/$/g, ''),
-    [tokens.CLASS, asset.class],
-  )
-  const namePath = useMemo(() => {
-    const nameTok = tokens.NAME?.[asset.name.toUpperCase()]
-    return (nameTok ? nameTok.replace(/\\/g, '/') : (clsPath ? `${clsPath}/${asset.name.toUpperCase()}` : asset.name.toUpperCase()))
-      .replace(/^\/|\/$/g, '')
-  }, [tokens.NAME, asset.name, clsPath])
+  // The entity folder (ADR 0097 layout): assets/{type}/{name}, shots/[{ep}/]{seq}[/{shot}].
+  // A shot carries its sequence name in asset.type (MenuSpec toAssetShim).
+  const entityPath = useMemo(() => {
+    if (entityKind === 'asset') return `assets/${asset.type}/${asset.name}`
+    const seq = entityKind === 'shot' ? asset.type : asset.name
+    const ep = tokens.seq?.[seq]
+    return ['shots', ep, seq, entityKind === 'shot' ? asset.name : ''].filter(Boolean).join('/')
+  }, [entityKind, asset.type, asset.name, tokens.seq])
 
-  const composeFromSlots = (tk: string, inst: string): string => {
-    const typeSub  = tk ? (tokens.TYPE?.[tk] || tk.toLowerCase()).replace(/\\/g, '/').replace(/^\/|\/$/g, '') : ''
-    const instSub  = inst ? ((tokens.INSTANCE?.[inst.toLowerCase()] ?? tokens.INSTANCE?.[inst.toUpperCase()] ?? inst.toLowerCase())).replace(/\\/g, '/').replace(/^\/|\/$/g, '') : ''
-    const parts = [namePath, typeSub, instSub].filter(Boolean)
-    return parts.join('/')
-  }
+  const composeFromSlots = (step: string, taskTok: string): string =>
+    [entityPath, step, step && taskTok].filter(Boolean).join('/')
 
-  // TASK options depend on the entity kind:
-  //  - shots/seqs → the templated CLASS tokens (ANIM, LAYOUT, LIGHTING, FX…),
-  //    i.e. CLASS entries whose path carries {seq}/{shot};
-  //  - assets     → the TYPE tokens.
-  const taskOptions = useMemo(() => {
-    if (entityKind === 'shot' || entityKind === 'seq') {
-      return [...new Set(
-        Object.entries(tokens.CLASS || {})
-          .filter(([, p]) => typeof p === 'string' && (p.includes('{seq}') || p.includes('{shot}')))
-          .map(([k]) => k.toUpperCase()),
-      )].sort()
-    }
-    return [...new Set(Object.keys(tokens.TYPE || {}).map(k => k.toUpperCase()))].sort()
-  }, [tokens.TYPE, tokens.CLASS, entityKind])
-  const instanceOptions = useMemo(() => {
-    const s = new Set<string>()
-    for (const k of Object.keys(tokens.INSTANCE || {})) {
-      if (k.toLowerCase() === 'null') continue
-      s.add(k.toUpperCase())
-    }
-    for (const k of task.known_subtasks) s.add(k.toUpperCase())
-    return [...s].sort()
-  }, [tokens.INSTANCE, task.known_subtasks])
+  // STEP options: the project's shot steps for a shot / seq, its asset steps for an asset.
+  const isShotLike = entityKind === 'shot' || entityKind === 'seq'
+  const taskOptions = useMemo(
+    () => [...new Set(isShotLike ? tokens.step_shot ?? [] : tokens.step ?? [])].sort(),
+    [tokens.step, tokens.step_shot, isShotLike])
+  // TASK options: the tasks of the picked step (tokens.json) plus the row's known tasks.
+  const instanceOptions = useMemo(
+    () => [...new Set([...tasksOfStep(tokens, selTask, isShotLike), ...task.known_tasks])].sort(),
+    [tokens, selTask, isShotLike, task.known_tasks])
 
   // Writing a slot change: recompute + push to override.
   const pickTask = (v: string) => {
@@ -836,29 +803,27 @@ function PathBrowser({ project, asset, task, entityKind, subtaskFilter, onPatchT
     onPatchTask({ path_override: composeFromSlots(selTask, v) })
   }
 
-  // Resolve the /ref root on the backend (authoritative — shots use templated
-  // CLASS tokens the client-side composer above can't reproduce). Driven by the
-  // current TASK/INSTANCE selection so the embed follows the selector.
+  // Resolve the /ref root on the backend (authoritative, ADR 0097 layout). Driven by
+  // the current STEP / TASK selection so the embed follows the selector.
   useEffect(() => {
     if (!project) { onResolvedPath('', t('prod.refNoProject')); return }
-    // A shot carries its sequence name in asset.class (MenuSpec toAssetShim). Empty =
-    // the shot's sequence was not found: resolving would give shot//SHOT (collapsed to
-    // shot/SHOT), a wrong folder, so refuse with a clear reason instead.
-    const seqName = (asset.class || '').trim()
+    // Empty sequence name = the shot's sequence was not found: refuse with a clear
+    // reason instead of resolving a wrong folder.
+    const seqName = (asset.type || '').trim()
     if (entityKind === 'shot' && !seqName) { onResolvedPath('', t('prod.refNoSeq')); return }
     let ok = true
     const params = entityKind === 'asset'
-      ? { kind: 'asset' as const, class_token: asset.class, name: asset.name, task: selTask, subtask: selInstance }
+      ? { kind: 'asset' as const, type: asset.type, name: asset.name, step: selTask, task: selInstance }
       : entityKind === 'shot'
-        ? { kind: 'shot' as const, seq: seqName, shot: asset.name, task: selTask, subtask: selInstance }
-        : { kind: 'seq' as const,  seq: asset.name, task: selTask, subtask: selInstance }
+        ? { kind: 'shot' as const, seq: seqName, shot: asset.name, step: selTask, task: selInstance }
+        : { kind: 'seq' as const,  seq: asset.name, step: selTask, task: selInstance }
     api.resolveRefPath(project, params)
       .then(r => { if (ok) onResolvedPath(r.rel_path || '', r.rel_path ? '' : t('prod.refUnresolved')) })
       .catch(e => { if (ok) onResolvedPath('', t('prod.refResolveFailed', { err: e instanceof Error ? e.message : String(e) })) })
     return () => { ok = false }
-  }, [project, entityKind, asset.class, asset.name, selTask, selInstance])   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project, entityKind, asset.type, asset.name, selTask, selInstance])   // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Bubble the current TASK/INSTANCE selection up so "Publish here" can prefill.
+  // Bubble the current STEP / TASK selection up so "Publish here" can prefill.
   useEffect(() => { onSelChange(selTask, selInstance) }, [selTask, selInstance])   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -872,22 +837,22 @@ function PathBrowser({ project, asset, task, entityKind, subtaskFilter, onPatchT
         display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr',
         gap: 6,
       }}>
-        <Slot label="CLASS" locked>
-          <span style={_slotLocked}>{asset.class}</span>
+        <Slot label="TYPE" locked>
+          <span style={_slotLocked}>{asset.type}</span>
         </Slot>
 
         <Slot label="NAME" locked>
           <span style={_slotLocked}>{asset.name}</span>
         </Slot>
 
-        <Slot label="TASK">
+        <Slot label="STEP">
           <select value={selTask} onChange={e => pickTask(e.target.value)} style={_slotSelect}>
             {!taskOptions.includes(selTask) && selTask && <option value={selTask}>{selTask}</option>}
             {taskOptions.map(o => <option key={o} value={o}>{o}</option>)}
           </select>
         </Slot>
 
-        <Slot label="INSTANCE">
+        <Slot label="TASK">
           <select value={selInstance} onChange={e => pickInstance(e.target.value)} style={_slotSelect}>
             <option value="">—</option>
             {!instanceOptions.includes(selInstance) && selInstance && <option value={selInstance}>{selInstance}</option>}

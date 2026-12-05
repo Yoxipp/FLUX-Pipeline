@@ -16,36 +16,28 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from flux_naming import tokens as naming_tokens
 
-PROJECT = "BRICKS"
-NAME_REL = "assets/chara/UTAH"
+# ADR 0097: the project folder name is the project token (lowercase).
+PROJECT = "bricks"
+# The published file of the fixture: asset char/utah, step geo, task modeling, v001 + last/.
+PUBLISHED = {"project": PROJECT, "type": "char", "name": "utah", "step": "geo",
+             "task": "modeling", "variant": "main"}
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 # Set to 1 to rewrite the golden files (only when a response change is intended).
 REGEN_ENV = "FLUX_REGEN_GOLDEN"
 
-_ID = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
-
-
-def _light_asset():
-    from features.usd_export import LightAsset, MeshData, SkeletonData
-
-    return LightAsset(
-        asset="tmp",
-        skeleton=SkeletonData(joints=["Root"], bind_transforms=[_ID], rest_transforms=[_ID]),
-        meshes=[MeshData(name="body", points=[(0, 0, 0), (1, 0, 0), (1, 1, 0)],
-                         face_vertex_counts=[3], face_vertex_indices=[0, 1, 2])],
-    )
+_USDA = '#usda 1.0\n(\n    defaultPrim = "utah"\n)\n\ndef Xform "utah"\n{\n}\n'
 
 
 def _production() -> dict:
     return {
         "version": 1,
-        "sequences": [{"id": "q_1", "name": "SQ010"}],
-        "shots": [{"id": "s_1", "seq_id": "q_1", "name": "SH010",
-                   "task_details": {"ANIM": {"assignee": "ALICE", "status": "WIP"}}}],
-        "assets": [{"id": "a_1", "class": "CHAR", "name": "UTAH", "tasks": [
-            {"id": "t_1", "name": "MODEL", "order": 0, "type_tokens": ["GEO"], "known_subtasks": [],
+        "sequences": [{"id": "q_1", "name": "010", "label": ""}],
+        "shots": [{"id": "s_1", "seq_id": "q_1", "name": "0010", "label": "",
+                   "step_details": {"anim": {"assignee": "ALICE", "status": "WIP"}}}],
+        "assets": [{"id": "a_1", "type": "char", "name": "utah", "steps": [
+            {"id": "t_1", "name": "model", "order": 0, "step_tokens": ["geo"], "known_tasks": [],
              "origin": "user"},
-            {"id": "t_2", "name": "RIG", "order": 1, "type_tokens": ["RIG"], "known_subtasks": [],
+            {"id": "t_2", "name": "rig", "order": 1, "step_tokens": ["rig"], "known_tasks": [],
              "origin": "user"},
         ]}],
         "asset_groups": [],
@@ -55,7 +47,9 @@ def _production() -> dict:
 class BaselineProject:
     """Temp FLUX root + project; start() patches the root and the metadata backend."""
 
-    def __init__(self) -> None:
+    def __init__(self, usd: bool = True) -> None:
+        # usd=False skips the USD component step (bricks_baseline goldens only).
+        self.usd = usd
         self._tmp = tempfile.TemporaryDirectory(prefix="flux_bricks_", ignore_cleanup_errors=True)
         self.root = Path(self._tmp.name).resolve()
         self.project = self.root / "DOSSIER_PROJETS" / PROJECT
@@ -95,17 +89,29 @@ class BaselineProject:
     def _populate(self) -> None:
         from core import tokens_store as tok
         from features.production import production_store as store
-        from features.usd_assembler import component_auto as ca
-        from features.usd_export import publish_light_asset
+        from features.publisher import last_pointer as lp
+        from flux_naming import layout
+        from flux_naming.naming import build_filename, get_base_name
 
         tokens = naming_tokens.build_default_tokens()
-        tokens["NAME"]["UTAH"] = NAME_REL
-        tokens["NAME"]["EMPTY"] = "assets/chara/EMPTY"
+        tokens["name"].update({"utah": "char", "empty": "char"})
+        tokens["seq"]["010"] = None
+        tokens["shot"][naming_tokens.shot_key("010", "0010")] = {}
         tok.save_tokens(self.project, tokens)
-        publish_light_asset(_light_asset(), self.project, fmt="usd",
-                            dest_dir=self.project / NAME_REL / "model" / "null",
-                            base_name="CHAR_GEO_UTAH_null")
-        ca.add_proposed(self.project, "UTAH", ["GEO", "RIG"])
+        # One plain-text USD publish (v001 + a LAST copy), no pxr needed.
+        folder = layout.variant_dir(self.project, PUBLISHED)
+        base = get_base_name(build_filename(PUBLISHED))
+        version = layout.file_path(self.project, PUBLISHED, "usda", version="v001")
+        version.parent.mkdir(parents=True)
+        version.write_text(_USDA, encoding="utf-8")
+        assert lp.write_last(folder, base, ".usda", version, 1, lp.MODE_COPY) is not None
+        # The publish event the production page matches to the geo row (publishes_by_step).
+        # log_event, not log_publish: no Flows / notify hooks in tests.
+        from features.activity.activity_writer import log_event
+        assert log_event("unknown", "publish", PROJECT, version.name, dest_folder=version.parent)
+        if self.usd:
+            from features.usd_assembler import component_auto as ca
+            ca.add_proposed(self.project, "utah", ["geo", "rig"])
         assert store.save_production(PROJECT, _production())
 
     def client(self) -> TestClient:

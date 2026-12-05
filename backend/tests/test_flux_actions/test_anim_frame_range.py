@@ -50,7 +50,7 @@ class MayaExportCommandRange(unittest.TestCase):
 
         with mock.patch("flux_actions.commands.maya_export.run_maya_export", side_effect=fake_export):
             asyncio.run(MayaExport().run(
-                {"filename": "CHAR_ANIM_X_null.usd", "extension": ".usd", "scope": "scene",
+                {"filename": "demo_char_x_anim_animation_main.usd", "extension": ".usd", "scope": "scene",
                  "frame_range": [1, 48, 2]},
                 None, logging.getLogger("test")))
         self.assertEqual(captured["frame_range"], (1.0, 48.0, 2.0))

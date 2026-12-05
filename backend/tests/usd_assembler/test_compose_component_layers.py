@@ -22,14 +22,14 @@ from features.usd_assembler.recipe import loader
 from features.usd_assembler.registry import Registry
 from features.usd_assembler.resolve.base import ResolveError, ResolvedAsset
 
-_BASE = "CHAR_mod_UTAH_null"
+_BASE = "proj_char_utah_geo_modeling_main"
 _LATEST = "v009"
 
 
 class _FakeResolver:
     """Freeze each slot to a stable path under *publish_root* (no disk access).
 
-    ``follow last`` arrives as version ``latest``/``LAST`` and maps to _LATEST; a
+    ``follow last`` arrives as version ``latest``/``last`` and maps to _LATEST; a
     locked slot keeps its concrete label. *missing* names slots that raise, to
     exercise permissive skipping.
     """
@@ -38,11 +38,11 @@ class _FakeResolver:
         self._root = publish_root
         self._missing = missing or set()
 
-    def resolve_layer(self, asset, task, layer, version="latest", instance="", variante="") -> ResolvedAsset:
+    def resolve_layer(self, asset, step, layer, version="latest", task="", variant="") -> ResolvedAsset:
         if layer in self._missing:
             raise ResolveError(f"layer '{layer}' missing (fake)")
-        ver = _LATEST if version in ("latest", "LAST") else version
-        path = self._root / f"{_BASE}_{ver}" / f"{_BASE}_{layer}.usd"
+        ver = _LATEST if version in ("latest", "last") else version
+        path = self._root / ver / f"{_BASE}_{layer}.usd"
         return ResolvedAsset(path=path, default_prim=_BASE, version=ver)
 
 
@@ -50,12 +50,12 @@ def _recipe() -> dict:
     return {
         "target": {
             "kind": "component",
-            "name": "UTAH_layers",
+            "name": "utah-layers",
             "slots": [
                 # follow-last (default): model, the weakest/base slot.
-                {"slot": "model", "asset": "UTAH", "task": "mod"},
+                {"slot": "model", "asset": "utah", "step": "geo"},
                 # locked to v003, strongest slot (anim, order 0).
-                {"slot": "anim", "asset": "UTAH", "task": "mod",
+                {"slot": "anim", "asset": "utah", "step": "geo",
                  "follow_last": False, "version": "v003"},
             ],
         },
@@ -77,7 +77,7 @@ class ComposeComponentLayers(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         root = Path(self._tmp.name)
         self.out_dir = root / "assembly" / "out"
-        self.publish_root = root / "assets" / "UTAH" / "mod" / "null"
+        self.publish_root = root / "assets" / "char" / "utah" / "geo" / "modeling" / "main"
 
     def tearDown(self) -> None:
         self._tmp.cleanup()

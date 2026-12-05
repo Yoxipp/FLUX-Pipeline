@@ -18,15 +18,19 @@ import shutil
 from pathlib import Path
 from typing import Dict, List
 
+from core.constants import LAST_LABEL
 from core.logger import get_logger
 
 log = get_logger(__name__)
 
 _VERSION_DIR = re.compile(r"^v(\d{3,})$")
+RENDER_STEP = "render"
 
 
 def is_last_pointer(path: Path) -> bool:
-    return "_LAST" in Path(path).stem
+    """last/<base>_last<ext> (ADR 0097): the folder and the suffix, never a substring of the name."""
+    path = Path(path)
+    return path.parent.name == LAST_LABEL and path.stem.endswith(f"_{LAST_LABEL}")
 
 
 def resolve_last(path: Path) -> Path:
@@ -82,13 +86,13 @@ def freeze_shot(project_path: Path, seq: str, shot: str, *, user: str = "", free
         result = shot_stage.write_stage(project_path, seq, shot, user=user, frozen=True)
         entry = result.get("entry")
         if entry is None:
-            raise FileNotFoundError(f"Pas de stage pour {shot_stage.entity(seq, shot)}")
+            raise FileNotFoundError(f"Pas de stage pour le shot {seq}/{shot}")
         audit = audit_dependencies(Path(entry))
         return {"usd": str(entry), "version": result.get("version"), "frozen": True,
                 "audit": audit, "warnings": list(result.get("warnings") or []) + _warnings(audit)}
     last = shot_stage.last_file(project_path, seq, shot)
     if not last.is_file():
-        raise FileNotFoundError(f"Pas de stage pour {shot_stage.entity(seq, shot)}")
+        raise FileNotFoundError(f"Pas de stage pour le shot {seq}/{shot}")
     audit = audit_dependencies(last)
     return {"usd": str(last), "version": None, "frozen": False, "audit": audit, "warnings": _warnings(audit)}
 
@@ -105,7 +109,7 @@ def live_shot(project_path: Path, seq: str, shot: str, *, user: str = "") -> Dic
     result = shot_stage.write_stage(project_path, seq, shot, user=user, frozen=False)
     entry = result.get("entry")
     if entry is None:
-        raise FileNotFoundError(f"Pas de stage pour {shot_stage.entity(seq, shot)}")
+        raise FileNotFoundError(f"Pas de stage pour le shot {seq}/{shot}")
     return {"usd": str(entry), "version": result.get("version"), "frozen": False,
             "audit": {}, "warnings": list(result.get("warnings") or [])}
 
@@ -122,21 +126,47 @@ def copy_freeze_script(job_dir: Path) -> Path:
     return target
 
 
-def next_render_dir(shot_folder: Path) -> Path:
-    """<shot>/render/vNNN, next free version (flat folder, no per-format subfolder)."""
-    root = Path(shot_folder) / "render"
+def publish_folder(usd_path: Path) -> Path:
+    """Publish folder of a published USD: the parent of its last/ or vNNN/ folder, else its own folder."""
+    parent = Path(usd_path).parent
+    if parent.name == LAST_LABEL or _VERSION_DIR.match(parent.name):
+        return parent.parent
+    return parent
+
+
+def shot_render_folder(project_path: Path, seq: str, shot: str) -> Path:
+    """shots/[ep/]seq/shot/render/{render task}/main: the folder of the shot's render vNNN/ (ADR 0097 step
+    layout, 2026-12-03), so a step / task scan of the shot never sees a render version as a task."""
+    from core.tokens_store import load_tokens
+    from flux_naming import layout
+    from flux_naming.tokens import default_task, ep_of_seq
+
+    tokens = load_tokens(Path(project_path)) or {}
+    return layout.variant_dir(project_path, {
+        "seq": seq, "shot": shot, "ep": ep_of_seq(tokens, seq),
+        "step": RENDER_STEP, "task": default_task(tokens, RENDER_STEP, is_shot=True)})
+
+
+def usd_render_folder(usd_path: Path) -> Path:
+    """{publish folder}/render: the folder of the render vNNN/ of a USD picked by path."""
+    return publish_folder(usd_path) / RENDER_STEP
+
+
+def next_render_dir(folder: Path) -> Path:
+    """{folder}/vNNN, next free version (flat folder, no per-format subfolder)."""
+    root = Path(folder)
     used = [int(m.group(1)) for p in root.glob("v*") if p.is_dir() and (m := _VERSION_DIR.match(p.name))]
     return root / f"v{(max(used) + 1) if used else 1:03d}"
 
 
-def reserve_render_dir(shot_folder: Path, attempts: int = 50) -> Path:
-    """Create the next <shot>/render/vNNN atomically: two submits never share (and overwrite) a version."""
+def reserve_render_dir(folder: Path, attempts: int = 50) -> Path:
+    """Create the next {folder}/vNNN atomically: two submits never share (and overwrite) a version."""
     for _ in range(attempts):
-        target = next_render_dir(shot_folder)
+        target = next_render_dir(folder)
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
             target.mkdir()
         except FileExistsError:
             continue  # taken by another submit meanwhile: next one
         return target
-    raise RuntimeError(f"no free render version in {Path(shot_folder) / 'render'}")
+    raise RuntimeError(f"no free render version in {folder}")

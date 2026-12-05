@@ -32,28 +32,28 @@ class LayerFileBuilder:
     ) -> list[LayerContribution]:
         params = spec.params
         asset = params["asset"]
-        task = params["task"]
+        step = params["step"]
         layer = params["layer"]
         version = params.get("version", "latest")
-        instance = params.get("instance", "")
-        variante = params.get("variante", "")
+        task = params.get("task", "")
+        variant = params.get("variant", "")
         order = params.get("order", 0)
 
         try:
             resolved = ctx.resolver.resolve_layer(
-                asset, task, layer, version, instance=instance, variante=variante
+                asset, step, layer, version, task=task, variant=variant
             )
         except ResolveError:
             if ctx.strict:
                 raise
             ctx.log.warning(
-                "layer '%s' of '%s' (task '%s', instance '%s', variante '%s', "
+                "layer '%s' of '%s' (step '%s', task '%s', variant '%s', "
                 "version '%s') unresolved; skipped (permissive)",
                 layer,
                 asset,
+                step,
                 task,
-                instance,
-                variante,
+                variant,
                 version,
             )
             return []

@@ -19,8 +19,8 @@ log = get_logger(__name__)
 router = APIRouter()
 
 # Departments a FLUX Work can open (ADR 0051), in menu order; kept only when the
-# project's TYPE_SHOT tokens know them.
-WORK_TASKS = ("CFX", "FX", "LIGHT", "RENDER")
+# project's step_shot tokens know them.
+WORK_TASKS = ("cfx", "fx", "light", "render")   # shot steps (ADR 0097)
 
 
 class TaskRef(BaseModel):
@@ -106,7 +106,7 @@ async def work_tasks(project: str, category: str = "") -> dict:
     the ones whose content lives in that network."""
     from core.tokens_store import load_tokens
 
-    known = (load_tokens(_project_path(project)) or {}).get("TYPE_SHOT") or {}
+    known = (load_tokens(_project_path(project)) or {}).get("step_shot") or []
     tasks = [t for t in WORK_TASKS if t in known]
     if category:
         tasks = [t for t in tasks if work_store.TASK_CATEGORY.get(t, "").lower() == category.lower()]
@@ -114,7 +114,7 @@ async def work_tasks(project: str, category: str = "") -> dict:
 
 
 def _render_setup(project_path, project: str, seq: str, shot: str) -> dict:
-    """What FLUX fills after loading the RENDER template (same steps as the render scene
+    """What FLUX fills after loading the render template (same steps as the render scene
     of ADR 0037): FLUX Sequence, shot blocks, each block's imports and FLUX Render,
     the project resolution."""
     from dcc.houdini.hda.flux_sequence_hda import MODULE_FUNCTIONS
@@ -124,27 +124,27 @@ def _render_setup(project_path, project: str, seq: str, shot: str) -> dict:
     from features.production import production_store
 
     ranges = render_sync.production_ranges(production_store.load_production(project), seq)
-    shots = [{"shot": shot.upper()}] if shot else rs.sequence_shots(project_path, seq)
+    shots = [{"shot": shot.lower()}] if shot else rs.sequence_shots(project_path, seq)
     for item in shots:
-        rng = ranges.get(str(item.get("shot", "")).upper())
+        rng = ranges.get(str(item.get("shot", "")).lower())
         item["range"] = list(rng) if rng else None
-    return {"kind": "render_sequence", "project": project, "seq": seq.upper(), "shots": shots,
+    return {"kind": "render_sequence", "project": project, "seq": seq.lower(), "shots": shots,
             "blocks": max(rs.MIN_SHOT_BLOCKS, len(shots)), "resolution": rs._resolution(project_path),
             "sequence_module": MODULE_FUNCTIONS}
 
 
 @router.get("/template")
 async def work_template(project: str, task: str, seq: str = "", shot: str = "") -> dict:
-    """Source of the w000 of a task (the project's template scene, else FLUX's). RENDER
+    """Source of the w000 of a task (the project's template scene, else FLUX's). render
     also gets its setup plan, applied by the Work when it opens w000."""
     project_path = _project_path(project)
     path, source = work_store.template_hip(project_path, task)
     setup = None
-    if task.strip().upper() == "RENDER" and seq.strip():
+    if task.strip() == "render" and seq.strip():
         setup = await asyncio.get_running_loop().run_in_executor(
             None, lambda: _render_setup(project_path, project, seq, shot))
     return {"hip": str(path).replace("\\", "/") if path else "", "source": source,
-            "category": work_store.TASK_CATEGORY.get(task.strip().upper(), ""), "setup": setup}
+            "category": work_store.TASK_CATEGORY.get(task.strip().lower(), ""), "setup": setup}
 
 
 @router.get("/module")
@@ -163,11 +163,11 @@ async def work_shots(project: str) -> dict:
     _project_path(project)
     production = await asyncio.get_running_loop().run_in_executor(
         None, lambda: production_store.load_production(project))
-    names = {s.get("id"): str(s.get("name") or "").upper() for s in production.get("sequences", [])}
+    names = {s.get("id"): str(s.get("name") or "").lower() for s in production.get("sequences", [])}
     out: dict[str, list[str]] = {name: [] for name in names.values() if name}
     for shot in production.get("shots", []):
         seq = names.get(shot.get("seq_id"))
-        name = str(shot.get("name") or "").upper()
+        name = str(shot.get("name") or "").lower()
         if seq and name:
             out.setdefault(seq, []).append(name)
     return {"sequences": [{"seq": seq, "shots": sorted(shots)} for seq, shots in sorted(out.items())]}
@@ -179,7 +179,7 @@ async def work_assets(project: str) -> dict:
     from features.folder_manager.asset_creator import list_assets
 
     path = _project_path(project)
-    assets = await asyncio.get_running_loop().run_in_executor(None, lambda: list_assets(path, "CHAR"))
+    assets = await asyncio.get_running_loop().run_in_executor(None, lambda: list_assets(path, "char"))
     return {"assets": assets}
 
 
@@ -197,8 +197,8 @@ async def work_reserve(req: ReserveRequest) -> dict:
     return await _run(lambda: work_store.reserve_version(
         folder, author=_author(req.author), host=req.host, based_on=req.based_on,
         comment=req.comment, houdini_version=req.houdini_version, license=req.license,
-        category=req.category, project=req.project, seq=req.seq.upper(), shot=req.shot.upper(),
-        task=req.task.upper(), ext=req.ext, template=req.template))
+        category=req.category, project=req.project, seq=req.seq, shot=req.shot,
+        task=req.task, ext=req.ext, template=req.template))
 
 
 @router.post("/commit")
@@ -217,8 +217,8 @@ async def work_start(req: LockRequest) -> dict:
     folder = _folder(req)
     project_path = _project_path(req.project)
     return await _run(lambda: work_store.start_work(
-        folder, project_path, project=req.project, seq=req.seq.upper(), shot=req.shot.upper(),
-        task=req.task.upper(), author=_author(req.author), host=req.host))
+        folder, project_path, project=req.project, seq=req.seq, shot=req.shot,
+        task=req.task, author=_author(req.author), host=req.host))
 
 
 class LaunchRequest(BaseModel):
@@ -295,8 +295,8 @@ async def autosave_slot(req: SlotRequest) -> dict:
     from features.houdini_work import autosave
 
     def _go():
-        directory = autosave.autosave_dir(autosave.autosave_root(), req.project, req.seq.upper(),
-                                          req.shot.upper(), req.task.upper())
+        directory = autosave.autosave_dir(autosave.autosave_root(), req.project, req.seq,
+                                          req.shot, req.task)
         return {"path": str(autosave.next_slot_path(directory, req.ext)).replace("\\", "/")}
 
     return await _run(_go)
@@ -310,7 +310,7 @@ async def autosave_candidate(project: str, seq: str, task: str, shot: str = "") 
     ref = TaskRef(project=project, seq=seq, shot=shot, task=task)
     folder = _folder(ref)
     return {"candidate": await _run(lambda: autosave.candidate(
-        autosave.autosave_root(), folder, project, seq.upper(), shot.upper(), task.upper()))}
+        autosave.autosave_root(), folder, project, seq, shot, task))}
 
 
 @router.post("/autosave/recover")
@@ -320,8 +320,8 @@ async def autosave_recover(req: LockRequest) -> dict:
 
     folder = _folder(req)
     return await _run(lambda: autosave.recover(
-        autosave.autosave_root(), folder, project=req.project, seq=req.seq.upper(),
-        shot=req.shot.upper(), task=req.task.upper(), author=_author(req.author), host=req.host))
+        autosave.autosave_root(), folder, project=req.project, seq=req.seq,
+        shot=req.shot, task=req.task, author=_author(req.author), host=req.host))
 
 
 # ── RENDER <-> Production Timeline (features/houdini_work/render_sync.py) ─────────
