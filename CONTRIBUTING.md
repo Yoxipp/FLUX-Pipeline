@@ -27,6 +27,13 @@ npm run dev
 
 Build and packaging details: [docs/development/BUILD.md](docs/development/BUILD.md).
 
+Optional git hooks that scan for secrets at commit and push time (needs
+[gitleaks](https://github.com/gitleaks/gitleaks) in your PATH; see [tools/publish/CONTEXT.md](tools/publish/CONTEXT.md)):
+
+```bash
+python tools/publish/install_hook.py
+```
+
 ## Before you code
 
 1. Read the overview in [README.md](README.md).
