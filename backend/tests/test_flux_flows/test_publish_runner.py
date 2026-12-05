@@ -23,7 +23,7 @@ from tests.test_flux_flows._fake_dcc import FakeCmds, install_fake_maya, maya_co
 setUpModule = h.setUpModule        # noqa: N816
 tearDownModule = h.tearDownModule  # noqa: N816
 
-VALUES = {"name": "CHAR_MODEL_chair_null", "format": ".ma", "scope": "scene", "description": "retopo {v} $x"}
+VALUES = {"name": "demo_char_chair_geo_modeling_main", "format": ".ma", "scope": "scene", "description": "retopo {v} $x"}
 REFUSE = "Le nom doit finir par _null"
 FAILED = object()   # the v1 runner gives None (publish failed after the core started)
 
@@ -37,9 +37,10 @@ class PublishRunner(unittest.TestCase):
         self.team = self.tmp / "team"
         self.team.mkdir()
         self.shipped = locations.shipped_dir()
-        self.last = self.project / "publish" / "CHAR_MODEL_chair_null_LAST.ma"
-        (self.project / "publish" / "CHAR_MODEL_chair_null_v003.ma").write_text("x")
-        self.last.write_text("x")
+        self.last = self.project / "publish" / "last" / "demo_char_chair_geo_modeling_main_last.ma"
+        for p in (self.last, self.project / "publish" / "v003" / "demo_char_chair_geo_modeling_main_v003.ma"):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("x")
         roots = lambda user=None, project=None: {"shipped": self.shipped, "team": self.team, "project": None,  # noqa: E731
                                                  "perso": None}
         self._p = [mock.patch("core.paths.get_project_path", side_effect=lambda name: self.tmp / name),

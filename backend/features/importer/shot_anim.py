@@ -1,127 +1,129 @@
-# shot_anim.py — the shot animations a FLUX Anim node can apply (2026-09-18).
+# shot_anim.py — the animations a FLUX Anim node can apply (2026-09-18, layout ADR 0097).
 #
-# A shot animation is the motion of one character, published as
-# SEQ_SHOT_ANIM_<NAME> (features/usd_export/departments.is_motion_only) in the shot
-# task folder. The LOP "FLUX Anim" HDA lists them by tokens (sequence, shot, task,
-# character, version) and references the chosen one onto the character's prim.
+# A shot animation is the motion of one character: shot step anim, the character in the
+# task slot (dingo, dingo2 = a second dingo), its variants block / spline / polish...
+# (features/usd_export/departments.is_motion_only). An asset clip is an asset step anim
+# publish (the clip in the task slot). Both live in {entity}/{step}/{task}/{variant}/
+# with their vNNN/ folders and last/ pointer. The LOP "FLUX Anim" HDA lists them by
+# tokens and references the chosen one onto the character's prim.
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from core.logger import get_logger
+from flux_naming.naming import project_token
 
 log = get_logger("importer.shot_anim")
 
-_VERSION_DIR = re.compile(r"^(?P<base>.+)_(?P<ver>v\d{3,})$")
 _USD_EXTS = (".usd", ".usda", ".usdc")
 
 
-def _shot_roots(project: Path) -> list[Path]:
-    """Folders holding the shots: the SEQ token paths (``shot/SEQ001``...)."""
-    from core.tokens_store import load_tokens
+def _publishes(folder: Path, base: str) -> tuple[str, dict[str, str]]:
+    """(last/ file or "", {vNNN: root file}) of the USD publish *base* in its {variant}
+    *folder*. A version is ``vNNN/<base>.usd*`` (layered) or ``vNNN/<base>_vNNN.usd*``."""
+    from features.publisher import last_pointer as lp
+    from features.publisher.publish_layout import version_dirs
 
-    seqs = (load_tokens(project) or {}).get("SEQ", {}) or {}
-    roots = {project / Path(str(rel).replace("\\", "/")) for rel in seqs.values()}
-    return sorted(r for r in roots if r.is_dir())
+    last = next((str(p) for e in _USD_EXTS if (p := lp.last_path(folder, base, e)).is_file()), "")
+    versions = {}
+    for _n, d in version_dirs(folder):
+        hit = next((p for e in _USD_EXTS for p in (d / f"{base}{e}", d / f"{base}_{d.name}{e}")
+                    if p.is_file()), None)
+        if hit is not None:
+            versions[d.name] = str(hit)
+    return last, versions
 
 
-def _scan(roots: list[Path], project: Path, accept, subtask_of=None) -> list[dict]:
-    """Published motion-only animations under *roots*: one item per base (and per
-    sub-task folder when *subtask_of(root, folder)* is given), with its LAST pointer and
-    its versions. *accept(base, contrib)* -> the item fields, or None."""
-    found: dict[tuple[str, str], dict] = {}
-    for root in roots:
-        for path in root.rglob("*"):
-            if path.suffix.lower() not in _USD_EXTS or ".proxy." in path.name:
-                continue
-            stem = path.stem
-            if stem.endswith("_LAST"):
-                base, version = stem[:-5], None
-            else:
-                m = _VERSION_DIR.match(path.parent.name)
-                if not m or stem != m.group("base"):
-                    continue
-                base, version = m.group("base"), m.group("ver")
-            folder = path.parent if version is None else path.parent.parent
-            sub = subtask_of(root, folder) if subtask_of else ""
-            key = (base, sub)
-            if key not in found:
-                fields = accept(base)
-                if fields is None:
-                    found[key] = {}
-                    continue
-                found[key] = {**fields, "base": base, "subtask": sub, "last": "", "versions": {}}
-            item = found[key]
-            if not item:
-                continue
-            if version is None:
-                item["last"] = str(path)
-            else:
-                item["versions"][version] = str(path)
-    items = [i for i in found.values() if i]
-    for item in items:
-        item["versions"] = dict(sorted(item["versions"].items()))
+def _variant_folders(step_dir: Path):
+    """(task, variant, folder) of every {task}/{variant} folder under *step_dir*."""
+    from flux_naming.constants import RESERVED_DIRS
+
+    if not step_dir.is_dir():
+        return
+    for task_dir in sorted(p for p in step_dir.iterdir() if p.is_dir() and p.name not in RESERVED_DIRS):
+        for var_dir in sorted(p for p in task_dir.iterdir() if p.is_dir() and p.name not in RESERVED_DIRS):
+            yield task_dir.name, var_dir.name, var_dir
+
+
+def _scan(step_dir: Path, toks: dict, accept) -> list[dict]:
+    """Published USD of every {task}/{variant} folder of *step_dir*; *accept(base, task,
+    variant)* -> the item fields, or None to skip."""
+    from flux_naming.naming import build_filename, get_base_name
+
+    items = []
+    for task, variant, folder in _variant_folders(step_dir):
+        base = get_base_name(build_filename({**toks, "task": task, "variant": variant}))
+        fields = accept(base, task, variant)
+        if fields is None:
+            continue
+        last, versions = _publishes(folder, base)
+        if last or versions:
+            items.append({**fields, "base": base, "variant": variant, "last": last, "versions": versions})
     return items
 
 
 def list_shot_anims(project_path: str | Path) -> list[dict]:
     """Every published shot animation of the project.
 
-    Returns [{"seq", "shot", "task", "character", "name", "base", "subtask", "last",
-    "versions": {"vNNN": root file}}], sorted by seq / shot / character / sub-task.
-    ``name`` is the character's NAME token (DINGO for DINGO_02), ``last`` the LAST
-    pointer file ("" when only versions exist).
-    """
-    from flux_naming.naming import parse_filename
-    from features.usd_export.departments import character_name, contribution, is_motion_only
-
-    project = Path(project_path)
-
-    def _accept(base: str):
-        contrib = contribution(base)
-        if not is_motion_only(contrib) or contrib["kind"] != "shot" or not contrib["name"]:
-            return None
-        parsed = parse_filename(f"{base}.usd") or {}
-        return {"kind": "shot", "seq": parsed.get("SEQ", ""), "shot": parsed.get("SHOT", ""),
-                "task": contrib["type"], "character": contrib["name"] or "",
-                "name": character_name(contrib, project)}
-
-    items = _scan(_shot_roots(project), project, _accept, _shot_subtask)
-    return sorted(items, key=lambda i: (i["seq"], i["shot"], i["character"], i["subtask"]))
-
-
-def _shot_subtask(root: Path, folder: Path) -> str:
-    """Sub-task of a shot publish folder: ``<SEQ root>/<SHOT>/anim/block`` -> ``BLOCK``;
-    "" when the file sits in the task folder itself. The same character published in
-    block, spline and polish gives one item each (2026-09-27: pick it per shot)."""
-    try:
-        parts = folder.relative_to(root).parts
-    except ValueError:
-        return ""
-    return parts[2].upper() if len(parts) > 2 else ""
-
-
-def list_asset_clips(project_path: str | Path) -> list[dict]:
-    """Every published asset animation clip (CLASS_ANIM_NAME_CLIP, ADR 0019 A6).
-
-    Returns [{"kind": "clip", "class", "name", "character", "clip", "base", "last",
-    "versions"}], sorted by name / clip. ``character`` = ``name`` (the asset).
+    Returns [{"seq", "shot", "step", "character", "name", "base", "variant", "last",
+    "versions": {"vNNN": root file}}], sorted by seq / shot / character / variant.
+    ``character`` is the task (dingo2), ``name`` the asset it animates (dingo), ``last``
+    the last/ pointer file ("" when only versions exist).
     """
     from core.tokens_store import load_tokens
-    from features.usd_export.departments import contribution
+    from features.usd_export.departments import (
+        SHOT_MOTION_STEPS, character_name, contribution, is_motion_only,
+    )
+    from flux_naming import layout
+    from flux_naming.tokens import ep_of_seq
 
     project = Path(project_path)
     tokens = load_tokens(project) or {}
-    roots = sorted({project / Path(str(rel).replace("\\", "/")) for rel in (tokens.get("NAME") or {}).values()})
+    items = []
+    for key in sorted(tokens.get("shot") or {}):
+        seq, _, shot = str(key).partition("/")
+        if not (seq and shot):
+            continue
+        ep = ep_of_seq(tokens, seq)
+        for step in sorted(SHOT_MOTION_STEPS):
+            toks = {"is_shot": True, "project": project_token(project), "ep": ep, "seq": seq, "shot": shot,
+                    "step": step}
 
-    def _accept(base: str):
-        contrib = contribution(base)
-        if not contrib or contrib["kind"] != "clip" or not contrib.get("name"):
-            return None
-        return {"kind": "clip", "class": base.split("_", 1)[0], "name": contrib["name"],
-                "character": contrib["name"], "clip": contrib.get("instance") or "null"}
+            def _accept(base: str, task: str, _variant: str):
+                contrib = contribution(base)
+                if not is_motion_only(contrib) or contrib["kind"] != "shot":
+                    return None
+                return {"kind": "shot", "seq": seq, "shot": shot, "step": step, "character": task,
+                        "name": character_name(contrib, project)}
 
-    items = _scan([r for r in roots if r.is_dir()], project, _accept)
-    return sorted(items, key=lambda i: (i["name"], i["clip"]))
+            items += _scan(layout.shot_root(project, seq, shot, ep) / step, toks, _accept)
+    return sorted(items, key=lambda i: (i["seq"], i["shot"], i["character"], i["variant"]))
+
+
+def list_asset_clips(project_path: str | Path) -> list[dict]:
+    """Every published asset animation clip (asset step anim, ADR 0019 A6).
+
+    Returns [{"kind": "clip", "type", "name", "character", "clip", "base", "variant",
+    "last", "versions"}], sorted by name / clip / variant. ``clip`` is the task,
+    ``character`` = ``name`` (the asset).
+    """
+    from core.tokens_store import load_tokens
+    from features.usd_export.departments import CLIP_STEPS, contribution
+    from flux_naming import layout
+
+    project = Path(project_path)
+    tokens = load_tokens(project) or {}
+    items = []
+    for name, type_ in sorted((tokens.get("name") or {}).items()):
+        for step in sorted(CLIP_STEPS):
+            toks = {"project": project_token(project), "type": type_, "name": name, "step": step}
+
+            def _accept(base: str, task: str, _variant: str):
+                contrib = contribution(base)
+                if not contrib or contrib["kind"] != "clip":
+                    return None
+                return {"kind": "clip", "type": type_, "name": name, "character": name, "clip": task}
+
+            items += _scan(layout.asset_root(project, type_, name) / step, toks, _accept)
+    return sorted(items, key=lambda i: (i["name"], i["clip"], i["variant"]))

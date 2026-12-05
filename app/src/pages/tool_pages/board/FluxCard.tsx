@@ -44,7 +44,7 @@ export function resolveRef(state: ProductionState | undefined, byTask: Record<st
   const [, kind, group, name, task] = m
   const up = (s: string) => s.toUpperCase()
   let entity: ProductionAsset | ProductionShot | undefined
-  if (kind.endsWith('asset')) entity = state.assets.find(a => up(a.class) === up(group) && up(a.name) === up(name))
+  if (kind.endsWith('asset')) entity = state.assets.find(a => up(a.type) === up(group) && up(a.name) === up(name))
   else {
     const seq = state.sequences.find(s => up(s.name) === up(group))
     entity = seq ? state.shots.find(s => s.seq_id === seq.id && up(s.name) === up(name)) : undefined
@@ -139,7 +139,7 @@ export function FluxPicker({ payload, onPick, onClose }: { payload: ProductionPa
     if (!state) return []
     const seqName = new Map(state.sequences.map(s => [s.id, s.name]))
     const all = [
-      ...state.assets.map(a => ({ scope: 'asset', group: a.class, name: a.name, e: a as ProductionAsset | ProductionShot })),
+      ...state.assets.map(a => ({ scope: 'asset', group: a.type, name: a.name, e: a as ProductionAsset | ProductionShot })),
       ...state.shots.map(s => ({ scope: 'shot', group: seqName.get(s.seq_id) ?? '?', name: s.name, e: s as ProductionAsset | ProductionShot })),
     ]
     const q = query.trim().toLowerCase()

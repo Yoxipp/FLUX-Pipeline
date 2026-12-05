@@ -93,9 +93,9 @@ class TextTests(unittest.TestCase):
 
 
 def _prod(assignee="", retakes=()):
-    return {"sequences": [{"id": "seq1", "name": "sq010"}],
-            "shots": [{"id": "s1", "seq_id": "seq1", "name": "sh010",
-                       "task_details": {"ANIM": {"assignee": assignee, "retakes": list(retakes)}}}],
+    return {"sequences": [{"id": "seq1", "name": "010"}],
+            "shots": [{"id": "s1", "seq_id": "seq1", "name": "0010",
+                       "step_details": {"anim": {"assignee": assignee, "retakes": list(retakes)}}}],
             "assets": []}
 
 
@@ -104,7 +104,7 @@ class ProductionDiffTests(unittest.TestCase):
         events = production_changes(_prod("LEA"), _prod("LEA, tom"), project="P", author="ADAM")
         self.assertEqual(len(events), 1)
         self.assertEqual((events[0]["type"], events[0]["entity"], events[0]["recipients"]),
-                         ("task", "SQ010/SH010", ["TOM"]))
+                         ("task", "010/0010", ["TOM"]))
 
     def test_new_retake_goes_to_assignees(self):
         events = production_changes(_prod("LEA", [{"id": "r1"}]), _prod("LEA", [{"id": "r1"}, {"id": "r2"}]),

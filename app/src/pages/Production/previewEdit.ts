@@ -11,9 +11,10 @@
 
 import type { ProductionShot, ProductionState } from '../../types'
 import { effectiveTasks, trackingDepartments } from './tracking'
+import { formatToken } from '../../lib/fluxNaming'
 
 export interface PreviewMedia {
-  task: string; rel_path: string; file: string; ext: string; kind: string
+  step: string; rel_path: string; file: string; ext: string; kind: string
   version: string; version_file: string; version_count: number; abs_path: string
   source?: 'ref' | 'publish'
   versions?: Array<{ version: string; file: string }>     // newest first
@@ -22,9 +23,9 @@ export interface PreviewCandidate { token: string; group: string; label: string 
 export type PreviewSource = 'auto' | 'all' | string      // string = group id
 
 export const EARLY_STAGES: PreviewCandidate[] = [
-  { token: 'STORYBOARD', group: 'storyboard', label: 'Storyboard' },
-  { token: 'SB',         group: 'storyboard', label: 'Storyboard' },
-  { token: 'ANIMATIC',   group: 'animatic',   label: 'Animatique' },
+  { token: 'storyboard', group: 'storyboard', label: 'Storyboard' },
+  { token: 'sb',         group: 'storyboard', label: 'Storyboard' },
+  { token: 'animatic',   group: 'animatic',   label: 'Animatique' },
 ]
 
 /** Every task token worth looking at for this shot, least advanced first. */
@@ -32,16 +33,16 @@ export function previewCandidates(state: ProductionState, shot: ProductionShot):
   const out: PreviewCandidate[] = [...EARLY_STAGES]
   const seen = new Set(out.map(c => c.token))
   const push = (token: string, group: string, label: string) => {
-    const t = token.trim().toUpperCase()
+    const t = formatToken(token)
     if (!t || seen.has(t)) return
     seen.add(t); out.push({ token: t, group, label })
   }
   const deps = trackingDepartments(state, 'shot')
-  for (const dep of deps) for (const tok of dep.task_tokens) push(tok, dep.id, dep.name)
+  for (const dep of deps) for (const tok of dep.step_tokens) push(tok, dep.id, dep.name)
   for (const task of effectiveTasks(state, shot)) {
-    const toks = [task.name, ...task.type_tokens]
-    const dep = deps.find(d => toks.some(t => d.task_tokens.map(x => x.toUpperCase()).includes(t.toUpperCase())))
-    for (const t of toks) push(t, dep?.id ?? `task:${task.name.toUpperCase()}`, dep?.name ?? task.name)
+    const toks = [task.name, ...task.step_tokens]
+    const dep = deps.find(d => toks.some(t => d.step_tokens.includes(t)))
+    for (const t of toks) push(t, dep?.id ?? `task:${task.name}`, dep?.name ?? task.name)
   }
   return out
 }
@@ -50,7 +51,7 @@ export function previewCandidates(state: ProductionState, shot: ProductionShot):
  *  With `media`, only the stages that hold something are offered (no empty
  *  Storyboard / Animatique entries when nothing was ever published there). */
 export function previewSources(candidates: PreviewCandidate[], media?: PreviewMedia[]): Array<{ id: PreviewSource; label: string }> {
-  const present = media ? new Set(media.map(m => m.task.toUpperCase())) : null
+  const present = media ? new Set(media.map(m => m.step)) : null
   const groups: Array<{ id: string; label: string }> = []
   for (const c of candidates) {
     if (present && !present.has(c.token)) continue
@@ -111,16 +112,16 @@ export function pickMedia(media: PreviewMedia[], candidates: PreviewCandidate[],
   const rank = new Map(candidates.map((c, i) => [c.token, i]))
   const byTask = new Map<string, PreviewMedia>()
   for (const m of media) {
-    const key = m.task.toUpperCase()
+    const key = m.step
     const kind = m.source ?? 'ref'
     if (origin !== 'auto' && kind !== origin) continue
     const cur = byTask.get(key)
     if (!cur || (origin === 'auto' && kind === 'ref' && (cur.source ?? 'ref') !== 'ref')) byTask.set(key, m)
   }
   const tagged = [...byTask.values()]
-    .filter(m => rank.has(m.task.toUpperCase()))
-    .map(m => { const c = candidates[rank.get(m.task.toUpperCase())!]; return { ...m, group: c.group, label: c.label } })
-    .sort((a, b) => rank.get(a.task.toUpperCase())! - rank.get(b.task.toUpperCase())!)
+    .filter(m => rank.has(m.step))
+    .map(m => { const c = candidates[rank.get(m.step)!]; return { ...m, group: c.group, label: c.label } })
+    .sort((a, b) => rank.get(a.step)! - rank.get(b.step)!)
   if (source === 'all') return tagged
   if (source === 'auto') return tagged.length ? [tagged[tagged.length - 1]] : []
   return tagged.filter(m => m.group === source).slice(-1)

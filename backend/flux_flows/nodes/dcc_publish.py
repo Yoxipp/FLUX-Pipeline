@@ -87,13 +87,13 @@ def next_version(project_path: Path, name: str, ext: str) -> Tuple[Optional[Path
     """(destination folder, next version number) of *name* + *ext*, read only."""
     from features.publisher.publish_core import resolve_publish_path
 
+    from features.publisher.publish_layout import next_publish_version
+    from flux_naming.naming import get_base_name
+
     folder = resolve_publish_path(project_path, f"{name}{ext}")
     if folder is None:
         return None, 0
-    base = re.sub(r"_(LAST|v\d+)$", "", name, flags=re.IGNORECASE)
-    nums = [int(m.group(1)) for f in (folder.glob(f"{base}_v*{ext}") if folder.is_dir() else [])
-            if (m := re.match(rf"^{re.escape(base)}_v(\d+){re.escape(ext)}$", f.name, re.IGNORECASE))]
-    return folder, (max(nums) + 1 if nums else 1)
+    return folder, next_publish_version(folder, get_base_name(name), ext)
 
 
 def _result(path: Path, ext: str, user: str, planned: int = 0) -> Dict[str, Any]:
@@ -122,12 +122,16 @@ def version_of(path: Any) -> Optional[int]:
 
 
 def next_version_of_existing(path: Path, ext: str) -> Tuple[Path, int]:
-    """Version just written next to the LAST *path* (highest vNNN of its base)."""
-    folder = path.parent
-    base = re.sub(r"_(LAST|v\d+)$", "", path.name[: len(path.name) - len(ext)] if path.name.lower().endswith(ext)
-                  else path.stem, flags=re.IGNORECASE)
-    nums = [int(m.group(1)) for f in folder.glob(f"{base}_v*") if (m := re.search(r"_v(\d+)", f.name))]
-    return folder, (max(nums) if nums else 0)
+    """(publish folder, highest vNNN of the base) of a published *path*: last/<base>_last.ext,
+    vNNN/<base>_vNNN.ext or a vNNN/ sequence folder (ADR 0097)."""
+    from features.publisher.publish_layout import highest_version_any
+    from flux_naming.naming import get_base_name, is_version_label
+
+    path = Path(path)
+    folder = path.parent.parent if is_version_label(path.parent.name) else path.parent
+    name = path.name[: len(path.name) - len(ext)] if ext and path.name.lower().endswith(ext.lower()) else path.name
+    base = get_base_name(name)
+    return folder, (highest_version_any(folder, base) if folder.is_dir() else 0)
 
 
 def _sim(soft: str):
@@ -145,7 +149,10 @@ def _sim(soft: str):
         if folder is None:
             return {"lines": [{"kind": "publish", "text_fr": f"ne publierait pas : nom `{name}` hors nomenclature"}],
                     "outputs": empty}
-        target = folder / f"{name}_v{version:03d}{ext}"
+        from features.publisher.last_pointer import version_file
+        from flux_naming.naming import get_base_name
+
+        target = version_file(folder, get_base_name(name), version, ext)
         return {"lines": [{"kind": "publish", "text_fr": f"publierait {name} v{version:03d} ({soft})",
                            "path": str(target)}],
                 "outputs": {"publish": None, "path": str(target), "version": version, "files": [str(target)],
@@ -154,7 +161,7 @@ def _sim(soft: str):
 
 
 _OUTS = [dc.THEN, dc.ERR, port("publish", "publish", "Le publish (PublishFields pour le lire)", "The publish"),
-         port("path", "path", "Fichier LAST publie", "Published LAST file"),
+         port("path", "path", "Fichier last publie", "Published last file"),
          port("version", "int", "Version ecrite", "Written version", 3),
          port("files", "list[path]", "Tous les fichiers publies", "Every published file"),
          port("warnings", "list[str]", "Avertissements du publish (rendus au Publisher)",
@@ -322,16 +329,18 @@ def _from_result(res: Any, user: str) -> Dict[str, Any]:
 
 
 def _texture_tokens(inputs, params) -> Dict[str, Any]:
-    out = {"class_tok": str(inputs.get("class") or "").strip(), "task_tok": str(inputs.get("task") or "").strip(),
-           "name_tok": str(inputs.get("name") or "").strip(), "instance": str(params.get("instance") or "null")}
-    if not (out["class_tok"] and out["task_tok"] and out["name_tok"]):
-        raise NodeError("class, task et name sont obligatoires (tokens FLUX)")
-    return out
+    """publish_painter / designer / mari arguments: the asset tokens (the map is the task)."""
+    asset = {k: str(inputs.get(k) or "").strip() for k in ("type", "name", "step")}
+    if not all(asset.values()):
+        raise NodeError("type, name et step sont obligatoires (tokens FLUX)")
+    return {"asset": asset, "variant": str(params.get("variant") or "").strip() or "main"}
 
 
-_TEX_IN = [port("class", "str", "Token CLASS", "CLASS token", "PROP", required=True),
-           port("task", "str", "Token TYPE (tache)", "TYPE token (task)", "TEXTURE", required=True),
-           port("name", "str", "Token NAME", "NAME token", "chair", required=True)]
+_TEX_IN = [port("type", "str", "Token type de l'asset", "Asset type token", "props", required=True),
+           port("name", "str", "Token name de l'asset", "Asset name token", "chair", required=True),
+           port("step", "str", "Token step (la map est la task)", "Step token (the map is the task)", "shading",
+                required=True)]
+_TEX_VARIANT = port("variant", "str", "Token variant", "Variant token", "main", default="main")
 _TEX_OUTS = _OUTS
 # Painter / Designer / Mari: the .tx written by the conform (P8: the Publisher shows " · .tx").
 _TX_OUTS = _OUTS + [port("tx", "list[path]", "Fichiers .tx ecrits (conform)", "Written .tx files (conform)")]
@@ -355,7 +364,7 @@ def _sim_soft(label: str):
 
 @flow_node("dcc.nk_publish_core", "nkPublishCore", icon="PackagePlus", internal=True,
            inputs=[dc.EXEC, dc.session_port("nuke", "Nuke"),
-                   port("name", "str", "Nom FLUX du publish", "FLUX publish name", "SEQ010_SH010_COMP_main", required=True),
+                   port("name", "str", "Nom FLUX du publish", "FLUX publish name", "proj_sq010_sh0010_comp_main_main", required=True),
                    port("node", "dcc_node", "Node a ecrire (vide = selection)", "Node to write (empty = selection)", "Merge1")],
            outputs=_TEX_OUTS,
            params=[port("format", "str", "Extension (.exr, .png, .mov...)", "Extension", ".exr", default=".exr"),
@@ -383,7 +392,7 @@ def nk_publish(ctx, inputs, params):
 @flow_node("dcc.sp_publish_core", "spPublishCore", icon="PackagePlus", internal=True,
            inputs=[dc.EXEC, dc.session_port("painter", "Painter"), *_TEX_IN],
            outputs=_TX_OUTS,
-           params=[port("instance", "str", "Token INSTANCE", "INSTANCE token", "null", default="null"),
+           params=[_TEX_VARIANT,
                    port("preset", "str", "Preset d'export", "Export preset", "PBR Metallic Roughness",
                         default="PBR Metallic Roughness"),
                    port("format", "str", "Format", "Format", "png", default="png"),
@@ -414,7 +423,7 @@ def sp_publish(ctx, inputs, params):
 @flow_node("dcc.sd_publish_core", "sdPublishCore", icon="PackagePlus", internal=True,
            inputs=[dc.EXEC, dc.session_port("designer", "Designer"), *_TEX_IN],
            outputs=_TX_OUTS,
-           params=[port("instance", "str", "Token INSTANCE", "INSTANCE token", "null", default="null"),
+           params=[_TEX_VARIANT,
                    port("format", "str", "Format des maps", "Map format", "png", default="png"),
                    port("size", "int", "Largeur", "Width", 2048), port("bit_depth", "str", "Profondeur", "Bit depth", "16"),
                    port("maps", "bool", "Publier les maps", "Publish the maps", True, default=True),
@@ -443,7 +452,7 @@ def sd_publish(ctx, inputs, params):
 
 @flow_node("dcc.mvd_publish_core", "mvdPublishCore", icon="PackagePlus", internal=True,
            inputs=[dc.EXEC, dc.session_port("marvelous", "Marvelous"),
-                   port("name", "str", "Nom FLUX du publish", "FLUX publish name", "CHAR_CLOTH_dress_null", required=True)],
+                   port("name", "str", "Nom FLUX du publish", "FLUX publish name", "proj_char_dress_cloth_main_main", required=True)],
            outputs=_TEX_OUTS,
            params=[port("format", "str", "abc, obj, fbx, usd, zprj", "Format", "abc", default="abc"),
                    port("options", "dict", "Options d'export", "Export options", {}),
@@ -467,7 +476,7 @@ def mvd_publish(ctx, inputs, params):
 
 @flow_node("dcc.zb_publish_core", "zbPublishCore", icon="PackagePlus", internal=True,
            inputs=[dc.EXEC, dc.session_port("zbrush", "ZBrush"),
-                   port("name", "str", "Nom FLUX du publish", "FLUX publish name", "CHAR_SCULPT_head_null", required=True)],
+                   port("name", "str", "Nom FLUX du publish", "FLUX publish name", "proj_char_head_sculpt_main_main", required=True)],
            outputs=_TEX_OUTS,
            params=[port("format", "str", ".ztl, .obj ou .fbx", ".ztl, .obj or .fbx", ".ztl", default=".ztl"),
                    port("options", "dict", "Options d'export", "Export options", {}), _DESCRIPTION],
@@ -498,7 +507,7 @@ def zb_publish(ctx, inputs, params):
 @flow_node("dcc.mari_publish_core", "mariPublishCore", icon="PackagePlus", internal=True,
            inputs=[dc.EXEC, dc.session_port("mari", "Mari"), *_TEX_IN],
            outputs=_TX_OUTS,
-           params=[port("instance", "str", "Token INSTANCE", "INSTANCE token", "null", default="null"),
+           params=[_TEX_VARIANT,
                    port("format", "str", "Format (tif, exr, png)", "Format", "tif", default="tif"),
                    port("channels", "list[str]", "Channels (vide = tous)", "Channels (empty = all)", []),
                    port("conform_tx", "bool", "Ecrire aussi les .tx", "Also write the .tx", False, default=False),

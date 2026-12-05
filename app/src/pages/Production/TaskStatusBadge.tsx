@@ -6,7 +6,7 @@ import { ArrowDown, Check, ChevronRight, FileJson, Flag, FolderOpen, Plus, Trash
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../../api/client'
-import type { ProductionState, ProductionTask, Settings } from '../../types'
+import type { ProductionState, ProductionStep, Settings } from '../../types'
 import { assigneeIncludes, detailStatus, STATUS_TOKENS, taskStatus } from './tracking'
 import { useProfile } from '../../hooks/useProfile'
 import { taskPublisherPrefill, type TaskEntity } from './taskActions'
@@ -20,7 +20,7 @@ import { openProductionJson } from './openProductionJson'
 
 interface Props {
   project: string; state: ProductionState; setState: (patch: (prev: ProductionState) => ProductionState) => void
-  entity: TaskEntity; task: ProductionTask; subtask?: string; status?: string; statuses?: string[]
+  entity: TaskEntity; task: ProductionStep; subtask?: string; status?: string; statuses?: string[]
   disabled?: boolean; onClick?: () => void; title?: string
   selectionControl?: { label: string; selected: boolean; onClick: (event: MouseEvent<HTMLButtonElement>) => void }
   onContextTask?: () => void
@@ -50,23 +50,23 @@ export function TaskStatusBadge({ project, state, setState, entity, task, subtas
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
-  const key = `${task.name.toUpperCase()}${subtask ? `|${subtask.toUpperCase()}` : ''}`
-  const artist = entity.task_details?.[key]?.assignee ?? entity.task_details?.[task.name.toUpperCase()]?.assignee ?? ''
-  const hoverArtists = [...new Set([artist, ...(!subtask ? task.known_subtasks.map(sub => entity.task_details?.[`${task.name.toUpperCase()}|${sub.toUpperCase()}`]?.assignee ?? '') : [])].filter(Boolean))].join(', ')
+  const key = `${task.name}${subtask ? `|${subtask}` : ''}`
+  const artist = entity.step_details?.[key]?.assignee ?? entity.step_details?.[task.name]?.assignee ?? ''
+  const hoverArtists = [...new Set([artist, ...(!subtask ? task.known_tasks.map(sub => entity.step_details?.[`${task.name}|${sub}`]?.assignee ?? '') : [])].filter(Boolean))].join(', ')
   // Priority (retake 07): only high / low are marked on the badge, normal stays quiet.
-  const priority = priorityOf(entity.task_details?.[key])
-  const status = suppliedStatus ?? (subtask ? detailStatus(entity.task_details?.[key]) : taskStatus({ ...entity, class: 'class' in entity ? entity.class : 'SEQ', group_id: null }, task))
+  const priority = priorityOf(entity.step_details?.[key])
+  const status = suppliedStatus ?? (subtask ? detailStatus(entity.step_details?.[key]) : taskStatus({ ...entity, type: 'type' in entity ? entity.type : 'seq', group_id: null }, task))
   const targets = actionTargets?.length && (open || assignOpen || removeOpen) ? actionTargets : [{ entity, task, subtask, status, statuses }]
   const multiple = targets.length > 1
   const availableStatuses = multiple ? statuses.filter(token => targets.every(target => !target.statuses || target.statuses.includes(token))) : statuses
   const targetPriorities = [...new Set(targets.map(target =>
-    priorityOf(target.entity.task_details?.[`${target.task.name.toUpperCase()}${target.subtask ? `|${target.subtask.toUpperCase()}` : ''}`])))]
+    priorityOf(target.entity.step_details?.[`${target.task.name}${target.subtask ? `|${target.subtask}` : ''}`])))]
   const targetArtists = [...new Set(targets.map(target => {
-    const targetKey = `${target.task.name.toUpperCase()}${target.subtask ? `|${target.subtask.toUpperCase()}` : ''}`
-    return target.entity.task_details?.[targetKey]?.assignee ?? target.entity.task_details?.[target.task.name.toUpperCase()]?.assignee ?? ''
+    const targetKey = `${target.task.name}${target.subtask ? `|${target.subtask}` : ''}`
+    return target.entity.step_details?.[targetKey]?.assignee ?? target.entity.step_details?.[target.task.name]?.assignee ?? ''
   }))]
   const menuArtist = targetArtists.length === 1 ? targetArtists[0] || 'Aucun artiste assigné' : 'Artistes différents'
-  const assignedToAll = (name: string) => targets.every(target => assigneeIncludes(target.entity.task_details?.[`${target.task.name.toUpperCase()}${target.subtask ? `|${target.subtask.toUpperCase()}` : ''}`]?.assignee, name))
+  const assignedToAll = (name: string) => targets.every(target => assigneeIncludes(target.entity.step_details?.[`${target.task.name}${target.subtask ? `|${target.subtask}` : ''}`]?.assignee, name))
   // Several artists per task: a click in the list toggles that artist, the dialog stays open.
   const toggleArtist = (name: string) => setState(prev => applyTaskSelection(prev, targets, { kind: assignedToAll(name) ? 'artist_remove' : 'artist_add', value: name }))
   const description = multiple ? `${targets.length} tâches sélectionnées` : `${entity.name} · ${task.name}${subtask ? ` · ${subtask}` : ''}`
@@ -91,10 +91,10 @@ export function TaskStatusBadge({ project, state, setState, entity, task, subtas
   }
   const folder = async () => {
     try {
-      const isShot = 'seq_id' in entity, isAsset = 'class' in entity
+      const isShot = 'seq_id' in entity, isAsset = 'type' in entity
       const result = await api.resolveRefPath(project, { kind: isAsset ? 'asset' : isShot ? 'shot' : 'seq',
-        ...(isAsset ? { class_token: entity.class, name: entity.name } : { seq: isShot ? state.sequences.find(s => s.id === entity.seq_id)?.name : entity.name, shot: isShot ? entity.name : undefined }),
-        task: task.type_tokens[0] || task.name, subtask: subtask || undefined })
+        ...(isAsset ? { type: entity.type, name: entity.name } : { seq: isShot ? state.sequences.find(s => s.id === entity.seq_id)?.name : entity.name, shot: isShot ? entity.name : undefined }),
+        step: task.step_tokens[0] || task.name, task: subtask || undefined })
       const current = settings ?? await api.getSettings()
       const relative = result.rel_path
       navigate('/projects', { state: { openPath: expandFluxPath(`$FLUX/DOSSIER_PROJETS/${project}/${relative}`, current.workspace) } })

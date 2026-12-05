@@ -26,8 +26,8 @@ MAX_DISTANCE = 2
 
 ALWAYS_KEYS = ("user", "host", "flow", "run_id", "date", "time")
 PROJECT_KEYS = ("project", "project_path")
-# Naming tokens (core.constants TOKEN_TYPES, TOKEN_TYPES_SHOT) in lower case, plus asset.
-NAME_KEYS = ("class", "type", "name", "instance", "variante", "iter", "seq", "shot", "asset")
+# Naming tokens of a FLUX file name (ADR 0097, flux_naming.constants ASSET/SHOT_TOKEN_KEYS).
+NAME_KEYS = ("type", "name", "ep", "seq", "shot", "step", "task", "variant", "version")
 CONTEXT_KEYS = ALWAYS_KEYS + PROJECT_KEYS + NAME_KEYS
 FORMAT_KEYS = ("date", "time")
 
@@ -69,24 +69,6 @@ def _unknown(kind: str, name: str, available: Iterable[str]) -> NodeError:
         msg += f" : tu voulais `{wrap(hint)}` ?"
         details.update({"suggestion": hint, "fix": "replace_token"})
     return NodeError(msg, code=UNKNOWN_TOKEN, details=details)
-
-
-def context_from_name(filename: str) -> Dict[str, str]:
-    """Naming keys (lower case) of a parsable FLUX file name, {} otherwise."""
-    from flux_naming.naming import parse_filename
-
-    try:
-        parsed = parse_filename(str(filename).replace("\\", "/").rsplit("/", 1)[-1])
-    except Exception:
-        return {}
-    if not parsed:
-        return {}
-    out = {k.lower(): str(v) for k, v in parsed.items()
-           if k.lower() in NAME_KEYS and isinstance(v, str) and v}
-    stem = "_".join(str(parsed.get(k, "")) for k in ("CLASS", "TYPE", "NAME") if parsed.get(k))
-    if stem and not parsed.get("is_shot"):
-        out.setdefault("asset", stem)
-    return out
 
 
 def _run_datetime(context: Mapping[str, Any]) -> datetime:

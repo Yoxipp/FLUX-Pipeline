@@ -13,10 +13,11 @@ _THEN = port("then", "exec", "Suite du flow", "Next step")
 _VALUES = port("values", "dict", "Valeurs de l'interface du flow", "Values of the flow interface",
                {"dest_folder": "$FLUX/DAILY"})
 # R1 retakes 3 and 10: the infos of the publish, split by data.publish_infos (PublishInfos).
-_INFOS = port("infos", "dict", "Infos du publish (mode, task, asset ou seq / shot, instance, soft...) : relie "
-              "PublishInfos pour les lire une par une", "Publish infos (mode, task, asset or seq / shot, instance, "
+_INFOS = port("infos", "dict", "Infos du publish (mode, type / name ou seq / shot, step, task, variant, soft...) : "
+              "relie PublishInfos pour les lire une par une", "Publish infos (mode, type / name or seq / shot, step, "
+              "task, variant, "
               "soft...): link PublishInfos to read them one by one",
-              {"mode": "asset", "task": "RIG", "class": "CHAR", "asset": "HERO", "soft": "maya"})
+              {"mode": "asset", "type": "char", "name": "hero", "step": "rig", "task": "rigging", "soft": "maya"})
 MODE_FILTER = ("any", "asset", "shot")
 
 
@@ -137,33 +138,34 @@ def _filter(name, fr, en, example):
                         default="any", choices=MODE_FILTER, wirable=False,
                         labels={"any": ("Asset et shot", "Asset and shot"), "asset": ("Asset seulement", "Asset only"),
                                 "shot": ("Shot seulement", "Shot only")}),
-                   _filter("task", "Task / departement (token TYPE : RIG, MOD, ANIM...)",
-                           "Task / department (TYPE token: RIG, MOD, ANIM...)", "RIG MOD"),
-                   _filter("class", "Classe de l'asset (CHAR, PROPS...)", "Asset class (CHAR, PROPS...)", "CHAR"),
-                   _filter("asset", "Nom de l'asset (HERO...)", "Asset name (HERO...)", "HERO"),
-                   _filter("seq", "Sequence (SEQ010...)", "Sequence (SEQ010...)", "SEQ010"),
-                   _filter("shot", "Plan (SHOT010...)", "Shot (SHOT010...)", "SHOT0*"),
-                   _filter("project", "Projet", "Project", "DEMO"),
+                   _filter("type", "Type de l'asset (char, props...)", "Asset type (char, props...)", "char"),
+                   _filter("name", "Nom de l'asset (hero...)", "Asset name (hero...)", "hero"),
+                   _filter("seq", "Sequence (010...)", "Sequence (010...)", "010"),
+                   _filter("shot", "Plan (0010...)", "Shot (0010...)", "00*"),
+                   _filter("step", "Step (rig, geo, anim...)", "Step (rig, geo, anim...)", "rig geo"),
+                   _filter("task", "Task (rigging, blocking...)", "Task (rigging, blocking...)", "rigging"),
+                   _filter("variant", "Variante (main...)", "Variant (main...)", "main"),
+                   _filter("project", "Projet", "Project", "demo"),
                    _filter("soft", "Logiciels (maya, houdini...) qui ont publie, envoye par le Publisher (un .abc "
                            "publie depuis Maya compte pour maya)", "Softs (maya, houdini...) that published, sent by "
                            "the Publisher (an .abc published from Maya counts as maya)",
                            "maya"),
-                   _filter("type", "Types de fichier (scene, usd, cache, texture, image, video, capture...)",
+                   _filter("file_type", "Types de fichier (scene, usd, cache, texture, image, video, capture...)",
                            "File types (scene, usd, cache, texture, image, video, capture...)", "usd"),
-                   _filter("name", "Motif sur le nom du fichier", "Pattern on the file name", "*_model_*")],
+                   _filter("file", "Motif sur le nom du fichier", "Pattern on the file name", "*_modeling_*")],
            shelf=5, aliases=["publish", "apres publish", "after publish", "publie"],
-           doc_fr="Part apres chaque publish reussi sur ce poste, si FLUX y est ouvert (tous les logiciels). Les filtres (mode, task, "
-                  "asset, plan, projet, logiciel, type, nom) choisissent les publishs qui le declenchent ; vide = tout. "
+           doc_fr="Part apres chaque publish reussi sur ce poste, si FLUX y est ouvert (tous les logiciels). Les filtres (mode, asset, "
+                  "plan, step, task, variante, projet, logiciel, type et nom de fichier) choisissent les publishs qui le declenchent ; vide = tout. "
                   "Un publish filtre ne cree aucun run. Le logiciel est celui qui publie (envoye par le Publisher).",
-           doc_en="Starts after each successful publish on this workstation, if FLUX is open there (every soft). The filters (mode, task, "
-                  "asset, shot, project, soft, type, name) pick the publishes that fire it; empty = all. A filtered "
+           doc_en="Starts after each successful publish on this workstation, if FLUX is open there (every soft). The filters (mode, asset, "
+                  "shot, step, task, variant, project, soft, file type and file name) pick the publishes that fire it; empty = all. A filtered "
                   "publish creates no run. The soft is the one that publishes (sent by the Publisher).")
 async def on_publish(ctx, inputs, params):
     from flux_flows.nodes.flux import publish_infos, publish_record
 
     p = ctx.payload
     # A run by hand: an example publish by the artist of the run (T1: an empty user broke {user}).
-    record = p.get("publish") or publish_record("CHAR_RIG_HERO_null_v001.ma", user=(ctx.context or {}).get("user") or "")
+    record = p.get("publish") or publish_record("demo_char_hero_rig_rigging_main_v001.ma", user=(ctx.context or {}).get("user") or "")
     project = p.get("project") or (ctx.context or {}).get("project") or ""
     infos = p.get("infos") or publish_infos(record.get("file"), project=project, user=record.get("user") or "",
                                             path=record.get("path") or "", version=record.get("version"))

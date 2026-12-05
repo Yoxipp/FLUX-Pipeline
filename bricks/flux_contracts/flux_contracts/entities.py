@@ -1,6 +1,6 @@
 """Entities contract: fixed shape Project > Entity (typed, nested) > Task (step).
 
-Names of kinds, types and steps are profile keys (``entity:asset``, ``class:CHAR``,
+Names of kinds, types and steps are profile keys (``entity:asset``, ``type:char``,
 ``step:anim``); the host pipe maps its own vocabulary onto them.
 """
 
@@ -76,7 +76,7 @@ class Entity:
 
     def __post_init__(self) -> None:
         if self.type is not None:
-            _check_key(self.type, "class")
+            _check_key(self.type, "type")
         object.__setattr__(self, "attributes", _frozen(self.attributes))
 
 

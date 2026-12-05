@@ -100,22 +100,23 @@ class _SoftSwitch:
 class NukePublishSwitch(_SoftSwitch, unittest.TestCase):
     route, soft = "/dcc/nuke/publish", "nuke"
     v1_target = "dcc.nuke.nuke_publish.publish_from_nuke"
-    body = {"project_name": "PROJ", "filename": "SEQ010_SH010_COMP_main", "extension": ".exr",
+    body = {"project_name": "PROJ", "filename": "proj_sq010_sh0010_comp_main_main", "extension": ".exr",
             "export_options": {"compression": "zip"}, "is_sequence": True, "frame_range": [1001, 1050],
             "node_name": "Merge1", "colorspace": None, "description": None, "user": "ADAM"}
-    v1_result = {"ok": True, "path": "D:/p/SEQ010_SH010_COMP_main_v004.####.exr", "version": 4,
+    v1_result = {"ok": True, "path": "D:/p/v004/proj_sq010_sh0010_comp_main_main_v004.####.exr", "version": 4,
                  "version_str": "v004", "is_sequence": True}
-    flow_outputs = {"path": "D:/p/SEQ010_SH010_COMP_main_v004.####.exr", "version": 4,
-                    "files": ["D:/p/SEQ010_SH010_COMP_main_v004.####.exr"], "warnings": []}
-    flow_values = {"name": "SEQ010_SH010_COMP_main", "node": "Merge1", "format": ".exr",
+    flow_outputs = {"path": "D:/p/v004/proj_sq010_sh0010_comp_main_main_v004.####.exr", "version": 4,
+                    "files": ["D:/p/v004/proj_sq010_sh0010_comp_main_main_v004.####.exr"], "warnings": []}
+    flow_values = {"name": "proj_sq010_sh0010_comp_main_main", "node": "Merge1", "format": ".exr",
                    "options": {"compression": "zip"}, "sequence": True, "frame_range": "1001 1050",
                    "colorspace": "", "description": ""}
     v2_result = v1_result
 
 
-_TOKENS = {"project_name": "PROJ", "class_token": "PROP", "task_token": "TEXTURE", "name_token": "chair",
-           "instance": "null", "description": "d", "user": "ADAM"}
-_MAPS = ["D:/p/PROP_TEXTURE_chair_null_BaseColor_v002.png", "D:/p/PROP_TEXTURE_chair_null_Roughness_v002.png"]
+_TOKENS = {"project_name": "PROJ", "type": "props", "name": "chair", "step": "shading",
+           "variant": "main", "description": "d", "user": "ADAM"}
+_MAPS = ["D:/p/v002/proj_props_chair_shading_bcol_main_v002.png",
+         "D:/p/v002/proj_props_chair_shading_rough_main_v002.png"]
 
 
 class PainterPublishSwitch(_SoftSwitch, unittest.TestCase):
@@ -126,7 +127,7 @@ class PainterPublishSwitch(_SoftSwitch, unittest.TestCase):
     v1_result = {"ok": True, "published": _MAPS, "tx": [_MAPS[0][:-4] + ".tx"], "warnings": ["Height vide"]}
     flow_outputs = {"path": _MAPS[0], "version": 2, "files": _MAPS, "warnings": ["Height vide"],
                     "tx": [_MAPS[0][:-4] + ".tx"]}
-    flow_values = {"class": "PROP", "task": "TEXTURE", "name": "chair", "instance": "null",
+    flow_values = {"type": "props", "name": "chair", "step": "shading", "variant": "main",
                    "preset": "PBR Metallic Roughness", "format": "png", "bit_depth": "16", "maps": ["BaseColor"],
                    "conform_tx": True, "description": "d",
                    "options": {"texture_sets": ["chair"], "padding": "infinite", "dilation": 16,
@@ -142,7 +143,7 @@ class DesignerPublishSwitch(_SoftSwitch, unittest.TestCase):
             "conform_tx": True}
     v1_result = {"ok": True, "published": _MAPS, "tx": None, "warnings": []}
     flow_outputs = {"path": _MAPS[0], "version": 2, "files": _MAPS, "warnings": [], "tx": []}
-    flow_values = {"class": "PROP", "task": "TEXTURE", "name": "chair", "instance": "null", "format": "png",
+    flow_values = {"type": "props", "name": "chair", "step": "shading", "variant": "main", "format": "png",
                    "size": 2048, "maps": True, "sbsar": True, "sbs": False, "conform_tx": True, "description": "d",
                    "options": {"graphs": [{"package": "D:/w/chair.sbs", "graph": "chair", "outputs": None}],
                                "tx_only": True}}
@@ -156,7 +157,7 @@ class MariPublishSwitch(_SoftSwitch, unittest.TestCase):
             "channel_params": {"diffuse": {"bit_depth": "16"}}}
     v1_result = {"ok": True, "published": _MAPS, "tx": [_MAPS[0][:-4] + ".tx"], "warnings": []}
     flow_outputs = {"path": _MAPS[0], "version": 2, "files": _MAPS, "warnings": [], "tx": [_MAPS[0][:-4] + ".tx"]}
-    flow_values = {"class": "PROP", "task": "TEXTURE", "name": "chair", "instance": "null", "format": "exr",
+    flow_values = {"type": "props", "name": "chair", "step": "shading", "variant": "main", "format": "exr",
                    "channels": ["diffuse"], "conform_tx": True, "description": "d",
                    "options": {"channel_params": {"diffuse": {"bit_depth": "16"}}, "tx_only": False}}
     v2_result = v1_result
@@ -165,14 +166,14 @@ class MariPublishSwitch(_SoftSwitch, unittest.TestCase):
 class MarvelousPublishSwitch(_SoftSwitch, unittest.TestCase):
     route, soft = "/dcc/marvelous/bridge/publish", "marvelous"
     v1_target = "dcc.marvelous.marvelous_export.publish_marvelous"
-    body = {"project_name": "PROJ", "target_name": "CHAR_CLOTH_dress_null", "file_format": "abc",
+    body = {"project_name": "PROJ", "target_name": "proj_char_dress_cloth_main_main", "file_format": "abc",
             "options": {"garment": True, "scale": 1}, "with_zprj": True, "description": None, "user": "ADAM"}
-    v1_result = {"ok": True, "published": ["D:/p/CHAR_CLOTH_dress_null_v003.abc", "D:/p/CHAR_CLOTH_dress_null_v003.zprj"],
+    v1_result = {"ok": True, "published": ["D:/p/v003/proj_char_dress_cloth_main_main_v003.abc", "D:/p/v003/proj_char_dress_cloth_main_main_v003.zprj"],
                  "warnings": []}
-    flow_outputs = {"path": "D:/p/CHAR_CLOTH_dress_null_v003.abc", "version": 3,
-                    "files": ["D:/p/CHAR_CLOTH_dress_null_v003.abc", "D:/p/CHAR_CLOTH_dress_null_v003.zprj"],
+    flow_outputs = {"path": "D:/p/v003/proj_char_dress_cloth_main_main_v003.abc", "version": 3,
+                    "files": ["D:/p/v003/proj_char_dress_cloth_main_main_v003.abc", "D:/p/v003/proj_char_dress_cloth_main_main_v003.zprj"],
                     "warnings": []}
-    flow_values = {"name": "CHAR_CLOTH_dress_null", "format": "abc", "options": {"garment": True, "scale": 1},
+    flow_values = {"name": "proj_char_dress_cloth_main_main", "format": "abc", "options": {"garment": True, "scale": 1},
                    "with_zprj": True, "description": ""}
     v2_result = v1_result
 
@@ -180,16 +181,16 @@ class MarvelousPublishSwitch(_SoftSwitch, unittest.TestCase):
 class ZBrushPublishSwitch(_SoftSwitch, unittest.TestCase):
     route, soft = "/dcc/zbrush/publish", "zbrush"
     v1_target = "dcc.zbrush.zbrush_export.publish_zbrush"
-    body = {"project_name": "PROJ", "filename": "CHAR_SCULPT_head_null", "extension": ".ztl",
+    body = {"project_name": "PROJ", "filename": "proj_char_head_sculpt_main_main", "extension": ".ztl",
             "export_options": {"subdiv": 2}, "description": "d", "user": "ADAM"}
-    v1_result = {"ok": True, "path": "D:/p/CHAR_SCULPT_head_null_LAST.ztl", "version": 5, "version_str": "v005"}
-    flow_outputs = {"path": "D:/p/CHAR_SCULPT_head_null_LAST.ztl", "version": 5,
-                    "files": ["D:/p/CHAR_SCULPT_head_null_LAST.ztl"], "warnings": []}
-    flow_values = {"name": "CHAR_SCULPT_head_null", "format": ".ztl", "options": {"subdiv": 2}, "description": "d"}
+    v1_result = {"ok": True, "path": "D:/p/last/proj_char_head_sculpt_main_main_last.ztl", "version": 5, "version_str": "v005"}
+    flow_outputs = {"path": "D:/p/last/proj_char_head_sculpt_main_main_last.ztl", "version": 5,
+                    "files": ["D:/p/last/proj_char_head_sculpt_main_main_last.ztl"], "warnings": []}
+    flow_values = {"name": "proj_char_head_sculpt_main_main", "format": ".ztl", "options": {"subdiv": 2}, "description": "d"}
     v2_result = v1_result
 
     def test_v2_keep_local_copies_the_publish(self) -> None:
-        src = self.tmp / "PROJ" / "CHAR_SCULPT_head_null_LAST.ztl"
+        src = self.tmp / "PROJ" / "proj_char_head_sculpt_main_main_last.ztl"
         src.write_bytes(b"ztl")
         local = self.tmp / "local"
         local.mkdir()

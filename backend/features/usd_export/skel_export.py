@@ -25,9 +25,9 @@ log = get_logger("usd_export.skel")
 _IDENTITY: Mat4 = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 
 # Prim layout inside the root (ADR 0019, SideFX Component Builder + UsdSkel):
-#   /<NAME>                 SkelRoot
-#   /<NAME>/geo/render/<m>  meshes          /<NAME>/geo/proxy  (usd_proxy)
-#   /<NAME>/skel/Skeleton   /<NAME>/skel/Anim
+#   /<name>                 SkelRoot
+#   /<name>/geo/render/<m>  meshes          /<name>/geo/proxy  (usd_proxy)
+#   /<name>/skel/Skeleton   /<name>/skel/Anim
 GEO_RENDER_SCOPE = "geo/render"
 SKELETON_SUBPATH = "skel/Skeleton"
 ANIM_SUBPATH = "skel/Anim"
@@ -151,7 +151,7 @@ def _author_skin_overs(
     targets: list[str] | None, proxy_skins: list[dict] | None,
 ) -> None:
     """RIG department (ADR 0034): the skin as an "over" on the meshes the model
-    department defines (/<NAME>/geo/render/<mesh>) and on their proxies, so the
+    department defines (/<name>/geo/render/<mesh>) and on their proxies, so the
     composed asset carries the weights on its geometry."""
     names = mesh_prim_names([(m.name, m.path) for m in meshes], sanitize_token)
     for i, mesh in enumerate(meshes):
@@ -424,7 +424,7 @@ def author_light_asset(
 
     Writes ``{asset}_model``, ``{asset}_skel``, optional ``{asset}_anim`` and a root
     ``{asset}`` that sublayers them strong->weak (anim, skel, model). The prim root
-    (and defaultPrim) is *root_name* (the NAME token, ADR 0019), else the asset token;
+    (and defaultPrim) is *root_name* (the name token, ADR 0019), else the asset token;
     file names always use ``asset.asset``. When *version_label* is given it is appended to
     every file name (e.g. ``{asset}_model_v001``); the default (None) uses plain names,
     which suits a per-version output folder.

@@ -34,45 +34,40 @@ class WorkDir(unittest.TestCase):
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
 
-    def test_shot_task_lives_in_its_department(self) -> None:
+    def test_shot_work_lives_in_the_shot_work_folder(self) -> None:
+        # ADR 0097 (2026-11-30): shots/[ep/]seq/shot/work/houdini/<step>.
         got = ws.work_dir(self.project, "seq010", "sh020", "cfx")
-        self.assertEqual(got, self.project / "shot/SEQ010/SH020/cfx/work/houdini/CFX")
+        self.assertEqual(got, self.project / "shots/seq010/sh020/work/houdini/cfx")
+        self.assertEqual(ws.work_dir(self.project, "seq010", "sh020", "light"),
+                         self.project / "shots/seq010/sh020/work/houdini/light")
 
-    def test_light_lives_in_the_shot(self) -> None:
-        # ADR 0055: LIGHT is a shot department like the others.
-        got = ws.work_dir(self.project, "SEQ010", "SH020", "LIGHT")
-        self.assertEqual(got, self.project / "shot/SEQ010/SH020/lighting/work/houdini/LIGHT")
+    def test_episode_is_in_the_path(self) -> None:
+        from core.tokens_store import add_token
 
-    def test_department_without_shot_in_its_template_gets_the_shot(self) -> None:
-        # A project made before ADR 0055 keeps LIGHT = lighting/{seq}.
-        from core.constants import LEGACY_SHOT_ROOT_TOKENS
-        from core.tokens_store import save_tokens
-        from flux_naming.tokens import build_default_tokens
-
-        tokens = build_default_tokens()
-        tokens["TYPE_SHOT"].update(LEGACY_SHOT_ROOT_TOKENS)
-        save_tokens(self.project, tokens)
-        got = ws.work_dir(self.project, "SEQ010", "SH020", "LIGHT")
-        self.assertEqual(got, self.project / "lighting/SEQ010/SH020/work/houdini/LIGHT")
-        self.assertEqual(ws.work_dir(self.project, "SEQ010", "", "LIGHT"),
-                         self.project / "lighting/SEQ010/work/houdini/LIGHT")
-        # Token ending with {shot} (render/{seq}/{shot}): the sequence folder itself.
-        self.assertEqual(ws.work_dir(self.project, "SEQ010", "", "RENDER"),
-                         self.project / "render/SEQ010/work/houdini/RENDER")
+        add_token(self.project, "ep", "ep01")
+        add_token(self.project, "seq", "seq010", "ep01")
+        self.assertEqual(ws.work_dir(self.project, "seq010", "sh020", "fx"),
+                         self.project / "shots/ep01/seq010/sh020/work/houdini/fx")
 
     def test_sequence_task(self) -> None:
-        self.assertEqual(ws.work_dir(self.project, "SEQ010", "", "LIGHT"),
-                         self.project / "shot/SEQ010/lighting/work/houdini/LIGHT")
-        self.assertEqual(ws.work_dir(self.project, "SEQ010", "", "FX"),
-                         self.project / "shot/SEQ010/fx/work/houdini/FX")
-        self.assertEqual(ws.work_dir(self.project, "SEQ010", "", "RENDER"),
-                         self.project / "shot/SEQ010/render/work/houdini/RENDER")
+        self.assertEqual(ws.work_dir(self.project, "seq010", "", "light"),
+                         self.project / "shots/seq010/work/houdini/light")
+        self.assertEqual(ws.work_dir(self.project, "seq010", "", "render"),
+                         self.project / "shots/seq010/work/houdini/render")
+
+    def test_camel_case_step_is_kept(self) -> None:
+        # D61: a camelCase step value is matched against tokens.json as is (no case folding).
+        from core.tokens_store import add_token
+
+        add_token(self.project, "step_shot", "groomSim")
+        self.assertEqual(ws.work_dir(self.project, "seq010", "sh020", "groomSim"),
+                         self.project / "shots/seq010/sh020/work/houdini/groomSim")
 
     def test_unknown_task_and_bad_names_are_refused(self) -> None:
         with self.assertRaises(ws.WorkError):
-            ws.work_dir(self.project, "SEQ010", "SH020", "NOPE")
+            ws.work_dir(self.project, "seq010", "sh020", "NOPE")
         with self.assertRaises(ws.WorkError):
-            ws.work_dir(self.project, "../x", "SH020", "CFX")
+            ws.work_dir(self.project, "../x", "sh020", "cfx")
 
 
 class Versions(unittest.TestCase):
@@ -199,24 +194,24 @@ class StartAndIdentify(unittest.TestCase):
         self.folder = self.project / "work"
         self.bundled = root / "bundled"
         self.bundled.mkdir()
-        (self.bundled / "RENDER.hip").write_bytes(b"render template")
-        (self.bundled / "DEFAULT_SOP.hip").write_bytes(b"sop template")
+        (self.bundled / "render.hip").write_bytes(b"render template")
+        (self.bundled / "default_sop.hip").write_bytes(b"sop template")
         patcher = mock.patch.object(ws, "BUNDLED_TEMPLATES", self.bundled)
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def _start(self, task="CFX"):
-        return ws.start_work(self.folder, self.project, project="PROJ", seq="SEQ010", shot="SH020",
+    def _start(self, task="cfx"):
+        return ws.start_work(self.folder, self.project, project="PROJ", seq="seq010", shot="sh020",
                              task=task, author="adam", host="PC1")
 
     def test_templates_by_task_then_network_then_project(self) -> None:
-        self.assertEqual(ws.template_hip(self.project, "render"), (self.bundled / "RENDER.hip", "flux"))
-        self.assertEqual(ws.template_hip(self.project, "CFX"), (self.bundled / "DEFAULT_SOP.hip", "flux"))
-        self.assertEqual(ws.template_hip(self.project, "LIGHT"), (None, ""))     # no DEFAULT_LOP here
+        self.assertEqual(ws.template_hip(self.project, "render"), (self.bundled / "render.hip", "flux"))
+        self.assertEqual(ws.template_hip(self.project, "cfx"), (self.bundled / "default_sop.hip", "flux"))
+        self.assertEqual(ws.template_hip(self.project, "light"), (None, ""))     # no default_lop here
         own = self.project / "template" / "houdini_work" / "CFX.hipnc"
         own.parent.mkdir(parents=True)
         own.write_bytes(b"own")
-        self.assertEqual(ws.template_hip(self.project, "CFX"), (own, "project"))
+        self.assertEqual(ws.template_hip(self.project, "cfx"), (own, "project"))
 
     def test_first_start_copies_the_template_into_w000_once(self) -> None:
         got = self._start()
@@ -224,7 +219,7 @@ class StartAndIdentify(unittest.TestCase):
         self.assertEqual(Path(got["hip"]).read_bytes(), b"sop template")
         manifest = json.loads((self.folder / "w000.json").read_text(encoding="utf-8"))
         self.assertEqual((manifest["state"], manifest["project"], manifest["task"], manifest["category"]),
-                         ("ok", "PROJ", "CFX", "Sop"))
+                         ("ok", "PROJ", "cfx", "Sop"))
         again = self._start()
         self.assertEqual((again["version"], again["created_template"]), ("w000", False))
         # A saved version wins over the template.
@@ -235,14 +230,14 @@ class StartAndIdentify(unittest.TestCase):
 
     def test_start_without_template_is_refused(self) -> None:
         with self.assertRaises(ws.WorkError):
-            self._start("LIGHT")
+            self._start("light")
         self.assertEqual(ws.list_versions(self.folder), [])
 
     def test_identify_reads_the_manifest_next_to_the_scene(self) -> None:
         hip = Path(self._start()["hip"])
         got = ws.identify(hip)
         self.assertEqual((got["project"], got["seq"], got["shot"], got["task"], got["version"]),
-                         ("PROJ", "SEQ010", "SH020", "CFX", "w000"))
+                         ("PROJ", "seq010", "sh020", "cfx", "w000"))
         self.assertIsNone(ws.identify(self.project / "free_scene.hip"))
         self.assertIsNone(ws.identify(self.folder / "w009.hip"))                 # no manifest
         self.assertIsNone(ws.identify(self.folder / "w000.json"))
@@ -260,11 +255,11 @@ class Routes(unittest.TestCase):
         app = FastAPI()
         app.include_router(houdini_work.router, prefix="/dcc/houdini/work")
         self.client = TestClient(app)
-        self.ref = {"project": "PROJ", "seq": "SEQ010", "shot": "SH020", "task": "CFX"}
+        self.ref = {"project": "PROJ", "seq": "seq010", "shot": "sh020", "task": "cfx"}
 
     def test_save_cycle_over_http(self) -> None:
         self.assertEqual(self.client.get("/dcc/houdini/work/tasks", params={"project": "PROJ"}).json()["tasks"],
-                         ["CFX", "FX", "LIGHT", "RENDER"])
+                         ["cfx", "fx", "light", "render"])
         lock = self.client.post("/dcc/houdini/work/lock", json={**self.ref, "author": "adam", "host": "PC1"}).json()
         self.assertTrue(lock["ok"])
         res = self.client.post("/dcc/houdini/work/reserve",
@@ -272,7 +267,7 @@ class Routes(unittest.TestCase):
                                      "license": "Commercial"}).json()
         self.assertEqual(res["version"], "w001")
         hip = Path(res["hip"])
-        self.assertEqual((hip.parent, hip.name), (self.project / "shot/SEQ010/SH020/cfx/work/houdini/CFX", "w001.hip"))
+        self.assertEqual((hip.parent, hip.name), (self.project / "shots/seq010/sh020/work/houdini/cfx", "w001.hip"))
         hip.write_bytes(b"scene")
         done = self.client.post("/dcc/houdini/work/commit", json={**self.ref, "version": "w001"})
         self.assertEqual(done.status_code, 200, done.text)
@@ -283,19 +278,19 @@ class Routes(unittest.TestCase):
         self.assertEqual((manifest["author"], manifest["category"], manifest["state"], manifest["project"]),
                          ("adam", "Sop", "ok", "PROJ"))
         work = self.client.get("/dcc/houdini/work/identify", params={"path": str(hip)}).json()["work"]
-        self.assertEqual((work["task"], work["version"]), ("CFX", "w001"))
+        self.assertEqual((work["task"], work["version"]), ("cfx", "w001"))
         self.assertIsNone(self.client.get("/dcc/houdini/work/identify",
                                           params={"path": str(self.project / "x.hip")}).json()["work"])
 
     def test_start_over_http(self) -> None:
         bundled = Path(self._tmp.name) / "bundled"
         bundled.mkdir()
-        (bundled / "DEFAULT_SOP.hip").write_bytes(b"sop")
+        (bundled / "default_sop.hip").write_bytes(b"sop")
         with mock.patch.object(ws, "BUNDLED_TEMPLATES", bundled):
             got = self.client.post("/dcc/houdini/work/start", json={**self.ref, "host": "PC1"}).json()
             self.assertEqual(got["version"], "w000")
-            self.assertTrue(got["hip"].endswith("/CFX/w000.hip"))
-            nope = self.client.post("/dcc/houdini/work/start", json={**self.ref, "task": "LIGHT"})
+            self.assertTrue(got["hip"].endswith("/cfx/w000.hip"))
+            nope = self.client.post("/dcc/houdini/work/start", json={**self.ref, "task": "light"})
             self.assertEqual(nope.status_code, 409)
 
     def test_served_module_and_production_shots(self) -> None:
@@ -315,38 +310,38 @@ class Routes(unittest.TestCase):
             compile(build, "<flux_work build>", "exec")
             self.assertNotIn("work_path", build)
             self.assertIn('{ loaded_task != "" }', build)
-        production = {"sequences": [{"id": "s1", "name": "seq010"}, {"id": "s2", "name": "SEQ020"}],
-                      "shots": [{"seq_id": "s1", "name": "sh030"}, {"seq_id": "s1", "name": "SH010"},
+        production = {"sequences": [{"id": "s1", "name": "seq010"}, {"id": "s2", "name": "seq020"}],
+                      "shots": [{"seq_id": "s1", "name": "sh030"}, {"seq_id": "s1", "name": "sh010"},
                                 {"seq_id": "zz", "name": "ORPHAN"}]}
         with mock.patch("features.production.production_store.load_production", return_value=production):
             got = self.client.get("/dcc/houdini/work/shots", params={"project": "PROJ"}).json()
-        self.assertEqual(got["sequences"], [{"seq": "SEQ010", "shots": ["SH010", "SH030"]},
-                                            {"seq": "SEQ020", "shots": []}])
+        self.assertEqual(got["sequences"], [{"seq": "seq010", "shots": ["sh010", "sh030"]},
+                                            {"seq": "seq020", "shots": []}])
 
     def test_tasks_by_network_and_templates(self) -> None:
         lop = self.client.get("/dcc/houdini/work/tasks", params={"project": "PROJ", "category": "Lop"}).json()
-        self.assertEqual(lop["tasks"], ["LIGHT", "RENDER"])
+        self.assertEqual(lop["tasks"], ["light", "render"])
         sop = self.client.get("/dcc/houdini/work/tasks", params={"project": "PROJ", "category": "Sop"}).json()
-        self.assertEqual(sop["tasks"], ["CFX", "FX"])
+        self.assertEqual(sop["tasks"], ["cfx", "fx"])
         with mock.patch("features.folder_manager.houdini_render_scene.sequence_shots",
-                        return_value=[{"shot": "SH010"}, {"shot": "SH020"}, {"shot": "SH030"}, {"shot": "SH040"}]):
+                        return_value=[{"shot": "sh010"}, {"shot": "sh020"}, {"shot": "sh030"}, {"shot": "sh040"}]):
             tpl = self.client.get("/dcc/houdini/work/template",
-                                  params={"project": "PROJ", "task": "RENDER", "seq": "seq010"}).json()
+                                  params={"project": "PROJ", "task": "render", "seq": "seq010"}).json()
         # Shipped templates (work_template_build.py): RENDER, then one per network.
         self.assertEqual(tpl["source"], "flux")
-        self.assertTrue(tpl["hip"].endswith("resources/scenes/houdini/work/RENDER.hip"))
-        for task, name in (("CFX", "DEFAULT_SOP.hip"), ("FX", "DEFAULT_SOP.hip"), ("LIGHT", "DEFAULT_LOP.hip")):
+        self.assertTrue(tpl["hip"].endswith("resources/scenes/houdini/work/render.hip"))
+        for task, name in (("cfx", "default_sop.hip"), ("fx", "default_sop.hip"), ("light", "default_lop.hip")):
             path, source = ws.template_hip(self.project, task)
             self.assertEqual((path.name, source), (name, "flux"))
         self.assertEqual(list(ws.BUNDLED_TEMPLATES.glob("*.cpio")), [])
-        self.assertEqual((tpl["setup"]["seq"], tpl["setup"]["blocks"]), ("SEQ010", 4))
+        self.assertEqual((tpl["setup"]["seq"], tpl["setup"]["blocks"]), ("seq010", 4))
         self.assertIn("def grow_to", tpl["setup"]["sequence_module"])
-        cfx = self.client.get("/dcc/houdini/work/template", params={"project": "PROJ", "task": "CFX"}).json()
+        cfx = self.client.get("/dcc/houdini/work/template", params={"project": "PROJ", "task": "cfx"}).json()
         self.assertIsNone(cfx["setup"])
         own = self.project / "template" / "houdini_work" / "CFX.hip"
         own.parent.mkdir(parents=True)
         own.write_bytes(b"x")
-        cfx = self.client.get("/dcc/houdini/work/template", params={"project": "PROJ", "task": "CFX"}).json()
+        cfx = self.client.get("/dcc/houdini/work/template", params={"project": "PROJ", "task": "cfx"}).json()
         self.assertEqual(cfx["source"], "project")
 
     def test_errors_are_http_errors(self) -> None:

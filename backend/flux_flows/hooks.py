@@ -38,17 +38,19 @@ def publish_payload(signal: Dict[str, Any]) -> Dict[str, Any]:
 
 def wants(params: Dict[str, Any], record: Dict[str, Any], infos: Optional[Dict[str, Any]] = None) -> bool:
     """The filters of one OnPublish node against a publish (record + infos). Evaluated before
-    any run: a publish that does not match creates nothing. A broken pattern = no. R1: mode
-    (any, asset, shot), task, class, asset, seq, shot, project; type also matches "capture"."""
-    from flux_flows.nodes.flux import _type_tags, publish_infos
+    any run: a publish that does not match creates nothing. A broken pattern = no. Filters: mode
+    (any, asset, shot), the name tokens (type, name, ep, seq, shot, step, task, variant), project,
+    soft, file_type (also matches "capture") and file."""
+    from flux_flows.nodes.flux import NAME_INFO_KEYS, _type_tags, publish_infos
     from flux_flows.patterns import PatternError, mask
 
     infos = infos if infos is not None else publish_infos(record.get("file") or "", path=record.get("path") or "")
     mode = str(params.get("mode") or "any").strip().lower()
     if mode in ("asset", "shot") and infos.get("mode") != mode:
         return False
-    checks = [("soft", [record.get("soft") or ""]), ("type", _type_tags(record)), ("name", [record.get("file") or ""])]
-    checks += [(key, [str(infos.get(key) or "")]) for key in ("task", "class", "asset", "seq", "shot", "project")]
+    checks = [("soft", [record.get("soft") or ""]), ("file_type", _type_tags(record)),
+              ("file", [record.get("file") or ""])]
+    checks += [(key, [str(infos.get(key) or "")]) for key in (*NAME_INFO_KEYS, "project")]
     for key, values in checks:
         text = str(params.get(key) or "").strip()
         if not text:

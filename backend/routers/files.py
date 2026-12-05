@@ -83,13 +83,6 @@ async def browse_project(project_name: str, subpath: str = "", setup: bool = Fal
     files_info = await loop.run_in_executor(
         None, lambda: [get_file_info(f, target, logs_cache) for f in all_files]
     )
-    # V4: old Constructor files of usd/assembly are flagged "ancien" (never imported).
-    from features.usd_assembler.assembly_v2 import assembly_root
-    if target == assembly_root(project_path).resolve():
-        from features.importer.load_target import is_legacy_file
-
-        for info, f in zip(files_info, all_files):
-            info["legacy"] = await loop.run_in_executor(None, lambda f=f: is_legacy_file(project_path, f))
 
     return {
         "path":    str(target),

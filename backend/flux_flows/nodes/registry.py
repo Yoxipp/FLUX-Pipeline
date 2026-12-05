@@ -55,7 +55,7 @@ class Port:
     default: Any = None
     # Editor hints (params): the allowed values of a choice param, in menu order;
     # wirable=False = a constant (never promoted to an input, no link into it);
-    # tokens = a project token section (CLASS, NAME, TYPE, SEQ...) offered in a menu.
+    # tokens = a project token section (type, name, step, seq, shot...) offered in a menu.
     # R1: choice_labels = ((value, label_fr, label_en), ...) readable menu entries;
     # reserved = choices shown in the menu but disabled (e.g. instance mode farm, V2).
     choices: Optional[Tuple[Any, ...]] = None

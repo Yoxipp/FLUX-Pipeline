@@ -3,9 +3,9 @@
 # Entity + traits -> published path / versions, served by the provider the registry
 # injects (native today). Paths only: bytes never go through the API.
 #
-#   GET /locations/{project}/{kind}/{name}?step=&instance=&format=&version=&parent=
+#   GET /locations/{project}/{kind}/{name}?step=&task=&variant=&format=&version=&parent=
 #       -> the resolved location (version: last by default, or vNNN), 404 when unpublished
-#   GET /locations/{project}/{kind}/{name}/versions?step=&instance=&format=&parent=
+#   GET /locations/{project}/{kind}/{name}/versions?step=&task=&variant=&format=&parent=
 #       -> published versions, oldest first
 
 from __future__ import annotations
@@ -21,14 +21,16 @@ router = APIRouter(route_class=registry.ProviderRoute)
 
 
 def _args(project: str, kind: str, name: str, parent: str | None,
-          step: str, instance: str | None, fmt: str | None):
+          step: str, task: str | None, variant: str | None, fmt: str | None):
     if not project_exists(project):
         raise HTTPException(status_code=404, detail=f"Projet introuvable : {project}")
     if not step:
-        raise HTTPException(status_code=400, detail="step requis (ex. step=GEO)")
+        raise HTTPException(status_code=400, detail="step requis (ex. step=geo)")
     values = {"step": step}
-    if instance:
-        values["instance"] = instance
+    if task:
+        values["task"] = task
+    if variant:
+        values["variant"] = variant
     if fmt:
         values["format"] = fmt
     try:
@@ -43,11 +45,11 @@ def _padding(provider: Locations) -> int:
 
 @router.get("/{project}/{kind}/{name}")
 def resolve_location(
-    project: str, kind: str, name: str, step: str = "", instance: str | None = None,
-    format: str | None = None, version: str = "last", parent: str | None = None,
+    project: str, kind: str, name: str, step: str = "", task: str | None = None,
+    variant: str | None = None, format: str | None = None, version: str = "last", parent: str | None = None,
     provider: Locations = Depends(registry.locations),
 ) -> dict:
-    ref, traits = _args(project, kind, name, parent, step, instance, format)
+    ref, traits = _args(project, kind, name, parent, step, task, variant, format)
     try:
         wanted = Version.parse(version)
     except ValueError as exc:
@@ -60,11 +62,11 @@ def resolve_location(
 
 @router.get("/{project}/{kind}/{name}/versions")
 def list_versions(
-    project: str, kind: str, name: str, step: str = "", instance: str | None = None,
-    format: str | None = None, parent: str | None = None,
+    project: str, kind: str, name: str, step: str = "", task: str | None = None,
+    variant: str | None = None, format: str | None = None, parent: str | None = None,
     provider: Locations = Depends(registry.locations),
 ) -> dict:
-    ref, traits = _args(project, kind, name, parent, step, instance, format)
+    ref, traits = _args(project, kind, name, parent, step, task, variant, format)
     pad = _padding(provider)
     return {"ref": wire.ref_json(ref), "traits": dict(traits.values),
             "versions": [wire.version_json(v, pad) for v in provider.list_versions(ref, traits)]}

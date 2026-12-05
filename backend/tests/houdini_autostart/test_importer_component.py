@@ -68,27 +68,27 @@ class ImporterComponent(unittest.TestCase):
         self.addCleanup(env.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.project = Path(self._tmp.name) / "PROJ"
+        self.project = Path(self._tmp.name) / "proj"
         self.project.mkdir()
         tokens = naming_tokens.build_default_tokens()
-        tokens["NAME"]["UTAH"] = "assets/chara/UTAH"
-        tokens["NAME"]["BOX"] = "assets/props/BOX"
+        tokens["name"]["utah"] = "char"
+        tokens["name"]["box"] = "props"
         tok.save_tokens(self.project, tokens)
-        base = "assets/chara/UTAH/extra"
+        base = "assets/char/utah/extra"
         for name in ("body", "hat", "low", "skin", "rig", "walk", "run"):
             _usd(self.project / base / f"{name}.usda", f"/{name.upper()}")
-        ca.create_component(self.project, "UTAH", ["GEO", "SHADING", "RIG", "ANIM"])
-        f = lambda fid, dept, **kw: {"id": fid, "department": dept, "source": "manual",   # noqa: E731
+        ca.create_component(self.project, "utah", ["geo", "shading", "rig", "anim"])
+        f = lambda fid, step, **kw: {"id": fid, "step": step, "source": "manual",   # noqa: E731
                                      "path": f"{base}/{fid}.usda", **kw}
-        ca.save_component(self.project, "UTAH", {"departments": ["GEO", "SHADING", "RIG", "ANIM"], "files": [
-            f("body", "GEO"), f("hat", "GEO"), f("low", "GEO", proxy_of=["body"], active=False),
-            f("skin", "SHADING", targets=["body", "hat"]), f("rig", "RIG"),
-            f("walk", "ANIM", targets=["rig"]), f("run", "ANIM", targets=["rig"]),
+        ca.save_component(self.project, "utah", {"steps": ["geo", "shading", "rig", "anim"], "files": [
+            f("body", "geo"), f("hat", "geo"), f("low", "geo", proxy_of=["body"], active=False),
+            f("skin", "shading", targets=["body", "hat"]), f("rig", "rig"),
+            f("walk", "anim", targets=["rig"]), f("run", "anim", targets=["rig"]),
         ]})
-        _usd(self.project / "assets/props/BOX/model/box.usda", "/BOX")
-        ca.create_component(self.project, "BOX", ["GEO"])
-        ca.save_component(self.project, "BOX", {"departments": ["GEO"], "files": [
-            {"id": "box", "department": "GEO", "source": "manual", "path": "assets/props/BOX/model/box.usda"}]})
+        _usd(self.project / "assets/props/box/model/box.usda", "/box")
+        ca.create_component(self.project, "box", ["geo"])
+        ca.save_component(self.project, "box", {"steps": ["geo"], "files": [
+            {"id": "box", "step": "geo", "source": "manual", "path": "assets/props/box/model/box.usda"}]})
 
         self.ns: dict = {}
         exec(flux_importer_hda._MODULE_FUNCTIONS, self.ns)
@@ -101,8 +101,13 @@ class ImporterComponent(unittest.TestCase):
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
         self.ns["_post"] = post
-        self.node = _Node(project="PROJ", source_mode="library", lib_item="component:UTAH", lib_version="LAST",
-                          prim_path="/assets/UTAH", comp_state="{}", comp_memory="{}", comp_key="")
+        self.node = _Node(project="proj", source_mode="library", lib_item="component:utah", lib_version="last",
+                          prim_path="/assets/utah", comp_state="{}", comp_memory="{}", comp_key="")
+
+    def _last_usda(self) -> Path:
+        """The component's last/ entry (one .usda) on the ADR 0097 layout."""
+        last = ca.component_dir(self.project, "utah") / "last"
+        return next(last.glob("*.usda"))
 
     def _state(self) -> dict:
         return json.loads(self.node.evalParm("comp_state"))
@@ -169,13 +174,13 @@ class ImporterComponent(unittest.TestCase):
     def test_toggles_are_remembered_per_component_and_never_saved(self) -> None:
         self.ns["_fill_component"](self.node)
         self._toggle("geo", "hat", False)
-        self.node.parm("lib_item").set("component:BOX")
+        self.node.parm("lib_item").set("component:box")
         self.ns["_fill_component"](self.node)
         self.assertEqual(self._state(), {"box": "on"})
-        self.node.parm("lib_item").set("component:UTAH")
+        self.node.parm("lib_item").set("component:utah")
         self.ns["_fill_component"](self.node)
         self.assertEqual(self._state()["hat"], "off")
-        recipe = ca.current_recipe(self.project, "UTAH")
+        recipe = ca.current_recipe(self.project, "utah")
         self.assertTrue(next(f for f in recipe["files"] if f["id"] == "hat")["active"])
 
     def test_a_decor_or_shot_clears_the_content(self) -> None:
@@ -188,9 +193,9 @@ class ImporterComponent(unittest.TestCase):
         self.ns["_fill_component"](self.node)
         self._toggle("geo", "hat", False)
         stage = Usd.Stage.CreateInMemory()
-        stage.DefinePrim("/assets/UTAH").GetReferences().AddReference(
-            str(self.project / "assets/chara/UTAH/usd/UTAH_LAST.usda"))
-        self.assertTrue(stage.GetPrimAtPath("/assets/UTAH/geo/render/hat").IsValid())
+        stage.DefinePrim("/assets/utah").GetReferences().AddReference(
+            str(self._last_usda()))
+        self.assertTrue(stage.GetPrimAtPath("/assets/utah/geo/render/hat").IsValid())
         warnings: list[str] = []
         node = self.node
 
@@ -207,8 +212,8 @@ class ImporterComponent(unittest.TestCase):
         hou = mock.MagicMock()
         hou.pwd.return_value = _Lop()
         exec(flux_importer_lop_hda.APPLY_COMPONENT, {"hou": hou})
-        self.assertFalse(stage.GetPrimAtPath("/assets/UTAH/geo/render/hat").IsValid())
-        self.assertTrue(stage.GetPrimAtPath("/assets/UTAH/geo/render/body").IsValid())
+        self.assertFalse(stage.GetPrimAtPath("/assets/utah/geo/render/hat").IsValid())
+        self.assertTrue(stage.GetPrimAtPath("/assets/utah/geo/render/body").IsValid())
         self.assertEqual(warnings, [])
 
     def _apply(self, stage) -> None:
@@ -237,13 +242,13 @@ class ImporterComponent(unittest.TestCase):
         self._toggle("rig", "rig", False)
         self.assertTrue(self._state()["__no_rig__"])
         stage = Usd.Stage.CreateInMemory()
-        stage.DefinePrim("/assets/UTAH").GetReferences().AddReference(
-            str(self.project / "assets/chara/UTAH/usd/UTAH_LAST.usda"))
-        UsdSkel.Root.Define(stage, "/assets/UTAH/skel")
-        UsdSkel.Skeleton.Define(stage, "/assets/UTAH/skel/Skeleton")
+        stage.DefinePrim("/assets/utah").GetReferences().AddReference(
+            str(self._last_usda()))
+        UsdSkel.Root.Define(stage, "/assets/utah/skel")
+        UsdSkel.Skeleton.Define(stage, "/assets/utah/skel/Skeleton")
         self._apply(stage)
-        self.assertFalse(stage.GetPrimAtPath("/assets/UTAH/skel/Skeleton").IsActive())
-        self.assertTrue(stage.GetPrimAtPath("/assets/UTAH/geo/render/body").IsValid())
+        self.assertFalse(stage.GetPrimAtPath("/assets/utah/skel/Skeleton").IsActive())
+        self.assertTrue(stage.GetPrimAtPath("/assets/utah/geo/render/body").IsValid())
         self._toggle("rig", "rig", True)
         self.assertNotIn("__no_rig__", self._state())
 
@@ -252,8 +257,8 @@ class ImporterComponent(unittest.TestCase):
         self.ns["_fill_component"](self.node)
         n = self.node.evalParm("dept_count")
         labels = [self.node.evalParm(f"dept_label{i}") for i in range(1, n + 1)]
-        self.assertEqual(sorted(labels), ["ANIM", "LOOK", "MODEL", "RIG"])
-        row = labels.index("RIG") + 1
+        self.assertEqual(sorted(labels), ["anim", "look", "model", "rig"])
+        row = labels.index("rig") + 1
         path = self.node.evalParm(f"dept_file{row}")
         self.assertTrue(Path(path).is_file())
         # default: reference under prim_path
@@ -266,19 +271,19 @@ class ImporterComponent(unittest.TestCase):
             self.assertEqual((self.node.evalParm(f"dept_ref{row}"), self.node.evalParm(f"dept_rtype{row}"),
                               self.node.evalParm(f"dept_sub{row}")), expected, arc)
         # A sublayered department is defined under its own root and gets the selections.
-        model = labels.index("MODEL") + 1
+        model = labels.index("model") + 1
         stage = Usd.Stage.CreateInMemory()
         stage.GetRootLayer().subLayerPaths.append(self.node.evalParm(f"dept_file{model}"))
-        self.assertFalse(stage.GetPrimAtPath("/UTAH").IsDefined())
+        self.assertFalse(stage.GetPrimAtPath("/utah").IsDefined())
         self.ns["on_component_toggle"](self.node)
         self._apply(stage)
-        self.assertTrue(stage.GetPrimAtPath("/UTAH").IsDefined())
-        self.assertTrue(any(p.IsA(UsdGeom.Mesh) for p in Usd.PrimRange(stage.GetPrimAtPath("/UTAH"))))
+        self.assertTrue(stage.GetPrimAtPath("/utah").IsDefined())
+        self.assertTrue(any(p.IsA(UsdGeom.Mesh) for p in Usd.PrimRange(stage.GetPrimAtPath("/utah"))))
         # The choice is remembered per component, like the toggles.
-        self.node.parm("lib_item").set("component:BOX")
+        self.node.parm("lib_item").set("component:box")
         self.ns["_fill_component"](self.node)
         self.assertEqual(self.node.evalParm("dept_count"), 1)
-        self.node.parm("lib_item").set("component:UTAH")
+        self.node.parm("lib_item").set("component:utah")
         self.ns["_fill_component"](self.node)
         self.assertEqual(self.node.evalParm(f"dept_arc{row}"), 3)       # "off"
         # A shot or a decor: no rows.

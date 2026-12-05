@@ -681,10 +681,10 @@ export function Sidebar({ dccStatus }: Props) {
     const linked = presets.filter(p => p.soft === soft && p.file)
     const groups = new Map<string, Preset[]>()
     for (const p of linked) {
-      const key = (p.task ?? '').toUpperCase() || 'DEFAULT'
+      const key = p.task || 'default'
       groups.set(key, [...(groups.get(key) ?? []), p])
     }
-    const tasks = [...groups.keys()].filter(k => k !== 'DEFAULT').sort()
+    const tasks = [...groups.keys()].filter(k => k !== 'default').sort()
     const presetItem = (p: Preset) => (
       <Menu.Item key={p.id} className="launcher-menu-item" title={p.file ?? ''} onSelect={() => void runNewScene(soft, p)}>
         <FilePlus2 size={13} />{p.name}
@@ -710,7 +710,7 @@ export function Sidebar({ dccStatus }: Props) {
         <Menu.Portal>
           <Menu.SubContent className="launcher-menu" sideOffset={4} collisionPadding={10}>
             <Menu.Item className="launcher-menu-item" onSelect={() => void runNewScene(soft, null)}><Play size={13} />Scène vide</Menu.Item>
-            {(groups.get('DEFAULT') ?? []).map(presetItem)}
+            {(groups.get('default') ?? []).map(presetItem)}
             {tasks.map(task => (
               <Menu.Sub key={task}>
                 <Menu.SubTrigger className="launcher-menu-item"><span className="launcher-menu-token">{task}</span><span style={{ flex: 1 }} /><ChevronRight size={12} /></Menu.SubTrigger>

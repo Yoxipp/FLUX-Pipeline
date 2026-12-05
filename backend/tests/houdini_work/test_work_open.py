@@ -32,7 +32,7 @@ class FakeClient:
 
 
 class PickAndSend(unittest.TestCase):
-    PATH = "C:/P/shot/SEQ010/SH020/cfx/work/houdini/CFX/w002.hip"
+    PATH = "C:/P/shot/seq010/sh020/cfx/work/houdini/CFX/w002.hip"
 
     def _open(self, states, scheduled=True):
         sent, launched = [], []
@@ -80,7 +80,7 @@ class Routes(unittest.TestCase):
         self.project.mkdir()
         bundled = root / "bundled"
         bundled.mkdir()
-        (bundled / "DEFAULT_SOP.hip").write_bytes(b"sop")
+        (bundled / "default_sop.hip").write_bytes(b"sop")
         for patcher in (mock.patch("core.paths.get_project_path", return_value=self.project),
                         mock.patch.object(ws, "BUNDLED_TEMPLATES", bundled)):
             patcher.start()
@@ -88,7 +88,7 @@ class Routes(unittest.TestCase):
         app = FastAPI()
         app.include_router(houdini_work.router, prefix="/dcc/houdini/work")
         self.client = TestClient(app)
-        self.ref = {"project": "PROJ", "seq": "SEQ010", "shot": "SH020", "task": "CFX"}
+        self.ref = {"project": "PROJ", "seq": "seq010", "shot": "sh020", "task": "cfx"}
 
     def test_open_starts_the_task_then_hands_the_scene_to_houdini(self) -> None:
         calls = []
@@ -96,7 +96,7 @@ class Routes(unittest.TestCase):
                                side_effect=lambda hip: calls.append(hip) or {"ok": True, "mode": "sent", "port": 1, "hip": hip}):
             got = self.client.post("/dcc/houdini/work/open", json=self.ref).json()
         self.assertEqual((got["mode"], got["version"], got["created_template"]), ("sent", "w000", True))
-        self.assertTrue(calls[0].endswith("/CFX/w000.hip"))
+        self.assertTrue(calls[0].endswith("/cfx/w000.hip"))
         manifest = json.loads(Path(calls[0]).with_suffix(".json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["project"], "PROJ")
 

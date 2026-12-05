@@ -1,4 +1,4 @@
-# test_stale_save.py - a window holding a stale Production cannot overwrite a task status
+# test_stale_save.py - a window holding a stale Production cannot overwrite a step status
 # set meanwhile (Discord button): optimistic concurrency, JSON and SQLite backends.
 
 from __future__ import annotations
@@ -18,18 +18,18 @@ from features.notify import dm_actions
 from features.production import production_store as store
 from routers import production as router
 
-PROJECT = "PROJ"
+PROJECT = "proj"
 
 
 def _production() -> dict:
-    return {"sequences": [{"id": "q_1", "name": "SQ010"}],
-            "shots": [{"id": "s_1", "seq_id": "q_1", "name": "SH010",
-                       "task_details": {"ANIM": {"assignee": "LEA", "status": "WFA"}}}],
+    return {"sequences": [{"id": "q_1", "name": "010"}],
+            "shots": [{"id": "s_1", "seq_id": "q_1", "name": "0010",
+                       "step_details": {"anim": {"assignee": "LEA", "status": "WFA"}}}],
             "assets": []}
 
 
 def _status(doc: dict) -> str:
-    return doc["shots"][0]["task_details"]["ANIM"]["status"]
+    return doc["shots"][0]["step_details"]["anim"]["status"]
 
 
 class _StaleSave:
@@ -66,7 +66,7 @@ class _StaleSave:
 
     def test_stale_view_cannot_overwrite_a_discord_status(self):
         view, base = self.load_view()
-        dm_actions._task(PROJECT, "LEA", "ok", "s_1", "ANIM", "")
+        dm_actions._task(PROJECT, "LEA", "ok", "s_1", "anim", "")
         view["shots"][0]["notes"] = "edit from the stale window"
         with self.assertRaises(HTTPException) as ctx:
             self.put(view, base)
@@ -91,7 +91,7 @@ class _StaleSave:
 
     def test_reload_after_409_saves(self):
         view, base = self.load_view()
-        dm_actions._task(PROJECT, "LEA", "no", "s_1", "ANIM", "")
+        dm_actions._task(PROJECT, "LEA", "no", "s_1", "anim", "")
         with self.assertRaises(HTTPException):
             self.put(view, base)
         view, base = self.load_view()
@@ -100,12 +100,12 @@ class _StaleSave:
 
     def test_get_keeps_a_status_set_during_the_disk_scan(self):
         def scan(*_args):
-            dm_actions._task(PROJECT, "LEA", "ok", "s_1", "ANIM", "")
+            dm_actions._task(PROJECT, "LEA", "ok", "s_1", "anim", "")
             return []
 
         def reconcile(production, *_args):       # reconcile adds an entity: GET must persist
             if not production["assets"]:
-                production["assets"].append({"id": "a_1", "class": "CHAR", "name": "BOB", "tasks": []})
+                production["assets"].append({"id": "a_1", "type": "char", "name": "bob", "steps": []})
             return production, {}, []
 
         with mock.patch.object(router, "get_all_events", return_value=[]), \

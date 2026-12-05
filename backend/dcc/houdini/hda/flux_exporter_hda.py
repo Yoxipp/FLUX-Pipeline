@@ -1,5 +1,5 @@
 """
-FLUX - Houdini "FLUX Export" HDA: publish what is wired into it to FLUX (vNNN + LAST).
+FLUX - Houdini "FLUX Export" HDA: publish what is wired into it to FLUX (vNNN + last).
 
 One node type name, three contexts (2026-09-25: "il doit pouvoir etre pose autant
 dans le stage que obj ou autre") :
@@ -14,8 +14,13 @@ Houdini bridge (same path as the Publisher: dcc/houdini/houdini_export.publish_h
 Before 2026-09-25 the backend served none of the /dcc/houdini/exporter/* routes this HDA
 calls, so every node showed "FLUX offline" even with the bridge green.
 
+The publish target is an ADR 0097 entity, the same menus as FLUX Import: kind asset
+(type + name) or shot ([ep] + seq + shot), then step / task / variant. FLUX builds the
+file name (GET /dcc/houdini/exporter/filename), the HDA never assembles one.
+
 The HDA holds a small bootstrap that fetches the real module from
-GET /dcc/houdini/exporter/module, so a fix to MODULE_FUNCTIONS needs no HDA rebuild.
+GET /dcc/houdini/exporter/module, so a fix to MODULE_FUNCTIONS needs no HDA rebuild
+(a parm change does).
 """
 
 from __future__ import annotations
@@ -53,7 +58,8 @@ try:
     _load()
 except Exception:
     def _dead_menu(*a, **kw): return ["", "FLUX injoignable"]
-    for _n in ("menu_project", "menu_class", "menu_type", "menu_name", "menu_instance", "menu_format"):
+    for _n in ("menu_project", "menu_type", "menu_name", "menu_ep", "menu_seq", "menu_shot",
+               "menu_step", "menu_task", "menu_variant", "menu_format"):
         globals()[_n] = _dead_menu
     def export_geo(node):
         try:
@@ -66,6 +72,7 @@ except Exception:
     def on_created(node): pass
     def on_loaded(node): pass
     def on_change(node): pass
+    def on_kind_change(node): pass
 '''
 
 # Served by GET /dcc/houdini/exporter/module, exec()'d by the bootstrap (runs inside Houdini).
@@ -154,52 +161,89 @@ def menu_project(node):
     p = _projects()
     return _flat(p) if p else ["", "FLUX injoignable ou aucun projet"]
 
-def menu_class(node):
-    keys = sorted(_tokens(node).get("CLASS", {}).keys())
-    return _flat(keys) if keys else ["", "choisis un projet"]
+# ADR 0097 entity, same menus as FLUX Import.
+ENTITY_PARMS = ("type", "name", "ep", "seq", "shot", "step", "task", "variant")
 
-_DEFAULT_TYPES = ["GEO", "SCULPT", "BLOCK", "TOPO", "TEX", "LDEV", "FUR", "HAIR", "GROOM",
-                  "SK", "WGHT", "RIG", "CLOTH", "MUSCLE", "FX", "GBL"]
+def _is_shot(node):
+    p = node.parm("flux_kind")
+    return p is not None and p.evalAsString() == "shot"
+
+def _entity(node):
+    """flux_<key> values of the kind shown; the other kind's slots are sent empty."""
+    hidden = ("type", "name") if _is_shot(node) else ("ep", "seq", "shot")
+    return {k: ("" if k in hidden else _pval(node, "flux_" + k)) for k in ENTITY_PARMS}
+
+def _or_empty(keys, empty="choisis un projet"):
+    return _flat(keys) if keys else ["", empty]
 
 def menu_type(node):
-    keys = list(_tokens(node).get("TYPE", {}).keys())
-    return _flat(sorted(set(keys + _DEFAULT_TYPES)))
+    return _or_empty(list(_tokens(node).get("type") or []))
 
 def menu_name(node):
-    toks = _tokens(node)
-    names = toks.get("NAME", {})
-    cls = _pval(node, "flux_class").upper()
-    if cls and cls in toks.get("CLASS", {}):
-        prefix = str(toks["CLASS"][cls]).rstrip("/")
-        filtered = sorted(k for k, v in names.items() if str(v).startswith(prefix))
-        if filtered:
-            return _flat(filtered)
-    keys = sorted(names.keys())
-    return _flat(keys) if keys else ["", "choisis un projet"]
+    names = _tokens(node).get("name") or {}
+    typ = _pval(node, "flux_type")
+    return _or_empty(sorted(n for n, t in names.items() if not typ or t == typ))
 
-def menu_instance(node):
-    inst = sorted(_tokens(node).get("INSTANCE", {}).keys())
-    if "null" not in inst:
-        inst = ["null"] + inst
-    return _flat(inst)
+def menu_ep(node):
+    return ["", "(aucun)"] + _flat(list(_tokens(node).get("ep") or []))
+
+def menu_seq(node):
+    seqs = _tokens(node).get("seq") or {}
+    ep = _pval(node, "flux_ep")
+    return _or_empty(sorted(q for q, e in seqs.items() if not ep or (e or "") == ep))
+
+def menu_shot(node):
+    seq = _pval(node, "flux_seq")
+    keys = (_tokens(node).get("shot") or {}).keys()
+    return _or_empty(sorted(k.split("/", 1)[1] for k in keys if "/" in k and k.split("/", 1)[0] == seq))
+
+def menu_step(node):
+    return _or_empty(list(_tokens(node).get("step_shot" if _is_shot(node) else "step") or []))
+
+def menu_task(node):
+    tasks = (_tokens(node).get("tasks") or {}).get("shot" if _is_shot(node) else "asset") or {}
+    return _or_empty(tasks.get(_pval(node, "flux_step")) or [], "choisis un step")
+
+def menu_variant(node):
+    """main first, then the variants already published (a new one can be typed)."""
+    project = _pval(node, "project")
+    query = {k: v for k, v in _entity(node).items() if k != "variant"}
+    def fetch():
+        r = _get("/dcc/houdini/importer/variants", project=project, **query)
+        return r.get("variants") or [], not r.get("_offline")
+    found = _cached("variants:" + ":".join([project] + list(query.values())), fetch) if project else []
+    return _flat(["main"] + [v for v in found if v != "main"])
 
 _FORMATS = __FORMATS__
 
 def menu_format(node):
     return _flat(_FORMATS.get(_context(node), _FORMATS["Sop"]))
 
-def _filename(node):
-    cls, typ, name = _pval(node, "flux_class"), _pval(node, "flux_type"), _pval(node, "flux_name")
-    if not (cls and typ and name):
-        return ""
-    return "%s_%s_%s_%s" % (cls.upper(), typ.upper(), name.upper(), (_pval(node, "flux_instance") or "null"))
+def _base(node):
+    """Publish base name built by FLUX ("" + the reason when a slot is missing)."""
+    project = _pval(node, "project")
+    if not project:
+        return "", "Choisis un projet"
+    r = _get("/dcc/houdini/exporter/filename", project=project, **_entity(node))
+    if r.get("_offline"):
+        return "", "FLUX injoignable"
+    return r.get("base") or "", r.get("error") or ""
 
 def on_change(node):
-    base = _filename(node)
+    base, why = _base(node)
     fmt = _pval(node, "flux_format")
     p = node.parm("preview")
     if p is not None:
-        p.set((base + "_vNNN." + fmt) if base else "")
+        p.set((base + "_vNNN." + fmt) if base else why)
+
+def on_kind_change(node):
+    """Asset <-> shot: steps differ, so step / task fall back to the first offered."""
+    for name, menu in (("flux_step", menu_step), ("flux_task", menu_task)):
+        p = node.parm(name)
+        offered = menu(node)[::2]
+        if p is not None and p.eval() not in offered:
+            p.set(offered[0] if offered else "")
+    on_change(node)
 
 def _source(node):
     """What FLUX exports: this node (SOP / LOP, a pass-through) or the picked object."""
@@ -212,19 +256,17 @@ _busy = set()
 
 def export_geo(node):
     project = _pval(node, "project")
-    base = _filename(node)
     fmt = _pval(node, "flux_format")
-    if not project:
-        _status(node, "Choisis un projet"); return
+    base, why = _base(node)
     if not base:
-        _status(node, "Choisis Classe, Type et Nom"); return
+        _status(node, why or "Entite incomplete"); return
     src = _source(node)
     if not src:
         _status(node, "Choisis l'objet a exporter"); return
     if node.path() in _busy:
         _status(node, "Publication deja en cours"); return
     payload = {
-        "project": project, "filename": base, "format": fmt, "source_path": src,
+        "project": project, **_entity(node), "format": fmt, "source_path": src,
         "description": _pval(node, "description"),
     }
     try:
@@ -357,10 +399,23 @@ def _menu(name, label, default, fn, help_txt):
 
 _ptg = hou.ParmTemplateGroup()
 _ptg.append(_menu("project", "Projet", "", "menu_project", "Projet FLUX"))
-_ptg.append(_menu("flux_class", "Classe", "CHAR", "menu_class", "Token CLASS (CHAR, PROPS, ENV...)"))
-_ptg.append(_menu("flux_type", "Type", "GEO", "menu_type", "Token TYPE : le departement publie"))
-_ptg.append(_menu("flux_name", "Nom", "", "menu_name", "Token NAME de l'asset"))
-_ptg.append(_menu("flux_instance", "Instance", "null", "menu_instance", "Token INSTANCE"))
+_ptg.append(hou.MenuParmTemplate(
+    "flux_kind", "Entite", ("asset", "shot"), menu_labels=("Asset", "Shot"), default_value=0,
+    script_callback="hou.phm().on_kind_change(kwargs['node'])",
+    script_callback_language=_PY, help="Asset (type + name) or shot ([ep] + seq + shot)"))
+
+def _kind_only(t, kind):
+    t.setConditional(hou.parmCondType.HideWhen, "{{ flux_kind != " + kind + " }}")
+    return t
+
+_ptg.append(_kind_only(_menu("flux_type", "Type", "", "menu_type", "Asset type (char, prop, set...)"), "asset"))
+_ptg.append(_kind_only(_menu("flux_name", "Nom", "", "menu_name", "Asset name of that type"), "asset"))
+_ptg.append(_kind_only(_menu("flux_ep", "Episode", "", "menu_ep", "Episode (empty when the project has none)"), "shot"))
+_ptg.append(_kind_only(_menu("flux_seq", "Sequence", "", "menu_seq", "Sequence number (010)"), "shot"))
+_ptg.append(_kind_only(_menu("flux_shot", "Shot", "", "menu_shot", "Shot number of the sequence (0010)"), "shot"))
+_ptg.append(_menu("flux_step", "Step", "", "menu_step", "Step published (modeling, rig, anim...)"))
+_ptg.append(_menu("flux_task", "Task", "", "menu_task", "Task of the step"))
+_ptg.append(_menu("flux_variant", "Variant", "main", "menu_variant", "Variant folder (main, or a new one typed here)"))
 _ptg.append(_menu("flux_format", "Format", {formats[0]!r}, "menu_format", "Format du fichier publie"))
 {source_parm}_ptg.append(hou.SeparatorParmTemplate("sep_anim"))
 _anim = hou.ToggleParmTemplate("anim", "Animation", default_value=False,
@@ -380,7 +435,7 @@ _ptg.append(_prev)
 _ptg.append(hou.ButtonParmTemplate("btn_export", "Publier dans FLUX",
                                    script_callback="hou.phm().export_geo(kwargs['node'])",
                                    script_callback_language=_PY,
-                                   help="Publie une nouvelle version (vNNN) et met a jour LAST"))
+                                   help="Publie une nouvelle version (vNNN) et met a jour last"))
 _ptg.append(hou.StringParmTemplate("status_msg", "Statut", 1, default_value=("",)))
 
 {container}

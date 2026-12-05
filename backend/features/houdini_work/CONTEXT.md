@@ -3,9 +3,8 @@
 > Decision : ADR 0051 puis ADR 0090 (un travail = une scene `.hip`).
 
 FLUX Work (travail Houdini versionne par tache). `work_store.py` (fonctions pures sur disque) :
-* `work_dir(project, seq, shot, task)` : dossier departement du token `TYPE_SHOT` + `work/houdini/<TASK>/`. Template sans
-  `{shot}` (LIGHT = `lighting/{seq}` d'un projet d'avant ADR 0055) : le shot est ajoute. `shot` vide = tache de sequence,
-  template sans le niveau shot (`shot/<SEQ>/lighting/work/houdini/LIGHT`).
+* `work_dir(project, seq, shot, task)` : `shots/[{ep}/]{seq}/[{shot}/]work/houdini/{step}` (ADR 0097, 2026-11-30) ;
+  *task* = un step de plan (fx, cfx, light, render) ; `shot` vide = travail de sequence.
 * Versions `wNNN.json` + `wNNN.hip|.hiplc|.hipnc` (w000 = template ; extension selon la licence qui a sauve,
   `hip_ext_for_license`). `reserve_version` prend le numero par creation exclusive (`O_EXCL`, etat `writing`), jamais
   reutilise, et donne le chemin `hip` ; `commit_version` exige la scene sur disque (pas de hash : deux saves identiques
@@ -16,9 +15,9 @@ FLUX Work (travail Houdini versionne par tache). `work_store.py` (fonctions pure
 * `identify(path)` : tache d'une scene ouverte `.../wNNN.<ext>` depuis son manifeste (None = scene libre).
 * `lock.json` indicatif : `take_lock` (refus si tenu par un autre, `force` = reprise tracee `taken_from`),
   `release_lock` (seul le detenteur). `task_status` : versions, `latest`, `read_only`, `diverged` (`based_on` != derniere).
-* Templates : `template_hip` (projet `template/houdini_work/<TASK>.hip*` > FLUX `<TASK>.hip` > FLUX
-  `DEFAULT_SOP.hip` / `DEFAULT_LOP.hip` selon `TASK_CATEGORY`). FLUX livre `resources/scenes/houdini/work/`
-  (`RENDER.hip`, `DEFAULT_SOP.hip`, `DEFAULT_LOP.hip`), construits par `dcc/houdini/work_template_build.py` (hython).
+* Templates : `template_hip` (projet `template/houdini_work/<step>.hip*` > FLUX `<step>.hip` > FLUX
+  `default_sop.hip` / `default_lop.hip` selon `TASK_CATEGORY`). FLUX livre `resources/scenes/houdini/work/`
+  (`render.hip`, `default_sop.hip`, `default_lop.hip`, noms de nodes en minuscules), construits par `dcc/houdini/work_template_build.py` (hython).
 
 Les manifestes vivent avec les scenes dans le dossier de travail (comme les fichiers publies), pas dans le
 MetadataRepository : ils decrivent des octets ecrits par Houdini (ADR 0005).

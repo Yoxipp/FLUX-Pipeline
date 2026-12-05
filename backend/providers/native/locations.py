@@ -1,36 +1,33 @@
 # Native Locations provider: entity ref + traits -> published file, read side only.
 #
-# Traits: "step" (required, key "step:GEO" or bare "GEO"), "instance" (default "null"),
-# "format" (extension without dot, optional: without it the first format found wins,
-# like publish_layout.find_last_file). The folder and base name are the ones a publish
-# of that entity would use: the FLUX filename is composed with flux_naming.naming and
-# resolved by publish_core.resolve_publish_path, which only reads tokens.json.
+# Traits (ADR 0097): "step" (required, key "step:geo" or bare "geo"), "task" (default:
+# the step's default task in tokens.json), "variant" (default "main"), "format" (extension
+# without dot, optional: without it the first format found wins, like
+# publish_layout.find_last_file). The folder and base name are the ones a publish of that
+# entity uses: the FLUX filename is composed with flux_naming and resolved by
+# publish_core.resolve_publish_path ({variant} folder holding vNNN/ and last/).
+# An asset's type comes from tokens.json (name -> type), a shot's episode from its seq.
 
 from __future__ import annotations
 
-import re
-
 from flux_contracts import LAST, EntityRef, Location, Traits, Version, split_key
 
-from core.constants import DEFAULT_INSTANCE, DEFAULT_PADDING
 from core.paths import get_project_path
-from flux_naming import naming as nv
-from features.production import production_store
+from core.tokens_store import load_tokens
+from flux_naming import tokens as tk
+from flux_naming.constants import DEFAULT_PADDING, DEFAULT_VARIANT
+from flux_naming.naming import build_filename, format_token, get_base_name
 from features.publisher import last_pointer as lp
 from features.publisher import publish_layout as pl
 from features.publisher.publish_core import resolve_publish_path
 
-from .entities import ASSET, SHOT, _find
-
-_VERSION_SUFFIX = re.compile(r"_[vV](\d+)$")
+from .entities import ASSET, SHOT
 
 
-def _step(traits: Traits) -> str | None:
-    raw = traits.get("step")
-    if not raw:
-        return None
+def _trait(traits: Traits, name: str) -> str:
+    raw = traits.get(name) or ""
     value = split_key(raw)[1] if ":" in raw else raw
-    return value.upper()
+    return format_token(value)
 
 
 class NativeLocations:
@@ -44,7 +41,7 @@ class NativeLocations:
         if target is None:
             return None
         folder, base = target
-        fmt = (traits.get("format") or "").lstrip(".").lower() or None
+        fmt = _fmt(traits)
         if version.is_last:
             return self._resolve_last(ref, traits, folder, base, fmt)
         path = self._version_file(folder, base, version, fmt)
@@ -57,45 +54,44 @@ class NativeLocations:
         if target is None:
             return []
         folder, base = target
-        fmt = (traits.get("format") or "").lstrip(".").lower() or None
-        numbers = set(_version_folders(folder, base, fmt))
-        for path in pl.published_files(folder, base):
-            stem, ext, _role = lp.parse_published_name(path.name)
-            if fmt and ext.lstrip(".").lower() != fmt:
-                continue
-            match = _VERSION_SUFFIX.search(stem)
-            if match:
-                numbers.add(int(match.group(1)))
-        return [Version(n) for n in sorted(numbers) if n >= 1]
+        fmt = _fmt(traits)
+        found = [n for n, d in pl.version_dirs(folder) if n >= 1 and _holds(d, base, n, fmt, self.padding)]
+        return [Version(n) for n in found]
 
     # ── internals ─────────────────────────────────────────────────────────────
 
     def _target(self, ref: EntityRef, traits: Traits):
-        """(dest folder, base name) a publish of *ref* + *traits* uses, None if unknown."""
-        step = _step(traits)
-        if step is None:
+        """({variant} folder, base name) a publish of *ref* + *traits* uses, None if unknown."""
+        step = _trait(traits, "step")
+        if not step:
             return None
-        instance = traits.get("instance") or DEFAULT_INSTANCE
+        root = get_project_path(ref.project)
+        tokens = load_tokens(root)
+        entity = {"project": format_token(root.name), "step": step,
+                  "variant": _trait(traits, "variant") or DEFAULT_VARIANT}
+        name = format_token(ref.name)
         if ref.kind == ASSET:
-            raw = _find(production_store.load_production(ref.project), ref)
-            if raw is None or not raw.get("class"):
+            type_ = tk.type_of_name(tokens, name)
+            if not type_:
                 return None
-            # Instance keeps its case ("null"), like the publisher names it.
-            filename = "_".join([nv.format_token(raw["class"]), nv.format_token(step),
-                                 nv.format_token(ref.name), instance]) + ".x"
+            entity.update(type=type_, name=name)
+            is_shot = False
         elif ref.kind == SHOT and ref.parent is not None:
-            filename = nv.build_shot_filename(ref.parent.name, ref.name, step, instance,
-                                              extension="x")
+            seq = format_token(ref.parent.name)
+            entity.update(seq=seq, shot=name, ep=tk.ep_of_seq(tokens, seq), is_shot=True)
+            is_shot = True
         else:
             return None
-        folder = resolve_publish_path(get_project_path(ref.project), filename)
+        entity["task"] = _trait(traits, "task") or tk.default_task(tokens, step, is_shot)
+        filename = build_filename(entity, "x")
+        folder = resolve_publish_path(root, filename)
         if folder is None:
             return None
-        return folder, nv.get_base_name(filename)
+        return folder, get_base_name(filename)
 
     @staticmethod
     def _resolve_last(ref, traits, folder, base, fmt) -> Location | None:
-        # Flat LAST (pointer layer, .link or copy) first: it records its vNNN.
+        # last/<base>_last.<ext> (pointer layer, .link or copy) records its vNNN.
         exts = [f".{fmt}"] if fmt else pl.last_extensions(folder, base)
         for ext in exts:
             info = lp.read_last(folder, base, ext)
@@ -106,58 +102,38 @@ class NativeLocations:
                 except ValueError:
                     version = LAST
                 return Location(ref, traits, str(info["target"]), version)
-        # Older layouts: the file is found, its version is not recorded.
-        path = pl.find_last_file(folder, base, fmt)
-        return Location(ref, traits, str(path), LAST) if path is not None else None
+        return None
 
     def _version_file(self, folder, base, version: Version, fmt):
+        """vNNN/<base>_vNNN.<ext> (the format asked, else the first one), else the
+        version folder itself when it holds a frame sequence."""
         label = version.label(self.padding)
-        path = pl.find_version_file(folder, base, label)
-        if path is not None and path.is_file():
-            if fmt is None or lp.full_ext(path.name).lstrip(".").lower() == fmt:
-                return path
-        if fmt is not None:
-            # find_version_file returns the first format; look for the asked one explicitly.
-            for d in (pl.format_dir(folder, fmt), pl.versions_dir(folder), folder):
-                cand = d / f"{base}_{label}.{fmt}"
-                if cand.is_file():
-                    return cand
-        return _in_version_folder(folder, base, version.number, fmt)
-
-
-def _version_folders(folder, base: str, fmt: str | None) -> dict[int, object]:
-    """Version folders <base>_vNNN/ (USD layer publishes, frame sequences) by number.
-
-    With *fmt*, only folders holding a file of that extension count (an empty folder
-    counts, like publish_layout.highest_sequence_version).
-    """
-    found: dict[int, object] = {}
-    if not folder.is_dir():
-        return found
-    rx = re.compile(re.escape(base) + r"_v(\d+)$", re.IGNORECASE)
-    for d in folder.iterdir():
-        match = rx.match(d.name)
-        if not match or not d.is_dir():
-            continue
-        if fmt is not None:
-            names = [p.name.lower() for p in d.iterdir()]
-            if names and not any(n.endswith(f".{fmt}") for n in names):
-                continue
-        number = int(match.group(1))
-        if number >= 1:
-            found[number] = d
-    return found
-
-
-def _in_version_folder(folder, base: str, number: int, fmt: str | None):
-    """File to load in version folder *number*: <base>.<ext> for a layer publish (the
-    format asked, else the formats that have a LAST), else the folder itself (frames)."""
-    d = _version_folders(folder, base, fmt).get(number)
-    if d is None:
+        path = pl.find_version_file(folder, base, label, fmt)
+        if path is not None and not _is_frame(path.name, base, label):
+            return path
+        vdir = folder / label
+        if _holds(vdir, base, version.number, fmt, self.padding):
+            return vdir
         return None
-    exts = [f".{fmt}"] if fmt else pl.last_extensions(folder, base)
-    for ext in exts:
-        cand = d / f"{base}{ext}"
-        if cand.is_file():
-            return cand
-    return d
+
+
+def _fmt(traits: Traits) -> str | None:
+    return (traits.get("format") or "").lstrip(".").lower() or None
+
+
+def _is_frame(name: str, base: str, label: str) -> bool:
+    """<base>_vNNN.<frame>.<ext>: a frame of a sequence."""
+    rest = name[len(f"{base}_{label}."):].split(".")
+    return len(rest) >= 2 and rest[0].isdigit()
+
+
+def _holds(vdir, base: str, number: int, fmt: str | None, padding: int) -> bool:
+    """True when version folder *vdir* holds a published file of *base* (in *fmt*)."""
+    if not vdir.is_dir():
+        return False
+    stem = f"{base}_v{str(number).zfill(padding)}."
+    for p in vdir.iterdir():
+        if p.is_file() and pl.is_listed(p.name) and p.name.startswith(stem):
+            if fmt is None or lp.full_ext(p.name).lstrip(".").lower() == fmt:
+                return True
+    return False

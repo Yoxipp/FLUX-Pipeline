@@ -2,12 +2,12 @@
 #
 # Same flow as Painter (substance_painter/substance_export.py): FLUX tells the in-app
 # bridge to export into a temp dir, then ingests what was written under FLUX naming:
-#   - the maps of each graph -> <CLASS>_<TASK>_<NAME>_<MAP>[_<VARIANTE>], one publish
-#     per map (texture_publish.publish_maps, canonical tokens BCOL / NORM / ROUGH...),
-#     optionally conformed to .tx;
-#   - the cooked .sbsar      -> <CLASS>_<TASK>_<NAME>_SBSAR[_<VARIANTE>];
-#   - the source .sbs        -> <CLASS>_<TASK>_<NAME>_SBS[_<VARIANTE>].
-# Several graphs (or packages) in one publish: each gets its own name as variante so
+#   - the maps of each graph -> {project}_{type}_{name}_{step}_{map}_{variant}, one
+#     publish per map (texture_publish.publish_maps, canonical tokens bcol / norm /
+#     rough...), optionally conformed to .tx;
+#   - the cooked .sbsar      -> {project}_{type}_{name}_{step}_sbsar_{variant};
+#   - the source .sbs        -> {project}_{type}_{name}_{step}_sbs_{variant}.
+# Several graphs (or packages) in one publish: each gets its own name in its variant so
 # two materials never land on the same map.
 #
 # build_export_config / variant_for are pure and unit-tested; the bridge call and the
@@ -15,11 +15,12 @@
 
 from __future__ import annotations
 
-import re
 import tempfile
 from pathlib import Path
 
 from core.logger import get_logger
+from flux_naming.constants import DEFAULT_VARIANT
+from flux_naming.naming import format_token
 
 log = get_logger(__name__)
 
@@ -57,28 +58,20 @@ def build_export_config(
     }
 
 
-def _token(text: str) -> str:
-    return re.sub(r"[^A-Za-z0-9]", "", str(text)).upper()
-
-
-def variant_for(instance: str, item: str, several: bool) -> str:
-    """Variante of one graph / package: the artist's instance, plus the item's own
-    name when the publish holds several of them (two materials, two BCOL)."""
-    parts = []
-    inst = instance.strip()
-    if inst and inst.lower() != "null":
-        parts.append(_token(inst))
-    if several and _token(item):
-        parts.append(_token(item))
-    return "".join(parts)
+def variant_for(variant: str, item: str, several: bool) -> str:
+    """Variant of one graph / package: the artist's variant, plus the item's own name
+    when the publish holds several of them (two materials, two bcol). The default
+    variant gives way to the item name ("main" + "Rock_Mossy" -> "rockMossy")."""
+    variant = format_token(variant or "") or DEFAULT_VARIANT
+    if not (several and format_token(item)):
+        return variant
+    return format_token(item if variant == DEFAULT_VARIANT else f"{variant} {item}")
 
 
 def publish_designer(
     project: str,
-    class_tok: str,
-    task_tok: str,
-    name_tok: str,
-    instance: str = "null",
+    asset: dict,
+    variant: str = DEFAULT_VARIANT,
     graphs: list[dict] | None = None,
     file_format: str = "png",
     size: int | None = None,
@@ -103,7 +96,7 @@ def publish_designer(
     if not project_path.exists():
         return {"ok": False, "error": f"Projet introuvable : {project}"}
 
-    log.info("Designer publish: project=%s %s_%s_%s -> asking the bridge to export", project, class_tok, task_tok, name_tok)
+    log.info("Designer publish: project=%s %s -> asking the bridge to export", project, asset)
     export_dir = Path(tempfile.mkdtemp(prefix="flux_designer_"))
     config = build_export_config(export_dir, graphs, file_format, size, bit_depth, maps, sbsar, sbs)
     result = designer_client.export(config)
@@ -111,10 +104,9 @@ def publish_designer(
         log.warning("Designer export failed: %s", result.get("error"))
         return {"ok": False, "error": result.get("error", "Designer export failed")}
 
-    from dcc.texture_publish import convert_to_tx, publish_maps
+    from dcc.texture_publish import convert_to_tx, publish_maps, texture_target
     from features.publisher.publish_core import publish_file
 
-    prefix = [class_tok, task_tok, name_tok]
     warnings: list[str] = list(result.get("warnings") or [])
     published: list[str] = []
     tx_paths: list[str] = []
@@ -128,8 +120,8 @@ def publish_designer(
         if tx_only:
             files, tx_warns = convert_to_tx(files, "Designer")
             warnings.extend(f"{gdir.name} : {w}" for w in tx_warns)
-        variante = variant_for(instance, gdir.name, len(graph_dirs) > 1)
-        done, warns = publish_maps(files, project_path, project, prefix, variante, description, user, soft="designer")
+        done, warns = publish_maps(files, project_path, project, asset, variant_for(variant, gdir.name, len(graph_dirs) > 1),
+                                   description, user, soft="designer")
         published.extend(done)
         warnings.extend(f"{gdir.name} : {w}" for w in warns)
         if tx_only:
@@ -143,8 +135,7 @@ def publish_designer(
     for kind in (".sbsar", ".sbs"):
         of_kind = [p for p in pkg_files if p.suffix.lower() == kind]
         for f in of_kind:
-            variante = variant_for(instance, f.stem, len(of_kind) > 1)
-            target = "_".join([*prefix, kind[1:].upper(), *([variante] if variante else [])]).upper()
+            target = texture_target(project, asset, kind[1:], variant_for(variant, f.stem, len(of_kind) > 1))
             dest = publish_file(f, project_path, description, user, project, target, soft="designer")
             if dest is None:
                 warnings.append(f"{f.name} non publie (nom FLUX invalide ?)")

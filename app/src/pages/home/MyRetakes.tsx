@@ -1,9 +1,9 @@
 // MyRetakes.tsx - home page "Tes retakes": the comments marked as retake
-// (ProductionComment.kind === 'retake', TaskDetail) on a task / subtask assigned to the
-// current artist, whoever wrote it (2026-10-09: a retake you note yourself counts too). Source = the task_details comments
+// (ProductionComment.kind === 'retake', TaskDetail) on a step / task assigned to the
+// current artist, whoever wrote it (2026-10-09: a retake you note yourself counts too). Source = the step_details comments
 // of the production store, no second store. Newest first, the whole list scrolls; a click opens the task in
-// Production like "Tes tâches". A retake on a parent task (ANIM) also reaches the
-// artist assigned to one of its subtasks (ANIM|BLOCK), same as the activity "mine" logic.
+// Production like "Tes tâches". A retake on a step (anim) also reaches the artist
+// assigned to one of its tasks (anim|blocking), same as the activity "mine" logic.
 
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -19,35 +19,34 @@ export interface MyRetake {
   text:    string
   author:  string
   stamp:   string                 // "YYYY-MM-DD HH:MM"
-  label:   string                 // "SEQ0010 SHOT0020" or "CHAR HERO"
-  seq:     string                 // sequence name for a shot, class for an asset
+  label:   string                 // "010 0020" or "char hero"
+  seq:     string                 // sequence name for a shot, type for an asset
   name:    string
+  step:    string
   task:    string
-  subtask: string
 }
 
-/** Retake comments on the tasks / subtasks assigned to *username*, newest first. */
+/** Retake comments on the steps / tasks assigned to *username*, newest first. */
 export function myRetakes(state: ProductionState, username: string): MyRetake[] {
   const who = username.trim().toUpperCase()
   if (!who) return []
   const out: MyRetake[] = []
   const entities: (ProductionShot | ProductionAsset)[] = [...state.shots, ...state.assets]
   for (const entity of entities) {
-    const details = Object.entries(entity.task_details ?? {})
-    const mine = details.filter(([, d]) => assigneeIncludes(d.assignee, who)).map(([k]) => k.toUpperCase())
+    const details = Object.entries(entity.step_details ?? {})
+    const mine = details.filter(([, d]) => assigneeIncludes(d.assignee, who)).map(([k]) => k)
     if (!mine.length) continue
     const isShot = 'seq_id' in entity
-    const seq = isShot ? state.sequences.find(s => s.id === entity.seq_id)?.name ?? '' : entity.class
+    const seq = isShot ? state.sequences.find(s => s.id === entity.seq_id)?.name ?? '' : entity.type
     for (const [key, detail] of details) {
-      const upper = key.toUpperCase()
-      const [task, subtask = ''] = key.split('|')
-      const concerned = mine.includes(upper) || (!subtask && mine.some(k => k.startsWith(`${upper}|`)))
+      const [step, task = ''] = key.split('|')
+      const concerned = mine.includes(key) || (!task && mine.some(k => k.startsWith(`${key}|`)))
       if (!concerned) continue
       for (const c of detail.comments ?? []) {
         if (c.kind !== 'retake') continue
         out.push({
           id: c.id, text: c.text, author: c.author, stamp: `${c.date} ${(c.time ?? '').slice(0, 5)}`.trim(),
-          label: `${seq} ${entity.name}`.trim(), seq, name: entity.name, task, subtask,
+          label: `${seq} ${entity.name}`.trim(), seq, name: entity.name, step, task,
         })
       }
     }
@@ -74,18 +73,18 @@ export function MyRetakes({ project, username, prod }: { project: string | null 
         )}
         {project && retakes.map(r => {
           const read = readState.isRead(r.id)
-          const where = `${r.label} · ${r.task}${r.subtask ? ` · ${r.subtask}` : ''}`
+          const where = `${r.label} · ${r.step}${r.task ? ` · ${r.task}` : ''}`
           return (
             <div key={r.id} className="row" role="button" tabIndex={0}
               style={{ padding: '7px 14px', gap: 10, cursor: 'pointer', alignItems: 'flex-start', opacity: read ? 0.6 : 1 }}
               title={where}
-              onClick={() => navigate('/production', { state: { openFavorite: { project, class: r.seq, name: r.name, task: r.task, subtask: r.subtask || undefined } } })}
+              onClick={() => navigate('/production', { state: { openFavorite: { project, type: r.seq, name: r.name, step: r.step, task: r.task || undefined } } })}
               onKeyDown={e => { if (e.key === 'Enter') (e.currentTarget as HTMLElement).click() }}>
               <span className="tracking-status" data-status="RTK" style={{ flexShrink: 0, marginTop: 1 }}>RTK</span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 11, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   <span style={{ fontFamily: 'var(--mono)' }}>{r.label}</span>
-                  <span style={{ color: 'var(--ink-3)' }}> · {r.task}{r.subtask ? ` · ${r.subtask}` : ''}</span>
+                  <span style={{ color: 'var(--ink-3)' }}> · {r.task}{r.task ? ` · ${r.task}` : ''}</span>
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--ink-2)', marginTop: 2, lineHeight: 1.4, whiteSpace: 'pre-wrap',
                   display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', fontWeight: read ? 400 : 500 }}>

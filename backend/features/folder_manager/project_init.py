@@ -3,7 +3,7 @@
 # Responsibilities:
 #   - validate project name
 #   - create the standard folder tree under DOSSIER_PROJETS/<name>/
-#   - write tokens.json with default CLASS entries
+#   - write tokens.json with the default value lists (ADR 0097)
 #   - write project.json (project_id, units; ADR 0006)
 
 from __future__ import annotations
@@ -16,17 +16,16 @@ from core.paths import ensure_dir, get_projects_dir
 from flux_naming.naming import format_token, validate_token
 from features.folder_manager.project_config import ensure_project_config
 from core.tokens_store import save_tokens
+from flux_naming.constants import ASSETS_DIR, SHOTS_DIR
 from flux_naming.tokens import build_default_tokens
 
 log = get_logger(__name__)
 
 # Top-level directories created inside every new project
 _PROJECT_DIRS = (
-    "assets/chara",
-    "assets/props",
-    "assets/enviros",
-    "assets/fx_rig",
-    "shot",           # LIGHT, COMP and RENDER live in each shot (ADR 0055)
+    # assets/{type} for every default type, then shots/ (ADR 0097)
+    *(f"{ASSETS_DIR}/{t}" for t in build_default_tokens()["type"]),
+    SHOTS_DIR,
     "usd/assembly",
     # template/ holds the interchangeable Houdini lighting base scenes the
     # seq/shot generators read. Seeded below; the team can swap the files freely.
@@ -43,7 +42,7 @@ def create_project(project_name: str, projects_root: Path | None = None, *,
                    painter_presets: list[str] | None = None) -> Path:
     """Create a new project under *projects_root* (defaults to DOSSIER_PROJETS).
 
-    *project_name* is formatted automatically (uppercase, underscores, no accents).
+    *project_name* is formatted automatically (format_token: lowercase, no accents).
 
     Returns the project root Path.
     Raises FileExistsError if the project already exists.

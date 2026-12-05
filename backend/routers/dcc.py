@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 
-from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from core import config as _config
@@ -637,23 +637,34 @@ async def houdini_import_move_to_local(req: HoudiniMoveToLocalRequest) -> dict:
 
 
 class HoudiniFluxImporterCreateRequest(BaseModel):
-    project:       str = ""
-    flux_class:    str = ""
-    flux_type:     str = ""
-    flux_name:     str = ""
-    flux_instance: str = ""
-    flux_iter:     str = "LAST"
+    project:  str = ""
+    # ADR 0097 entity (path_to_tokens keys): type/name for an asset, [ep/]seq/shot for a shot.
+    type:     str = ""
+    name:     str = ""
+    ep:       str = ""
+    seq:      str = ""
+    shot:     str = ""
+    step:     str = ""
+    task:     str = ""
+    variant:  str = ""
+    version:  str = "last"
     # Exact project-relative path of the file the user selected in the folder
     # manager. Used to re-path a selected node with the file they actually picked
-    # (the token flow below resolves to a default format/iter and can pick a
-    # different category folder, e.g. .abc instead of the selected .obj).
-    rel_path:      str = ""
+    # (the token flow below resolves to a default format/version and can pick a
+    # different file, e.g. .abc instead of the selected .obj).
+    rel_path: str = ""
+
+
+def _entity_of(src) -> dict:
+    """ENTITY_KEYS values of a request model or a query namespace."""
+    from features.importer.importer_resolve import ENTITY_KEYS
+    return {k: getattr(src, k) for k in ENTITY_KEYS}
 
 
 @router.get("/load-targets")
 async def dcc_load_targets(project: str, rel_path: str) -> dict:
-    """V4: what "Ouvrir dans..." loads for a file (asset / decor / shot first, the
-    department layer second, old files refused). See features/importer/load_target.py."""
+    """What "Ouvrir dans..." loads for a file (asset / decor / shot first, the step
+    layer second). See features/importer/load_target.py."""
     from core.paths import get_project_path, is_subpath
     from features.importer.load_target import load_targets
 
@@ -685,7 +696,6 @@ async def houdini_import_lop(req: HoudiniLopImportRequest) -> dict:
     target = (pp / req.rel_path).resolve()
     if not pp.exists() or not is_subpath(target, pp.resolve()) or not target.is_file():
         raise HTTPException(status_code=404, detail=f"Fichier introuvable : {req.rel_path}")
-    _refuse_legacy(pp, target)
 
     file_value = str(target)
     from flux_actions.switch import portable_paths_enabled
@@ -717,27 +727,24 @@ async def houdini_importer_create_node(req: HoudiniFluxImporterCreateRequest) ->
     from features.importer.importer_resolve import resolve_import_path
     from features.importer.usd_probe import USD_EXTS
 
-    # Backend-side token → absolute path (fallback for when the HDA is absent).
+    # Backend-side entity → absolute path (fallback for when the HDA is absent).
+    entity = _entity_of(req)
     resolved_path = ""
-    if req.project and req.flux_class and req.flux_type and req.flux_name:
+    if req.project and req.step and ((req.type and req.name) or (req.seq and req.shot)):
         pp = get_project_path(req.project)
         if pp.exists():
-            r = resolve_import_path(
-                pp, req.flux_class, req.flux_type, req.flux_name,
-                req.flux_instance, req.flux_iter or "LAST",
-            )
+            r = resolve_import_path(pp, entity, req.version or "last")
             if r.get("ok"):
                 resolved_path = r.get("path") or ""
 
     # The exact file the user selected (project-relative → absolute). This is what
-    # a selected node should be re-pathed to — NOT the token-resolved path, which
-    # picks a default format/iter and can land in a different category folder.
+    # a selected node should be re-pathed to — NOT the entity-resolved path, which
+    # picks a default format/version and can land on another file.
     selected_file = ""
     if req.rel_path and req.project:
         pp = get_project_path(req.project)
         cand = pp / req.rel_path.replace("/", "\\")
         if cand.exists():
-            _refuse_legacy(pp, cand)
             selected_file = str(cand)
 
     # F2: store portable "$FLUX/..." tokens on the created / re-pathed node so the
@@ -835,9 +842,7 @@ async def houdini_importer_create_node(req: HoudiniFluxImporterCreateRequest) ->
     result = await loop.run_in_executor(
         None,
         lambda: create_flux_importer_node(
-            req.project, req.flux_class, req.flux_type,
-            req.flux_name, req.flux_instance, req.flux_iter,
-            resolved_path,
+            req.project, entity, req.version or "last", resolved_path,
         ),
     )
     if not result.get("ok"):
@@ -858,7 +863,7 @@ class HoudiniSceneExportRequest(BaseModel):
 
 class HoudiniPublishRequest(BaseModel):
     project_name: str
-    filename: str               # base name without version/ext, e.g. "CHAR_RIG_HorseBody_adam"
+    filename: str               # base name without version/ext, e.g. "proj_char_horse_rig_main_main"
     extension: str              # e.g. ".abc"
     rop_node_path: str | None = None  # uses Houdini selection when None
     is_sequence: bool = False
@@ -1010,7 +1015,7 @@ async def houdini_publish(req: HoudiniPublishRequest) -> dict:
 class HoudiniLightExportRequest(BaseModel):
     project_name: str
     asset:        str
-    filename:     str | None = None   # full base for the token publish path
+    filename:     str                 # publish base (no version), locates the variant folder
     skel_node:    str | None = None
     mesh_node:    str | None = None
     frame_start:  int | None = None
@@ -1034,17 +1039,14 @@ async def houdini_export_usd(req: HoudiniLightExportRequest) -> dict:
     if not project_path.exists():
         raise HTTPException(status_code=400, detail=f"Projet introuvable : {req.project_name}")
 
-    dest_dir = None
-    base_name = None
-    if req.filename:
-        from flux_naming.naming import get_base_name
-        from features.publisher.publish_core import resolve_publish_path
+    from flux_naming.naming import get_base_name
+    from features.publisher.publish_core import resolve_publish_path
 
-        full = f"{req.filename}.{req.fmt}"
-        rp = resolve_publish_path(project_path, full)
-        if rp is None:
-            raise HTTPException(status_code=400, detail=f"Chemin de publish introuvable pour {req.filename}")
-        dest_dir, base_name = str(rp), get_base_name(full)
+    full = f"{req.filename}.{req.fmt}"
+    rp = resolve_publish_path(project_path, full)
+    if rp is None:
+        raise HTTPException(status_code=400, detail=f"Chemin de publish introuvable pour {req.filename}")
+    dest_dir, base_name = str(rp), get_base_name(full)
 
     loop = asyncio.get_running_loop()
     result = await loop.run_in_executor(
@@ -1236,14 +1238,6 @@ from dcc.maya.import_prep import (  # noqa: E402
 )
 
 
-def _refuse_legacy(project_path, file_path) -> None:
-    """V4 (ADR 0019 point 7): an old flat Constructor file is never opened in a DCC."""
-    from features.importer.load_target import is_legacy_file, load_targets
-
-    if is_legacy_file(project_path, file_path):
-        raise HTTPException(status_code=400, detail=load_targets(project_path, file_path)["message"])
-
-
 _MAYA_IMPORT_EXTS = {".obj", ".fbx", ".ma", ".mb", ".abc", ".usd", ".usda", ".usdc", ".usdz"}
 # USD container extensions whose binary-crate form must be transcoded to ASCII for Maya.
 _USD_IMPORT_EXTS = {".usd", ".usda", ".usdc", ".usdz"}
@@ -1273,7 +1267,6 @@ async def maya_import_file(req: MayaImportRequest) -> dict:
     file_path = project_path / req.rel_path.replace("/", "\\")
     if not file_path.exists():
         raise HTTPException(status_code=404, detail=f"Fichier introuvable : {file_path}")
-    _refuse_legacy(project_path, file_path)
     if req.mode == "proxy" and ext not in _USD_IMPORT_EXTS:
         raise HTTPException(status_code=400, detail="Le mode proxy USD ne s'applique qu'a un fichier USD")
 
@@ -1488,23 +1481,21 @@ async def maya_export_usd(req: MayaLightExportRequest) -> dict:
             reason = f" ({' | '.join(maya_errors)})" if maya_errors else ""
             raise HTTPException(status_code=500, detail=f"Export USD léger échoué{reason}")
 
-        # Author + publish with pxr, backend-side (Maya stays pxr-free). Resolve the
-        # destination from tokens so the light asset lands next to normal publishes:
-        # an immutable {base}_vNNN/ folder + a {base}_LAST.<fmt> pointer layer (ADR 0017).
+        # Author + publish with pxr, backend-side (Maya stays pxr-free). The destination is
+        # the publish's {variant} folder: an immutable vNNN/ folder + a last/ pointer layer
+        # (ADR 0017, 0097).
+        from flux_naming.naming import get_base_name
+        from features.publisher.publish_core import resolve_publish_path
         from features.usd_export import publish_light_asset
         from features.usd_export.contract import light_asset_from_dict
 
-        dest_dir = None
-        base_name = None
-        if req.filename:
-            from flux_naming.naming import get_base_name
-            from features.publisher.publish_core import resolve_publish_path
-
-            full = f"{req.filename}.{req.fmt}"
-            dest_dir = resolve_publish_path(project_path, full)
-            if dest_dir is None:
-                raise HTTPException(status_code=400, detail=f"Chemin de publish introuvable pour {req.filename}")
-            base_name = get_base_name(full)
+        if not req.filename:
+            raise HTTPException(status_code=400, detail="Nom de publish manquant (filename)")
+        full = f"{req.filename}.{req.fmt}"
+        dest_dir = resolve_publish_path(project_path, full)
+        if dest_dir is None:
+            raise HTTPException(status_code=400, detail=f"Chemin de publish introuvable pour {req.filename}")
+        base_name = get_base_name(full)
 
         light = light_asset_from_dict(envelope["asset"])
         try:
@@ -1516,8 +1507,8 @@ async def maya_export_usd(req: MayaLightExportRequest) -> dict:
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-        log.info("Light USD export published: %s (%s) -> %s", base_name or req.asset, pub["version"], pub["folder"])
-        return {"ok": True, "asset": base_name or req.asset, "version": pub["version"],
+        log.info("Light USD export published: %s (%s) -> %s", base_name, pub["version"], pub["folder"])
+        return {"ok": True, "asset": base_name, "version": pub["version"],
                 "root": str(pub["root"]), "folder": str(pub["folder"]), "warnings": pub.get("warnings", [])}
     finally:
         await loop.run_in_executor(None, lambda: _shutil.rmtree(result_dir, ignore_errors=True))
@@ -1950,11 +1941,15 @@ async def cancel_zbrush() -> dict:
 
 class NukeImportRequest(BaseModel):
     project_name: str
-    class_token:  str
-    type_token:   str
-    name_token:   str
-    instance:     str = "null"
-    iter:         str = "LAST"
+    type:         str = ""
+    name:         str = ""
+    ep:           str = ""
+    seq:          str = ""
+    shot:         str = ""
+    step:         str = ""
+    task:         str = ""
+    variant:      str = ""
+    version:      str = "last"
     first:        int | None = None
     last:         int | None = None
     colorspace:   str | None = None
@@ -1969,8 +1964,7 @@ async def nuke_import_read(req: NukeImportRequest) -> dict:
     result = await loop.run_in_executor(
         None,
         lambda: import_into_nuke(
-            req.project_name, req.class_token, req.type_token, req.name_token,
-            req.instance, req.iter, req.first, req.last,
+            req.project_name, _entity_of(req), req.version, req.first, req.last,
             req.colorspace or DEFAULT_READ_COLORSPACE,
         ),
     )
@@ -2168,12 +2162,17 @@ async def photoshop_publish(req: PhotoshopPublishRequest) -> dict:
 # ── Substance Painter endpoints (V6 B2) ──────────────────────────────────────
 
 
+def _texture_asset(req) -> dict:
+    """Asset tokens of a Painter / Mari / Designer publish request."""
+    return {"type": req.type, "name": req.name, "step": req.step}
+
+
 class SubstancePublishRequest(BaseModel):
     project_name: str
-    class_token:  str
-    task_token:   str
-    name_token:   str
-    instance:     str = "null"
+    type:         str                       # asset tokens (ADR 0097); the map is the task
+    name:         str
+    step:         str
+    variant:      str = "main"
     preset:       str = "PBR Metallic Roughness"
     file_format:  str = "png"
     bit_depth:    str = "8"
@@ -2203,8 +2202,8 @@ async def substance_publish(req: SubstancePublishRequest) -> dict:
     warnings: list[str] = []
     if flows_publish_enabled(req.project_name, "painter"):
         got, fallback = await _soft_flow_publish("painter", req.project_name, {
-            "class": req.class_token, "task": req.task_token, "name": req.name_token,
-            "instance": req.instance, "preset": req.preset, "format": req.file_format,
+            "type": req.type, "name": req.name, "step": req.step,
+            "variant": req.variant, "preset": req.preset, "format": req.file_format,
             "bit_depth": req.bit_depth, "size": req.size, "maps": req.maps,
             "conform_tx": req.conform_tx, "description": req.description or "",
             "options": {"texture_sets": req.texture_sets, "padding": req.padding, "dilation": req.dilation,
@@ -2219,8 +2218,7 @@ async def substance_publish(req: SubstancePublishRequest) -> dict:
     result = await loop.run_in_executor(
         None,
         lambda: publish_painter(
-            req.project_name, req.class_token, req.task_token, req.name_token,
-            req.instance, req.preset, req.file_format, req.bit_depth,
+            req.project_name, _texture_asset(req), req.variant, req.preset, req.file_format, req.bit_depth,
             req.conform_tx, req.description or "", user,
             req.texture_sets, req.size, req.padding, req.dilation,
             req.maps, req.map_params, req.channels, req.tx_only,
@@ -2310,10 +2308,10 @@ async def mari_info() -> dict:
 
 class MariPublishRequest(BaseModel):
     project_name: str
-    class_token:  str
-    task_token:   str
-    name_token:   str
-    instance:     str = "null"
+    type:         str                       # asset tokens (ADR 0097); the map is the task
+    name:         str
+    step:         str
+    variant:      str = "main"
     file_format:  str = "tif"
     conform_tx:   bool = False
     description:  str | None = None
@@ -2336,8 +2334,8 @@ async def mari_publish(req: MariPublishRequest) -> dict:
     warnings: list[str] = []
     if flows_publish_enabled(req.project_name, "mari"):
         got, fallback = await _soft_flow_publish("mari", req.project_name, {
-            "class": req.class_token, "task": req.task_token, "name": req.name_token,
-            "instance": req.instance, "format": req.file_format, "channels": req.channels,
+            "type": req.type, "name": req.name, "step": req.step,
+            "variant": req.variant, "format": req.file_format, "channels": req.channels,
             "conform_tx": req.conform_tx, "description": req.description or "",
             "options": {"channel_params": req.channel_params, "tx_only": req.tx_only},
         }, user, lambda msg: _mari_error(msg, "Mari publish failed"))
@@ -2350,8 +2348,7 @@ async def mari_publish(req: MariPublishRequest) -> dict:
     result = await loop.run_in_executor(
         None,
         lambda: publish_mari(
-            req.project_name, req.class_token, req.task_token, req.name_token,
-            req.instance, req.file_format, req.conform_tx, req.description or "", user,
+            req.project_name, _texture_asset(req), req.variant, req.file_format, req.conform_tx, req.description or "", user,
             req.channels, req.channel_params, req.tx_only,
         ),
     )
@@ -2432,10 +2429,10 @@ def _bridge_error(error: str | None, default: str, autostart_mod, soft: str) -> 
 
 class DesignerBridgePublishRequest(BaseModel):
     project_name: str
-    class_token:  str
-    task_token:   str
-    name_token:   str
-    instance:     str = "null"
+    type:         str                       # asset tokens (ADR 0097); the map is the task
+    name:         str
+    step:         str
+    variant:      str = "main"
     graphs:       list[dict] | None = None   # [{"package", "graph", "outputs"}], None = open graph
     file_format:  str = "png"
     size:         int | None = None          # $outputsize, None = the graph's own
@@ -2475,8 +2472,8 @@ async def designer_bridge_publish(req: DesignerBridgePublishRequest) -> dict:
     warnings: list[str] = []
     if flows_publish_enabled(req.project_name, "designer"):
         got, fallback = await _soft_flow_publish("designer", req.project_name, {
-            "class": req.class_token, "task": req.task_token, "name": req.name_token,
-            "instance": req.instance, "format": req.file_format, "size": req.size,
+            "type": req.type, "name": req.name, "step": req.step,
+            "variant": req.variant, "format": req.file_format, "size": req.size,
             "bit_depth": req.bit_depth, "maps": req.maps, "sbsar": req.sbsar, "sbs": req.sbs,
             "conform_tx": req.conform_tx, "description": req.description or "",
             "options": {"graphs": req.graphs, "tx_only": req.tx_only},
@@ -2490,8 +2487,7 @@ async def designer_bridge_publish(req: DesignerBridgePublishRequest) -> dict:
     result = await loop.run_in_executor(
         None,
         lambda: publish_designer(
-            req.project_name, req.class_token, req.task_token, req.name_token,
-            req.instance, req.graphs, req.file_format, req.size, req.bit_depth,
+            req.project_name, _texture_asset(req), req.variant, req.graphs, req.file_format, req.size, req.bit_depth,
             req.maps, req.sbsar, req.sbs, req.conform_tx, req.description or "", user,
             req.tx_only,
         ),
@@ -2676,29 +2672,39 @@ async def houdini_importer_tokens(project: str = "") -> dict:
     return {"projects": projects, "tokens": tokens}
 
 
-@router.get("/houdini/importer/resolve")
-async def houdini_importer_resolve(
-    project: str,
-    class_tok: str = Query("", alias="class"),
-    type: str = "",
-    name: str = "",
-    instance: str = "null",
-    iter: str = "LAST",
-) -> dict:
-    """Resolve token parameters to an absolute file path on disk."""
+class ImporterEntityQuery(BaseModel):
+    """Query params of the importer HDA routes (ADR 0097 entity)."""
+    project: str
+    type:    str = ""
+    name:    str = ""
+    ep:      str = ""
+    seq:     str = ""
+    shot:    str = ""
+    step:    str = ""
+    task:    str = ""
+    variant: str = ""
+
+
+def _importer_project(project: str):
     from core.paths import get_project_path
-    from features.importer.importer_resolve import resolve_import_path
 
     project_path = get_project_path(project)
     if not project_path.exists():
         raise HTTPException(status_code=404, detail=f"Projet introuvable : {project}")
+    return project_path
 
+
+@router.get("/houdini/importer/resolve")
+async def houdini_importer_resolve(q: ImporterEntityQuery = Depends(), version: str = "last") -> dict:
+    """Resolve an entity (type/name or [ep/]seq/shot + step/task/variant) and a
+    version ('last' or vNNN) to an absolute file path on disk."""
+    from features.importer.importer_resolve import resolve_import_path
+
+    project_path = _importer_project(q.project)
     loop = asyncio.get_running_loop()
     result = await loop.run_in_executor(
-        None,
-        lambda: resolve_import_path(project_path, class_tok, type, name, instance, iter),
-    )
-    # A USD publish with a skeleton (GEO with skin, RIG, ANIM) imports as a KineFX
+        None, lambda: resolve_import_path(project_path, _entity_of(q), version))
+    # A USD publish with a skeleton (geo with skin, rig, anim) imports as a KineFX
     # character in the HDA (mesh + boneCapture, skeleton, animated skeleton).
     if result.get("ok") and result.get("path"):
         from features.importer.library_import import probe_file
@@ -2734,7 +2740,7 @@ async def houdini_importer_library(project: str) -> dict:
 
 
 @router.get("/houdini/importer/library_resolve")
-async def houdini_importer_library_resolve(project: str, key: str, version: str = "LAST") -> dict:
+async def houdini_importer_library_resolve(project: str, key: str, version: str = "last") -> dict:
     """Library item + version -> file ($FLUX token when portable) + has_skel."""
     from core.paths import get_project_path
     from features.importer.library_import import resolve_library_item
@@ -2760,55 +2766,28 @@ async def houdini_importer_probe(file: str) -> dict:
     return await loop.run_in_executor(None, lambda: probe_file(file))
 
 
-@router.get("/houdini/importer/instances")
-async def houdini_importer_instances(
-    project: str,
-    class_tok: str = Query("", alias="class"),
-    type: str = "",
-    name: str = "",
-) -> dict:
-    """Return the instance folders that exist on disk for the given tokens.
+@router.get("/houdini/importer/variants")
+async def houdini_importer_variants(q: ImporterEntityQuery = Depends()) -> dict:
+    """Variant folders that exist on disk for the entity's step + task, default first."""
+    from features.importer.importer_resolve import get_available_variants
 
-    The INSTANCE token map usually only holds 'null', so the HDA menu reads the
-    real instance folders from disk (e.g. 'allbody') here.
-    """
-    from core.paths import get_project_path
-    from features.importer.importer_resolve import get_available_instances
-
-    project_path = get_project_path(project)
-    if not project_path.exists():
-        raise HTTPException(status_code=404, detail=f"Projet introuvable : {project}")
-
+    project_path = _importer_project(q.project)
     loop = asyncio.get_running_loop()
-    instances = await loop.run_in_executor(
-        None,
-        lambda: get_available_instances(project_path, class_tok, type, name),
-    )
-    return {"instances": instances}
+    variants = await loop.run_in_executor(
+        None, lambda: get_available_variants(project_path, _entity_of(q)))
+    return {"variants": variants}
 
 
-@router.get("/houdini/importer/iters")
-async def houdini_importer_iters(
-    project: str,
-    class_tok: str = Query("", alias="class"),
-    type: str = "",
-    name: str = "",
-    instance: str = "null",
-) -> dict:
-    """Return sorted iteration labels available on disk for the given tokens."""
-    from core.paths import get_project_path
-    from features.importer.importer_resolve import get_available_iters
+@router.get("/houdini/importer/versions")
+async def houdini_importer_versions(q: ImporterEntityQuery = Depends()) -> dict:
+    """Version labels on disk for the entity: 'last' first, then vNNN descending."""
+    from features.importer.importer_resolve import get_available_versions
 
-    project_path = get_project_path(project)
-    if not project_path.exists():
-        raise HTTPException(status_code=404, detail=f"Projet introuvable : {project}")
-
+    project_path = _importer_project(q.project)
     loop = asyncio.get_running_loop()
-    iters = await loop.run_in_executor(
-        None,
-        lambda: get_available_iters(project_path, class_tok, type, name, instance),
-    )
-    return {"iters": iters}
+    versions = await loop.run_in_executor(
+        None, lambda: get_available_versions(project_path, _entity_of(q)))
+    return {"versions": versions}
 
 
 class HoudiniInjectModuleRequest(BaseModel):
@@ -2850,9 +2829,9 @@ async def houdini_importer_build_hda(req: HoudiniBuildHdaRequest) -> dict:
 
 @router.get("/houdini/importer/path_to_tokens")
 async def houdini_importer_path_to_tokens(project: str, rel_path: str) -> dict:
-    """Reverse-map a project-relative filesystem path to FLUX tokens.
+    """Reverse-map a project-relative filesystem path to the ADR 0097 entity.
 
-    Returns {CLASS, TYPE, NAME, INSTANCE} — empty strings for unresolved tokens.
+    Returns {type, name, ep, seq, shot, step, task, variant, version}, "" when absent.
     """
     from core.paths import get_project_path
     from features.importer.importer_resolve import path_to_tokens as _path_to_tokens
@@ -2886,9 +2865,46 @@ async def houdini_exporter_tokens(project: str = "") -> dict:
     return await houdini_importer_tokens(project)
 
 
-class HoudiniExporterRequest(BaseModel):
+class HoudiniExporterEntity(BaseModel):
+    """ADR 0097 entity of the FLUX Export HDA: type + name, or [ep] + seq + shot."""
     project: str
-    filename: str                       # CLASS_TYPE_NAME_INSTANCE, as the Publisher builds it
+    type:    str = ""
+    name:    str = ""
+    ep:      str = ""
+    seq:     str = ""
+    shot:    str = ""
+    step:    str = ""
+    task:    str = ""
+    variant: str = ""
+
+
+def _exporter_base(q: HoudiniExporterEntity) -> str:
+    """Publish base name of the entity (no version), 400 when a slot is missing or invalid."""
+    from features.importer.importer_resolve import ENTITY_KEYS, entity_base
+    from flux_naming.naming import validate_token
+
+    needed = ("seq", "shot") if q.seq else ("type", "name")
+    for key in (*needed, "step", "task"):
+        if not getattr(q, key).strip():
+            raise HTTPException(status_code=400, detail=f"Choisis {key}")
+    for key in ("type", "name", "ep", "seq", "shot", "step", "task", "variant"):
+        value = getattr(q, key).strip()
+        error = validate_token(value) if value else None
+        if error:
+            raise HTTPException(status_code=400, detail=f"{key} : {error}")
+    return entity_base(_importer_project(q.project), q.model_dump(include=set(ENTITY_KEYS)))
+
+
+@router.get("/houdini/exporter/filename")
+async def houdini_exporter_filename(q: HoudiniExporterEntity = Depends()) -> dict:
+    """Base name the FLUX Export HDA will publish (its preview); errors as {"error"}."""
+    try:
+        return {"ok": True, "base": _exporter_base(q)}
+    except HTTPException as exc:
+        return {"ok": False, "error": exc.detail}
+
+
+class HoudiniExporterRequest(HoudiniExporterEntity):
     format: str                         # "bgeo.sc", "abc", "usd", ...
     source_path: str                    # the FLUX Export node (SOP / LOP) or the picked object
     frame_range: list[int] | None = None
@@ -2909,7 +2925,7 @@ async def houdini_exporter_export(req: HoudiniExporterRequest) -> dict:
     animated = bool(req.frame_range and len(req.frame_range) == 3)
     return await houdini_publish(HoudiniPublishRequest(
         project_name=req.project,
-        filename=req.filename,
+        filename=_exporter_base(req),
         extension="." + fmt,
         rop_node_path=req.source_path,
         # bgeo / obj write one file per frame; abc / usd / fbx one animated file.
@@ -2929,8 +2945,8 @@ async def houdini_anim_module() -> dict:
 
 @router.get("/houdini/anim/publishes")
 async def houdini_anim_publishes(project: str) -> dict:
-    """Animations the FLUX Anim HDA can apply: shot animations (SEQ_SHOT_ANIM_<NAME>)
-    and asset clips (CLASS_ANIM_<NAME>_<CLIP>), each with a key and a menu label."""
+    """Animations the FLUX Anim HDA can apply: shot animations (shot step anim, character
+    in the task slot) and asset clips (asset step anim), each with a key and a menu label."""
     from core.paths import get_project_path
     from features.importer.anim_apply import list_anims
 
@@ -2944,7 +2960,7 @@ async def houdini_anim_publishes(project: str) -> dict:
 
 class AnimBuildRow(BaseModel):
     key:     str                 # base name of the animation (list item key)
-    version: str = "LAST"
+    version: str = "last"
     target:  str                 # prim of the character on the Houdini stage
 
 
@@ -3119,11 +3135,11 @@ class CrowdBuildRequest(BaseModel):
 
 @router.get("/houdini/crowd/shots")
 async def houdini_crowd_shots(project: str) -> dict:
-    """Every shot of the project (SHOT tokens), for the FLUX Crowd menus.
+    """Every shot of the project (shot tokens), for the FLUX Crowd menus.
 
     Unlike FLUX Shot, a crowd does not need a generated stage: its publish creates it
     (2026-09-25: TEST_EN_DUR_V3 had shots but the menu said "aucun shot").
-    Shot folders made by hand have no SHOT token: they are healed from disk first,
+    Shot folders made by hand have no shot token: they are healed from disk first,
     as the Folder Manager does when it opens a project."""
     from core.paths import get_project_path
     from features.folder_manager.asset_creator import heal_tokens_from_disk
@@ -3216,7 +3232,7 @@ class SequenceLightPublishRequest(BaseModel):
 
 @router.post("/houdini/sequence-light/publish")
 async def houdini_sequence_light_publish(req: SequenceLightPublishRequest) -> dict:
-    """Publish the sequence light rig exported by FLUX Lighting (SEQ_LIGHT vNNN + LAST)."""
+    """Publish the sequence light rig exported by FLUX Lighting (product light, vNNN/ + last/)."""
     from core import config
     from core.paths import get_project_path
     from features.usd_assembler.shot_light import publish_sequence_light
@@ -3232,7 +3248,7 @@ async def houdini_sequence_light_publish(req: SequenceLightPublishRequest) -> di
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"ok": True, "base": res["base"], "version": res["version"], "last": str(res["last"] or ""),
-            "sequence_root": res["sequence_root"], "warnings": res["warnings"]}
+            "stages": res["stages"], "warnings": res["warnings"]}
 
 
 @router.post("/houdini/shot-light/publish")

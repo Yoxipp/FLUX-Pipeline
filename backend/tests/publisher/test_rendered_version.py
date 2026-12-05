@@ -15,14 +15,15 @@ from core.tokens_store import save_tokens
 from flux_naming.tokens import build_default_tokens
 from features.publisher.publish_core import resolve_publish_path
 from features.publisher.publish_layout import (
-    discard_rendered_version, finalize_rendered_version, last_version_label, reserve_version,
+    discard_rendered_version, finalize_rendered_version, last_version_label, reserve_layered_version, reserve_version,
 )
 
-_BASE = "CHAR_RIG_CECILE_ALL"
+_BASE = "proj_char_cecile_rig_rigging_main"
 
 
 def _project(tmp: str) -> Path:
-    proj = Path(tmp)
+    proj = Path(tmp) / "proj"       # folder name == project token (ADR 0097)
+    proj.mkdir()
     save_tokens(proj, build_default_tokens())
     return proj
 
@@ -42,42 +43,54 @@ def _fake_cook(frames=(1001, 1002)):
 
 
 class ReserveAndFinalize(unittest.TestCase):
-    def test_reserve_skips_taken_slots_and_archives_legacy(self):
+    def test_reserve_skips_taken_slots(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp)
-            (dest / f"{_BASE}_LAST.abc").write_text("legacy")
-            (dest / f"{_BASE}_v002").mkdir()           # empty folder of a failed cook
+            (dest / "v001").mkdir()
+            (dest / "v001" / f"{_BASE}_v001.abc").write_text("one")
+            (dest / "v002").mkdir()                     # empty folder of a failed cook
             ver = reserve_version(dest, _BASE, ".abc")
-            self.assertEqual((dest / f"{_BASE}_v001.abc").read_text(), "legacy")
             self.assertEqual(ver, 3)
+            self.assertTrue((dest / "v003").is_dir())
+
+    def test_a_layered_usd_version_folder_is_never_shared_between_formats(self):
+        # A layered root vNNN/<base>.usd* has no version slot: a .usda publish after
+        # a .usd one gets its own folder (reserve_version numbers per format).
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            (dest / "v001").mkdir()
+            (dest / "v001" / f"{_BASE}.usd").write_text("one")
+            self.assertEqual(reserve_version(dest, _BASE, ".usda"), 1)
+            self.assertEqual(reserve_layered_version(dest, _BASE), 2)
+            self.assertTrue((dest / "v002").is_dir())
+            self.assertEqual(reserve_layered_version(dest, _BASE), 3)   # empty v002 is taken
 
     def test_finalize_missing_version_returns_none(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp)
             self.assertIsNone(finalize_rendered_version(dest, _BASE, ".abc", 1))
-            (dest / f"{_BASE}_v001").mkdir()
+            (dest / "v001").mkdir()
             self.assertIsNone(finalize_rendered_version(dest, _BASE, ".exr", 1, is_sequence=True))
 
     def test_discard(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "null"
-            dest.mkdir()
-            (dest / f"{_BASE}_v001.abc").write_text("partial")
+            (dest / "v001").mkdir(parents=True)
+            (dest / "v001" / f"{_BASE}_v001.abc").write_text("partial")
             (dest / "keep.txt").write_text("other publish")
-            seq = dest / f"{_BASE}_v002"
+            seq = dest / "v002"
             seq.mkdir()
             (seq / f"{_BASE}_v002.0001.exr").write_text("x")
             discard_rendered_version(dest, _BASE, ".abc", 1)
             discard_rendered_version(dest, _BASE, ".exr", 2, is_sequence=True)
-            self.assertFalse((dest / f"{_BASE}_v001.abc").exists())
+            self.assertFalse((dest / "v001").exists())   # emptied version folder removed
             self.assertFalse(seq.exists())
             self.assertTrue(dest.is_dir())  # not empty: kept
 
     def test_discard_of_a_first_publish_removes_the_empty_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
-            dest = Path(tmp) / "shading" / "null"
+            dest = Path(tmp) / "lookdev" / "main"
             ver = reserve_version(dest, _BASE, ".usda")
-            (dest / f"{_BASE}_v{ver:03d}").mkdir()
             discard_rendered_version(dest, _BASE, ".usda", ver, is_sequence=True)
             self.assertFalse(dest.exists())
             self.assertTrue(dest.parent.is_dir())  # the task folder stays
@@ -94,35 +107,35 @@ class HoudiniRop(unittest.TestCase):
     def test_single_file_writes_version_then_copy_last(self):
         with tempfile.TemporaryDirectory() as tmp:
             proj = _project(tmp)
-            dest = resolve_publish_path(proj, f"{_BASE}_LAST.abc")
+            dest = resolve_publish_path(proj, f"{_BASE}_last.abc")
             r1 = self._publish(proj, ".abc")
             r2 = self._publish(proj, ".abc")
             self.assertTrue(r2["ok"], r2)
             self.assertEqual((r1["version"], r2["version"]), (1, 2))
-            self.assertEqual(Path(r2["path"]), dest / f"{_BASE}_LAST.abc")
-            self.assertEqual((dest / f"{_BASE}_v001.abc").read_text(), f"cook {_BASE}_v001.abc")
-            self.assertEqual((dest / f"{_BASE}_LAST.abc").read_text(), f"cook {_BASE}_v002.abc")
+            self.assertEqual(Path(r2["path"]), dest / "last" / f"{_BASE}_last.abc")
+            self.assertEqual((dest / "v001" / f"{_BASE}_v001.abc").read_text(), f"cook {_BASE}_v001.abc")
+            self.assertEqual((dest / "last" / f"{_BASE}_last.abc").read_text(), f"cook {_BASE}_v002.abc")
             self.assertEqual(last_version_label(dest, _BASE, ".abc"), "v002")
-            self.assertFalse((dest / f"{_BASE}_v003.abc").exists())
+            self.assertFalse((dest / "v003").exists())
 
     def test_bgeo_sc_sequence_gets_link(self):
         with tempfile.TemporaryDirectory() as tmp:
             proj = _project(tmp)
-            dest = resolve_publish_path(proj, f"{_BASE}_LAST.bgeo.sc")
+            dest = resolve_publish_path(proj, f"{_BASE}_last.bgeo.sc")
             self._publish(proj, ".bgeo.sc", is_sequence=True, frame_range=(1001, 1002, 1))
             r2 = self._publish(proj, ".bgeo.sc", is_sequence=True, frame_range=(1001, 1002, 1))
             self.assertEqual(r2["version"], 2)
-            seq = dest / f"{_BASE}_v002"
+            seq = dest / "v002"
             self.assertTrue((seq / f"{_BASE}_v002.1001.bgeo.sc").is_file())
-            link = json.loads((dest / f"{_BASE}_LAST.bgeo.sc.link").read_text())
-            self.assertEqual(link["target"], f"{_BASE}_v002/")
+            link = json.loads((dest / "last" / f"{_BASE}_last.bgeo.sc.link").read_text())
+            self.assertEqual(link["target"], "../v002/")
             self.assertEqual(link["pattern"], f"{_BASE}_v002.$F4.bgeo.sc")
             self.assertEqual(link["version"], "v002")
 
     def test_failed_cook_leaves_no_version(self):
         with tempfile.TemporaryDirectory() as tmp:
             proj = _project(tmp)
-            dest = resolve_publish_path(proj, f"{_BASE}_LAST.abc")
+            dest = resolve_publish_path(proj, f"{_BASE}_last.abc")
 
             def failing(_node, _ext, output_path, *_a, **_k):
                 Path(output_path).write_text("partial")
@@ -131,13 +144,13 @@ class HoudiniRop(unittest.TestCase):
             with mock.patch.object(hx, "export_via_node", side_effect=failing):
                 res = hx.publish_houdini_rop(proj, _BASE, ".abc", rop_node_path="/out/rop1")
             self.assertFalse(res["ok"])
-            # First publish failed: no version, and no empty instance folder left.
-            self.assertFalse(dest.exists() and any(p.suffix == ".abc" for p in dest.iterdir()))
+            # First publish failed: no version, and no empty variant folder left.
+            self.assertFalse(dest.exists())
 
     def test_scene_publish_saves_version(self):
         with tempfile.TemporaryDirectory() as tmp:
             proj = _project(tmp)
-            dest = resolve_publish_path(proj, f"{_BASE}_LAST.hip")
+            dest = resolve_publish_path(proj, f"{_BASE}_last.hip")
 
             def save(path, _ext):
                 Path(path).write_text("hip")
@@ -147,8 +160,8 @@ class HoudiniRop(unittest.TestCase):
                     mock.patch("features.activity.activity_writer.log_publish"):
                 res = hx.publish_houdini_rop(proj, _BASE, ".hip", user="adam")
             self.assertTrue(res["ok"], res)
-            self.assertTrue((dest / f"{_BASE}_v001.hip").is_file())
-            self.assertEqual(Path(res["path"]), dest / f"{_BASE}_LAST.hip")
+            self.assertTrue((dest / "v001" / f"{_BASE}_v001.hip").is_file())
+            self.assertEqual(Path(res["path"]), dest / "last" / f"{_BASE}_last.hip")
 
 
 if __name__ == "__main__":

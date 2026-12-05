@@ -13,7 +13,7 @@ Rules (ADR 0051 / 0090):
   menus are then locked; a free scene keeps them editable and "Sauver" adopts it as the
   next version of the chosen task.
 * Never overwrite: every save is a new version and the scene takes its name. Opening the
-  template ``w000`` saves ``w001`` at once (RENDER: after its setup from Production).
+  template ``w000`` saves ``w001`` at once (render: after its setup from Production).
 * Dirty = ``hou.hipFile.hasUnsavedChanges()``. Opening another version over unsaved
   changes asks Sauver / Abandonner / Annuler. Never a merge.
 * Lock held by another artist: read-only until "Reprendre". A newer version than the
@@ -204,7 +204,7 @@ def _defer(fn):
         fn()
 
 def _stage(node):
-    """Network holding the scene content the Work drives (RENDER: /stage)."""
+    """Network holding the scene content the Work drives (render: /stage)."""
     return node.parent()
 
 def is_dirty(node=None):
@@ -254,7 +254,7 @@ def menu_task(node):
     def _fetch():
         r = _get(_API + "/tasks", project=project, category=category)
         return r.get("tasks", []), "tasks" in r
-    category = node.type().category().name()        # Sop: CFX / FX, Lop: LIGHT / RENDER
+    category = node.type().category().name()        # Sop: cfx / fx, Lop: light / render
     return _flat(_cached("tasks:%s:%s" % (project, category), _fetch)) or ["", "aucune tache"]
 
 def _mine(node, versions):
@@ -298,17 +298,17 @@ def _version_tuple(text):
             break
     return tuple(out)
 
-# ── RENDER template setup and <-> Production Timeline (features/houdini_work/render_sync.py) ──
+# ── render template setup and <-> Production Timeline (features/houdini_work/render_sync.py) ──
 
 def _render_setup(stage, plan):
-    """RENDER template = the maintainer's render scene (ADR 0037): FLUX Sequence, shot blocks, each
+    """render template = the maintainer's render scene (ADR 0037): FLUX Sequence, shot blocks, each
     block's imports and FLUX Render, the project resolution. Same steps as the render
     scene generator (features/folder_manager/houdini_render_scene.py), on /stage."""
     import hou
     ns = {}
     exec(plan["sequence_module"], ns)
     seq = plan["seq"]
-    top = stage.node("FLUX_SEQUENCE") or stage.createNode("flux_sequence", "FLUX_SEQUENCE")
+    top = stage.node("flux_sequence") or stage.createNode("flux_sequence", "flux_sequence")
     for name, value in (("project", plan["project"]), ("seq", seq), ("shot_count", plan["blocks"])):
         if top.parm(name) is not None:
             top.parm(name).set(value)
@@ -321,15 +321,15 @@ def _render_setup(stage, plan):
     for n in ns["shot_numbers"](stage):
         shot = real[n - 1] if n - 1 < len(real) else ""
         rng = plan["shots"][n - 1].get("range") if n - 1 < len(real) else None
-        for prefix in ("IMPORT_ENV_", "IMPORT_CHAR_", "FLUX_RENDER_"):
-            block = stage.node("%sSHOT%03d" % (prefix, n))
+        for prefix in ns["BLOCK_PARMS"]:
+            block = stage.node(ns["block_node"](prefix, n))
             if block is None:
                 continue
             for pname, pval in (("project", plan["project"]), ("seq", seq), ("shot", shot)):
                 if block.parm(pname) is not None and (pval or pname != "shot"):
                     block.parm(pname).set(pval)
         if rng:
-            _set_block_range(stage, "SHOT%03d" % n, rng)
+            _set_block_range(stage, "shot%03d" % n, rng)
     if top.parm("status_msg") is not None:
         top.parm("status_msg").set("%d shot(s)" % plan["blocks"])
     for rs in stage.children():
@@ -341,26 +341,29 @@ def _render_setup(stage, plan):
                 p.deleteAllKeyframes()
                 p.set(v)
 
+# FLUX Render of block shotnnn (flux_sequence_hda block_node("flux_render", n)).
+RENDER_PREFIX = "flux_render_"
+
 def _is_render(ref):
-    return ref.get("task") == "RENDER"
+    return ref.get("task") == "render"
 
 def _render_blocks(stage):
-    """[{block, shot, range}] of the render Work: one per FLUX_RENDER_SHOTnnn."""
+    """[{block, shot, range}] of the render Work: one per flux_render_shotnnn."""
     out = []
     for fr in stage.children():
-        if not fr.name().startswith("FLUX_RENDER_SHOT") or fr.parm("frame_rangex") is None:
+        if not fr.name().startswith(RENDER_PREFIX + "shot") or fr.parm("frame_rangex") is None:
             continue
         try:
             rng = [int(fr.evalParm("frame_rangex")), int(fr.evalParm("frame_rangey"))]
         except Exception:
             rng = None
-        shot = fr.parm("shot").evalAsString().upper() if fr.parm("shot") is not None else ""
-        out.append({"block": fr.name()[len("FLUX_RENDER_"):], "shot": shot, "range": rng})
+        shot = fr.parm("shot").evalAsString() if fr.parm("shot") is not None else ""
+        out.append({"block": fr.name()[len(RENDER_PREFIX):], "shot": shot, "range": rng})
     return sorted(out, key=lambda b: b["block"])
 
 def _set_block_range(stage, block, rng):
     """The block's range as plain values on FLUX Render (stops following the import)."""
-    fr = stage.node("FLUX_RENDER_" + block)
+    fr = stage.node(RENDER_PREFIX + block)
     if fr is None or not rng:
         return False
     for comp, value in zip(("x", "y"), rng):
@@ -383,16 +386,16 @@ def _add_blocks(node, ref, stage, missing):
     new = [n for n in ns["shot_numbers"](stage) if n not in before]
     added = []
     for n, item in zip(new, missing):
-        for prefix in ("IMPORT_ENV_", "IMPORT_CHAR_", "FLUX_RENDER_"):
-            block = stage.node("%sSHOT%03d" % (prefix, n))
+        for prefix in ns["BLOCK_PARMS"]:
+            block = stage.node(ns["block_node"](prefix, n))
             if block is None:
                 continue
             for pname, pval in (("project", ref["project"]), ("seq", ref["seq"]), ("shot", item["shot"])):
                 if block.parm(pname) is not None:
                     block.parm(pname).set(pval)
-        _set_block_range(stage, "SHOT%03d" % n, item.get("range"))
+        _set_block_range(stage, "shot%03d" % n, item.get("range"))
         added.append(item["shot"])
-    top = stage.node("FLUX_SEQUENCE")
+    top = stage.node("flux_sequence")
     if top is not None and top.parm("shot_count") is not None:
         top.parm("shot_count").set(len(ns["shot_numbers"](stage)))
     return added
@@ -683,7 +686,7 @@ def load(node):
 def save(node, comment=None, template=False):
     """New version of the scene (Sauver). The scene takes its name; never an overwrite.
     A free scene (no task yet) becomes the next version of the task of the menus.
-    *template*: w001 saved from the template at opening (RENDER blocks stored as set up,
+    *template*: w001 saved from the template at opening (render blocks stored as set up,
     nothing pushed to Production)."""
     import hou
     adopt = not _bound(node)
@@ -911,7 +914,7 @@ _ptg = hou.ParmTemplateGroup()
 _ptg.append(_menu("project", "Projet", "", "menu_project", "FLUX project ($PROD)", True, True))
 _ptg.append(_menu("seq", "Sequence", "", "menu_seq", "Sequence of the task ($SEQ)", True, True))
 _ptg.append(_menu("shot", "Shot", "", "menu_shot", "Shot of the task, empty = sequence task ($SHOT)", True, True))
-_ptg.append(_menu("task", "Tache", "", "menu_task", "Department: CFX, FX, LIGHT, RENDER ($TASK)", True, True))
+_ptg.append(_menu("task", "Tache", "", "menu_task", "Department: cfx, fx, light, render ($TASK)", True, True))
 _ptg.append(_menu("asset", "Asset", "", "menu_asset", "Character of the work, only sets $ASSET", True))
 _ptg.append(_menu("version", "Version", "latest", "menu_version",
                   "Version to open: latest, an older wNNN or the template w000"))
@@ -958,5 +961,5 @@ def build_hda(hda_path: str, category: str = "Sop") -> dict:
 
 
 def build_hda_lop(hda_path: str) -> dict:
-    """FLUX Work in /stage: LIGHT and RENDER tasks."""
+    """FLUX Work in /stage: light and render steps."""
     return build_hda(hda_path, "Lop")

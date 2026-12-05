@@ -135,7 +135,7 @@ def publish_zbrush(
         log.warning("modif_log failed: %s", exc)
 
     try:
-        # Log the versioned name (not the _LAST alias) so publish history shows versions.
+        # Log the versioned name (not the last alias) so publish history shows versions.
         log_publish(
             user=user,
             filename=f"{base_name}_{ver_str}{dest_path.suffix}",

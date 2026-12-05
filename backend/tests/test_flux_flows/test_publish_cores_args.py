@@ -74,57 +74,57 @@ class PublishCoreArguments(unittest.TestCase):
 
     def test_painter(self) -> None:
         seen, _ = self._call("painter", "dcc.sp_publish", "dcc.substance_painter.substance_export.publish_painter",
-                             {"class": "PROP", "task": "TEXTURE", "name": "chair", "instance": "A",
+                             {"type": "props", "name": "chair", "step": "shading", "variant": "A",
                               "preset": "Arnold", "format": "exr", "bit_depth": "16", "size": 4096,
                               "maps": ["BaseColor"], "conform_tx": True, "description": "d"})
         self.assertEqual(seen["args"], ("PROJ",))
-        self.assertEqual(seen["kwargs"], {"class_tok": "PROP", "task_tok": "TEXTURE", "name_tok": "chair",
-                                          "instance": "A", "preset": "Arnold", "file_format": "exr",
+        self.assertEqual(seen["kwargs"], {"asset": {"type": "props", "name": "chair", "step": "shading"},
+                                          "variant": "A", "preset": "Arnold", "file_format": "exr",
                                           "bit_depth": "16", "conform_tx": True, "description": "d", "user": "ADAM",
                                           "size": 4096, "maps": ["BaseColor"]})
 
     def test_painter_defaults(self) -> None:
         seen, _ = self._call("painter", "dcc.sp_publish", "dcc.substance_painter.substance_export.publish_painter",
-                             {"class": "PROP", "task": "TEXTURE", "name": "chair"})
-        self.assertEqual(seen["kwargs"], {"class_tok": "PROP", "task_tok": "TEXTURE", "name_tok": "chair",
-                                          "instance": "null", "preset": "PBR Metallic Roughness", "file_format": "png",
+                             {"type": "props", "name": "chair", "step": "shading"})
+        self.assertEqual(seen["kwargs"], {"asset": {"type": "props", "name": "chair", "step": "shading"},
+                                          "variant": "main", "preset": "PBR Metallic Roughness", "file_format": "png",
                                           "bit_depth": "8", "conform_tx": False, "description": "", "user": "ADAM",
                                           "size": None, "maps": None})
 
     def test_designer(self) -> None:
         seen, _ = self._call("designer", "dcc.sd_publish", "dcc.substance_designer.designer_export.publish_designer",
-                             {"class": "PROP", "task": "TEXTURE", "name": "rock", "format": "exr", "size": 1024,
+                             {"type": "props", "name": "rock", "step": "shading", "format": "exr", "size": 1024,
                               "bit_depth": "32", "maps": False, "sbsar": True, "sbs": True, "conform_tx": True,
                               "description": "d"})
         self.assertEqual(seen["args"], ("PROJ",))
-        self.assertEqual(seen["kwargs"], {"class_tok": "PROP", "task_tok": "TEXTURE", "name_tok": "rock",
-                                          "instance": "null", "file_format": "exr", "size": 1024, "bit_depth": "32",
+        self.assertEqual(seen["kwargs"], {"asset": {"type": "props", "name": "rock", "step": "shading"},
+                                          "variant": "main", "file_format": "exr", "size": 1024, "bit_depth": "32",
                                           "maps": False, "sbsar": True, "sbs": True, "conform_tx": True,
                                           "description": "d", "user": "ADAM"})
 
     def test_mari(self) -> None:
         seen, _ = self._call("mari", "dcc.mari_publish", "dcc.mari.mari_export.publish_mari",
-                             {"class": "PROP", "task": "TEXTURE", "name": "chair", "format": "exr",
+                             {"type": "props", "name": "chair", "step": "shading", "format": "exr",
                               "channels": ["diffuse"], "conform_tx": True, "description": "d"})
         self.assertEqual(seen["args"], ("PROJ",))
-        self.assertEqual(seen["kwargs"], {"class_tok": "PROP", "task_tok": "TEXTURE", "name_tok": "chair",
-                                          "instance": "null", "file_format": "exr", "conform_tx": True,
+        self.assertEqual(seen["kwargs"], {"asset": {"type": "props", "name": "chair", "step": "shading"},
+                                          "variant": "main", "file_format": "exr", "conform_tx": True,
                                           "description": "d", "user": "ADAM", "channels": ["diffuse"]})
 
     def test_zbrush(self) -> None:
         seen, _ = self._call("zbrush", "dcc.zb_publish", "dcc.zbrush.zbrush_export.publish_zbrush",
-                             {"name": "CHAR_SCULPT_head_null", "format": "obj", "options": {"subdiv": 2},
+                             {"name": "proj_char_head_sculpt_main_main", "format": "obj", "options": {"subdiv": 2},
                               "description": "d"})
         # n°4 (P8 step 3): the export options reach the function.
-        self.assertEqual(seen["args"], (self.tmp / "PROJ", "CHAR_SCULPT_head_null", ".obj", {"subdiv": 2}, "d",
+        self.assertEqual(seen["args"], (self.tmp / "PROJ", "proj_char_head_sculpt_main_main", ".obj", {"subdiv": 2}, "d",
                                         "ADAM"))
         self.assertEqual(seen["kwargs"], {"project_name": "PROJ"})
 
     def test_marvelous(self) -> None:
         seen, value = self._call("marvelous", "dcc.mvd_publish", "dcc.marvelous.marvelous_export.publish_marvelous",
-                                 {"name": "CHAR_CLOTH_dress_null", "format": "usd", "options": {"thickness": True},
+                                 {"name": "proj_char_dress_cloth_main_main", "format": "usd", "options": {"thickness": True},
                                   "with_zprj": True, "description": "d"})
-        self.assertEqual(seen["args"], ("PROJ", "CHAR_CLOTH_dress_null"))
+        self.assertEqual(seen["args"], ("PROJ", "proj_char_dress_cloth_main_main"))
         # n°4 (P8 step 3): the export options reach the function.
         self.assertEqual(seen["kwargs"], {"file_format": "usd", "options": {"thickness": True}, "with_zprj": True,
                                           "description": "d", "user": "ADAM"})
@@ -133,7 +133,7 @@ class PublishCoreArguments(unittest.TestCase):
     def test_marvelous_accepts_any_instance(self) -> None:
         # Marvelous has no base-port rule (_base_port_only): another instance still publishes.
         seen, _ = self._call("marvelous", "dcc.mvd_publish", "dcc.marvelous.marvelous_export.publish_marvelous",
-                             {"name": "CHAR_CLOTH_dress_null"}, port=softs.port_range("marvelous").start + 1)
+                             {"name": "proj_char_dress_cloth_main_main"}, port=softs.port_range("marvelous").start + 1)
         self.assertEqual(seen["kwargs"]["file_format"], "abc")
 
     def test_marvelous_error_is_the_run_error(self) -> None:
@@ -141,31 +141,33 @@ class PublishCoreArguments(unittest.TestCase):
         with mock.patch("dcc.marvelous.marvelous_export.publish_marvelous",
                         return_value={"ok": False, "error": "pas de garment"}):
             rec, _ = run_node("marvelous", "dcc.mvd_publish", softs.port_range("marvelous").start,
-                              inputs={"name": "CHAR_CLOTH_dress_null"}, project="PROJ")
+                              inputs={"name": "proj_char_dress_cloth_main_main"}, project="PROJ")
         self.assertEqual(rec["status"], "error")
         self.assertIn("pas de garment", str(rec.get("error")) + str(rec["nodes"]["n"].get("error")))
 
     def test_version_never_zero(self) -> None:
         # n°6 (P8 step 3): no version from publish_* -> the file's own vNNN, else its siblings', else None.
         _seen, value = self._call("mari", "dcc.mari_publish", "dcc.mari.mari_export.publish_mari",
-                                  {"class": "PROP", "task": "TEXTURE", "name": "chair"},
-                                  result={"ok": True, "published": [str(self.tmp / "PROP_TEXTURE_chair_v004.tif")]})
+                                  {"type": "props", "name": "chair", "step": "shading"},
+                                  result={"ok": True, "published": [str(self.tmp / "v004" / "demo_props_chair_shading_texturing_main_v004.tif")]})
         self.assertEqual(value, 4)
-        (self.tmp / "PROP_TEXTURE_rock_v002.tif").write_text("x")
-        (self.tmp / "PROP_TEXTURE_rock_v003.tif").write_text("x")
+        rock = "demo_props_rock_shading_texturing_main"
+        for ver in ("v002", "v003"):
+            (self.tmp / ver).mkdir()
+            (self.tmp / ver / f"{rock}_{ver}.tif").write_text("x")
         _seen, value = self._call("mari", "dcc.mari_publish", "dcc.mari.mari_export.publish_mari",
-                                  {"class": "PROP", "task": "TEXTURE", "name": "rock"},
-                                  result={"ok": True, "published": [str(self.tmp / "PROP_TEXTURE_rock_LAST.tif")]})
+                                  {"type": "props", "name": "rock", "step": "shading"},
+                                  result={"ok": True, "published": [str(self.tmp / "last" / f"{rock}_last.tif")]})
         self.assertEqual(value, 3)
         _seen, value = self._call("mari", "dcc.mari_publish", "dcc.mari.mari_export.publish_mari",
-                                  {"class": "PROP", "task": "TEXTURE", "name": "chair"},
-                                  result={"ok": True, "published": [str(self.tmp / "nothing.tif")]})
+                                  {"type": "props", "name": "chair", "step": "shading"},
+                                  result={"ok": True, "published": [str(self.tmp / "other" / "nothing.tif")]})  # one base per folder
         self.assertIsNone(value)
 
     def test_options_reach_the_texture_functions(self) -> None:
         # n°4: the form fields without an input of their own travel in `options` (core `extra`).
         seen, _ = self._call("painter", "dcc.sp_publish", "dcc.substance_painter.substance_export.publish_painter",
-                             {"class": "PROP", "task": "TEXTURE", "name": "chair", "options": {"padding": "infinite"}})
+                             {"type": "props", "name": "chair", "step": "shading", "options": {"padding": "infinite"}})
         self.assertEqual(seen["kwargs"]["padding"], "infinite")
 
     def test_warnings_and_files_outputs(self) -> None:
@@ -175,7 +177,7 @@ class PublishCoreArguments(unittest.TestCase):
                "warnings": ["map Height vide"]}
         with mock.patch("dcc.substance_painter.substance_export.publish_painter", return_value=res):
             rec, warnings = run_node("painter", "dcc.sp_publish", softs.port_range("painter").start,
-                                     inputs={"class": "PROP", "task": "TEXTURE", "name": "chair"}, out="warnings",
+                                     inputs={"type": "props", "name": "chair", "step": "shading"}, out="warnings",
                                      project="PROJ")
         self.assertEqual(rec["status"], "ok", rec.get("error"))
         self.assertEqual(warnings, ["map Height vide"])
@@ -192,7 +194,7 @@ class PublishCoreArguments(unittest.TestCase):
                 res = {"ok": True, "published": [self.published], "version": 7, "tx": [tx]}
                 with mock.patch(target, return_value=res):
                     rec, got = run_node(soft, node, softs.port_range(soft).start,
-                                        inputs={"class": "PROP", "task": "TEXTURE", "name": "chair"}, out="tx",
+                                        inputs={"type": "props", "name": "chair", "step": "shading"}, out="tx",
                                         project="PROJ")
                 self.assertEqual(rec["status"], "ok", rec.get("error"))
                 self.assertEqual(got, [tx])

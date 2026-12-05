@@ -30,9 +30,7 @@ class AssetResolver(Protocol):
     back) when nothing is published for the requested identity.
     """
 
-    def resolve(
-        self, asset: str, version: str = "latest", dept: str | None = None
-    ) -> ResolvedAsset:
+    def resolve(self, asset: str, version: str = "latest") -> ResolvedAsset:
         ...
 
 

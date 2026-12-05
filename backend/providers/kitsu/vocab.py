@@ -1,10 +1,11 @@
 # Kitsu vocabulary -> FLUX profile keys.
 #
-# Default: the key value is Kitsu's short_name (or name) upper-cased, like the native
-# provider upper-cases FLUX tokens (``Modeling``/short ``MOD`` -> ``step:MOD``,
-# ``Character`` -> ``class:CHARACTER``, ``wip`` -> ``status:WIP``). A pipe that wants
+# Default: the key value is Kitsu's short_name (or name) in the case of its domain, like
+# the native provider: type and step values are FLUX token values, lower case (ADR 0097),
+# statuses are upper-case codes (``Modeling``/short ``MOD`` -> ``step:mod``,
+# ``Character`` -> ``type:character``, ``wip`` -> ``status:WIP``). A pipe that wants
 # the FLUX norm on Kitsu passes maps keyed by the Kitsu name or short_name
-# (``class_map={"Character": "CHAR"}``, ``step_map={"Modeling": "GEO"}``).
+# (``type_map={"Character": "char"}``, ``step_map={"Modeling": "geo"}``).
 
 from __future__ import annotations
 
@@ -18,10 +19,10 @@ def _clean(text: object) -> str:
 
 
 class KitsuVocab:
-    def __init__(self, class_map: Mapping[str, str] | None = None,
+    def __init__(self, type_map: Mapping[str, str] | None = None,
                  step_map: Mapping[str, str] | None = None,
                  status_map: Mapping[str, str] | None = None) -> None:
-        self._maps = {"class": dict(class_map or {}), "step": dict(step_map or {}),
+        self._maps = {"type": dict(type_map or {}), "step": dict(step_map or {}),
                       "status": dict(status_map or {})}
 
     def key(self, domain: str, row: Mapping) -> str | None:
@@ -31,5 +32,6 @@ class KitsuVocab:
         for candidate in (short, name):
             if candidate and candidate in mapping:
                 return make_key(domain, mapping[candidate])
-        value = (short or name).upper()
+        value = short or name
+        value = value.upper() if domain == "status" else value.lower()
         return make_key(domain, value) if value else None

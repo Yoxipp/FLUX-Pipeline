@@ -7,7 +7,7 @@ import { Eye, LockKeyhole, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../../api/client'
 import { productionSync } from '../../hooks/useProduction'
-import type { ProductionPublish, ProductionState, ProductionTask } from '../../types'
+import type { ProductionPublish, ProductionState, ProductionStep } from '../../types'
 import { publishVersion, sortPublishes } from './taskPublishes'
 import type { Selection } from './Production'
 import { useArchiveDelete, UNLOCK_PHRASE } from './MenuEdit'
@@ -23,7 +23,7 @@ export function EntityContextMenu({ project, state, entity, setState, setSelecti
   setState: (patch: (prev: ProductionState) => ProductionState) => void
   setSelection: (selection: Selection) => void; onEdit: () => void
   publishesByTask: Record<string, ProductionPublish[]>
-  onOpenVersion: (task: ProductionTask, version: string) => void   // opens the task panel on that version
+  onOpenVersion: (task: ProductionStep, version: string) => void   // opens the task panel on that version
 }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -57,7 +57,7 @@ export function EntityContextMenu({ project, state, entity, setState, setSelecti
   const remove = async () => {
     try {
       await productionSync.flush()
-      archive.request(isShot ? { kind: 'shot', seq: seq?.name ?? '', shot: entity.name } : { kind: 'asset', class_token: entity.class, name: entity.name }, entity.name, () => {
+      archive.request(isShot ? { kind: 'shot', seq: seq?.name ?? '', shot: entity.name } : { kind: 'asset', type: entity.type, name: entity.name }, entity.name, () => {
         setState(prev => ({ ...prev, shots: prev.shots.filter(s => s.id !== entity.id), assets: prev.assets.filter(s => s.id !== entity.id) }))
         setSelection({ kind: 'none' })
       })
@@ -69,7 +69,7 @@ export function EntityContextMenu({ project, state, entity, setState, setSelecti
     if (!name) return
     setBusy(true)
     try {
-      const params = isShot ? { kind: 'shot' as const, seq: seq?.name ?? '', shot: entity.name } : { kind: 'asset' as const, class_token: entity.class, name: entity.name }
+      const params = isShot ? { kind: 'shot' as const, seq: seq?.name ?? '', shot: entity.name } : { kind: 'asset' as const, type: entity.type, name: entity.name }
       const info = await api.getEntityFolder(project, params, { count: false })
       if (!info.rel_path || !info.exists) { toast.error(`Pas de dossier sur le disque pour ${entity.name}`); return }
       await api.createDirectory(project, info.rel_path.split('/'), name)
@@ -79,7 +79,7 @@ export function EntityContextMenu({ project, state, entity, setState, setSelecti
     finally { setBusy(false) }
   }
   // Tasks that have at least one versioned publish, for "Ouvrir une version".
-  const versioned = entity.tasks.flatMap(task => {
+  const versioned = entity.steps.flatMap(task => {
     const versions = sortPublishes(publishesByTask[`${entity.id}|${task.id}`] ?? []).map(p => publishVersion(p.file)).filter(Boolean)
     return versions.length ? [{ task, versions: [...new Set(versions)] }] : []
   })

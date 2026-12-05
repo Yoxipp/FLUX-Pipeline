@@ -1,68 +1,66 @@
 {
   "assembly": null,
-  "class": "CHAR",
   "component": {
     "blocks": [
       {
+        "choice": "",
         "deferred": false,
-        "name": "model",
-        "variant": ""
+        "name": "model"
       },
       {
+        "choice": "",
         "deferred": false,
-        "name": "look",
-        "variant": ""
+        "name": "look"
       },
       {
+        "choice": "",
         "deferred": false,
-        "name": "rig",
-        "variant": ""
+        "name": "rig"
       }
     ],
-    "class": "CHAR",
-    "departments": [
-      "GEO",
-      "RIG"
-    ],
-    "dir": "<ROOT>/DOSSIER_PROJETS/BRICKS/assets/chara/UTAH/usd",
+    "dir": "<ROOT>/DOSSIER_PROJETS/bricks/assets/char/utah/usd/component",
     "files": [
       {
         "active": true,
         "arc": "reference",
-        "base": "CHAR_GEO_UTAH_null",
+        "base": "bricks_char_utah_geo_modeling_main",
         "block": "model",
+        "choice": "",
         "composed_version": "v001",
-        "department": "GEO",
         "depends": [],
-        "format": "usd",
+        "format": "usda",
         "found": true,
-        "id": "geo_null",
-        "instance": "null",
+        "id": "geo_main",
         "kind": "geometry",
-        "label": "CHAR_GEO_UTAH_null",
+        "label": "bricks_char_utah_geo_modeling_main",
         "prim": "",
         "prim_changed": false,
         "proxy": false,
         "proxy_of": [],
         "resolved_version": "v001",
         "source": "publish",
+        "step": "geo",
         "targets": [],
-        "variant": "",
-        "variante": "",
+        "task": "modeling",
+        "variant": "main",
         "version": "latest"
       }
     ],
-    "last": "<ROOT>/DOSSIER_PROJETS/BRICKS/assets/chara/UTAH/usd/UTAH_LAST.usda",
-    "legacy": false,
-    "name": "UTAH",
+    "last": "<ROOT>/DOSSIER_PROJETS/bricks/assets/char/utah/usd/component/last/bricks_char_utah_component_last.usda",
+    "name": "utah",
     "proposed": [],
     "state": "ok",
+    "steps": [
+      "geo",
+      "rig"
+    ],
     "tokens": {
-      "CLASS": "CHAR"
+      "type": "char"
     },
+    "type": "char",
     "used_by": [],
     "variant_sets": {
-      "geo_null": [
+      "geo_main": [
         "off",
         "on"
       ]
@@ -74,7 +72,8 @@
     ],
     "warnings": []
   },
-  "name": "UTAH",
-  "project": "BRICKS",
+  "name": "utah",
+  "project": "bricks",
+  "type": "char",
   "used_by": []
 }

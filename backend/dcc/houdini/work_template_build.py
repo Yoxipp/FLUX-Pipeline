@@ -8,10 +8,10 @@ Shelf Manager), never inside the FLUX backend:
 
 Writes into *out_dir* (default ``backend/resources/scenes/houdini/work``):
 
-* ``RENDER.hip``      the maintainer's sequence render scene (``flux_template_sequence_render.hip``)
+* ``render.hip``      the maintainer's sequence render scene (``flux_template_sequence_render.hip``)
                       with a FLUX Work LOP in ``/stage``;
-* ``DEFAULT_SOP.hip`` ``/obj/WORK`` geo: FLUX Work SOP, ``IN_ANIM`` -> ``OUT_WORK``;
-* ``DEFAULT_LOP.hip`` ``/stage``: FLUX Work LOP and ``OUT_WORK``.
+* ``default_sop.hip`` ``/obj/work`` geo: FLUX Work SOP, ``IN_ANIM`` -> ``OUT_WORK``;
+* ``default_lop.hip`` ``/stage``: FLUX Work LOP and ``OUT_WORK``.
 
 The FLUX Work context stays empty: FLUX copies a template into ``w000`` and the Work
 fills it from the task's manifest when the scene opens. The extension of the outputs
@@ -27,7 +27,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCENES = os.path.normpath(os.path.join(HERE, "..", "..", "resources", "scenes", "houdini"))
 RENDER_SOURCE = os.path.join(SCENES, "flux_template_sequence_render.hip")
-WORK_NODE = "FLUX_WORK"
+WORK_NODE = "flux_work"
 
 
 def _work_node(parent, category: str):
@@ -61,14 +61,14 @@ def build_render(out_dir: str) -> dict:
     top = min((n.position() for n in stage.children() if n != work),
               key=lambda p: (-p[1], p[0]), default=hou.Vector2(0, 0))
     work.setPosition(top + hou.Vector2(-4, 1.5))
-    return _save(os.path.join(out_dir, "RENDER.hip"))
+    return _save(os.path.join(out_dir, "render.hip"))
 
 
 def build_default_sop(out_dir: str) -> dict:
     import hou
 
     hou.hipFile.clear(suppress_save_prompt=True)
-    geo = hou.node("/obj").createNode("geo", "WORK")
+    geo = hou.node("/obj").createNode("geo", "work")
     for child in geo.children():
         child.destroy()
     work = _work_node(geo, "Sop")
@@ -80,7 +80,7 @@ def build_default_sop(out_dir: str) -> dict:
     out.setRenderFlag(True)
     geo.layoutChildren()
     _note(geo, "Template FLUX : IN_ANIM = objet de l'anim du shot, travail entre IN et OUT.", work)
-    return _save(os.path.join(out_dir, "DEFAULT_SOP.hip"))
+    return _save(os.path.join(out_dir, "default_sop.hip"))
 
 
 def build_default_lop(out_dir: str) -> dict:
@@ -93,7 +93,7 @@ def build_default_lop(out_dir: str) -> dict:
     out.setDisplayFlag(True)
     stage.layoutChildren()
     _note(stage, "Template FLUX : pose un FLUX Shot Import en tete, travail jusqu'a OUT_WORK.", work)
-    return _save(os.path.join(out_dir, "DEFAULT_LOP.hip"))
+    return _save(os.path.join(out_dir, "default_lop.hip"))
 
 
 def _save(path: str) -> dict:

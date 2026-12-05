@@ -48,10 +48,11 @@ class DesignerConfig(unittest.TestCase):
         self.assertEqual((cfg["graphs"], cfg["size"], cfg["bitDepth"]), ([], None, None))
 
     def test_variant_for(self):
-        self.assertEqual(dx.variant_for("null", "Rock_Mossy", False), "")
-        self.assertEqual(dx.variant_for("null", "Rock_Mossy", True), "ROCKMOSSY")
-        self.assertEqual(dx.variant_for("dirty", "Rock", True), "DIRTYROCK")
-        self.assertEqual(dx.variant_for("dirty", "Rock", False), "DIRTY")
+        self.assertEqual(dx.variant_for("main", "Rock_Mossy", False), "main")
+        self.assertEqual(dx.variant_for("", "Rock_Mossy", False), "main")
+        self.assertEqual(dx.variant_for("main", "Rock_Mossy", True), "rockMossy")
+        self.assertEqual(dx.variant_for("dirty", "Rock", True), "dirtyRock")
+        self.assertEqual(dx.variant_for("dirty", "Rock", False), "dirty")
 
 
 class PublishDesigner(unittest.TestCase):
@@ -67,14 +68,14 @@ class PublishDesigner(unittest.TestCase):
         with mock.patch("core.paths.get_project_path", return_value=Path(__file__).parent), \
              mock.patch.object(sd_client.designer_client, "export", side_effect=_export) as ex, \
              mock.patch("features.publisher.publish_core.publish_file", side_effect=_fake_publish_file) as pf:
-            out = dx.publish_designer("PROJ", "ENV", "TEX", "ROCK", "null",
+            out = dx.publish_designer("proj", {"type": "env", "name": "rock", "step": "shading"}, "main",
                                       [{"package": "/p/rock.sbs", "graph": "Rock"}], sbsar=True)
         self.assertTrue(out["ok"], out)
         self.assertEqual(len(out["published"]), 4)
         self.assertTrue(ex.call_args.args[0]["sbsar"])
         names = sorted(c.args[5] for c in pf.call_args_list)
-        self.assertEqual(names, ["ENV_TEX_ROCK_BCOL", "ENV_TEX_ROCK_NORM", "ENV_TEX_ROCK_ROUGH",
-                                 "ENV_TEX_ROCK_SBSAR"])
+        self.assertEqual(names, ["proj_env_rock_shading_bcol_main", "proj_env_rock_shading_norm_main",
+                                 "proj_env_rock_shading_rough_main", "proj_env_rock_shading_sbsar_main"])
 
     def test_two_graphs_never_share_a_map(self):
         def _export(config):
@@ -87,18 +88,18 @@ class PublishDesigner(unittest.TestCase):
         with mock.patch("core.paths.get_project_path", return_value=Path(__file__).parent), \
              mock.patch.object(sd_client.designer_client, "export", side_effect=_export), \
              mock.patch("features.publisher.publish_core.publish_file", side_effect=_fake_publish_file) as pf:
-            out = dx.publish_designer("PROJ", "ENV", "TEX", "ROCK")
+            out = dx.publish_designer("proj", {"type": "env", "name": "rock", "step": "shading"})
         self.assertTrue(out["ok"], out)
         self.assertEqual(sorted(c.args[5] for c in pf.call_args_list),
-                         ["ENV_TEX_ROCK_BCOL_MOSS", "ENV_TEX_ROCK_BCOL_ROCK"])
+                         ["proj_env_rock_shading_bcol_moss", "proj_env_rock_shading_bcol_rock"])
 
     def test_nothing_asked_and_bridge_failure(self):
-        out = dx.publish_designer("PROJ", "ENV", "TEX", "ROCK", maps=False)
+        out = dx.publish_designer("proj", {"type": "env", "name": "rock", "step": "shading"}, maps=False)
         self.assertFalse(out["ok"])
         with mock.patch("core.paths.get_project_path", return_value=Path(__file__).parent), \
              mock.patch.object(sd_client.designer_client, "export",
                                return_value={"ok": False, "error": "Designer closed"}):
-            out = dx.publish_designer("PROJ", "ENV", "TEX", "ROCK")
+            out = dx.publish_designer("proj", {"type": "env", "name": "rock", "step": "shading"})
         self.assertEqual(out, {"ok": False, "error": "Designer closed"})
 
 

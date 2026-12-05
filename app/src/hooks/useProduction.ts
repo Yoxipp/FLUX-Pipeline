@@ -1,5 +1,5 @@
 // useProduction — load, reconcile-refresh, and debounced-save the production
-// store for the active project. Also indexes `publishes_by_task` for the UI.
+// store for the active project. Also indexes `publishes_by_step` for the UI.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
@@ -61,10 +61,10 @@ export function useProduction(project: string | null | undefined): UseProduction
       etagRef.current = c.etag
       const r: ProductionPayload = c.data
       setStateRaw(r.production)
-      setPublishesByTask(r.publishes_by_task || {})
+      setPublishesByTask(r.publishes_by_step || {})
       setPublishesUnmatched((r.publishes_unmatched || []).length)
-      setSequencesOnDisk(new Set((r.sequences_on_disk || []).map(s => s.toUpperCase())))
-      setShotsOnDisk(new Set((r.shots_on_disk || []).map(([sq, sh]) => `${sq.toUpperCase()}|${sh.toUpperCase()}`)))
+      setSequencesOnDisk(new Set(r.sequences_on_disk || []))
+      setShotsOnDisk(new Set((r.shots_on_disk || []).map(([sq, sh]) => `${sq}|${sh}`)))
       loaded.current = true
     } catch {
       // backend down / project gone — leave empty state so UI never explodes

@@ -229,7 +229,7 @@ def _send_through(session):
 
 @flow_node("dcc.may_import", "mayImport", icon="FileInput",
            inputs=[dc.EXEC, _S, port("path", "path", "Fichier a importer (.ma .mb .abc .fbx .obj .usd)",
-                                     "File to import", "$FLUX/PROJ/ASSET/chair_model_LAST.fbx", required=True)],
+                                     "File to import", "$FLUX/demo/assets/props/chair/geo/modeling/main/last/demo_props_chair_geo_modeling_main_last.fbx", required=True)],
            outputs=[dc.THEN, dc.ERR, port("nodes", "list[dcc_node]", "Fichier importe (tag FLUX pour la MAJ)",
                                           "Imported file (FLUX tag for the update)")],
            params=[port("mode", "str", "import, reference ou proxy (USD : mayaUsdProxyShape)",

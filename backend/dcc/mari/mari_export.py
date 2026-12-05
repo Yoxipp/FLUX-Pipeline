@@ -12,16 +12,15 @@ import time
 from pathlib import Path
 
 from core.logger import get_logger
+from flux_naming.constants import DEFAULT_VARIANT
 
 log = get_logger(__name__)
 
 
 def publish_mari(
     project: str,
-    class_tok: str,
-    task_tok: str,
-    name_tok: str,
-    instance: str = "null",
+    asset: dict,
+    variant: str = DEFAULT_VARIANT,
     file_format: str = "tif",
     conform_tx: bool = False,
     description: str = "",
@@ -30,7 +29,8 @@ def publish_mari(
     channel_params: dict[str, dict] | None = None,
     tx_only: bool = False,
 ) -> dict:
-    """Export Mari channels and ingest them into FLUX (one publish per channel).
+    """Export Mari channels and ingest them into FLUX as tasks of *asset* ({type, name,
+    step}), one publish per channel (the channel's map is the task).
 
     Mari writes each channel losslessly (tif 8 bits, exr float: faster than png too);
     FLUX then writes each map in its own format / bit depth / size (*channel_params*
@@ -43,7 +43,7 @@ def publish_mari(
     if not project_path.exists():
         return {"ok": False, "error": f"Projet introuvable : {project}"}
 
-    log.info("Mari publish: project=%s %s_%s_%s -> asking the bridge to export", project, class_tok, task_tok, name_tok)
+    log.info("Mari publish: project=%s %s -> asking the bridge to export", project, asset)
     export_dir = Path(tempfile.mkdtemp(prefix="flux_mari_"))
     # Each channel's own format: Mari writes it directly when it holds the channel's
     # depth, FLUX then keeps the file as is (no re-encode of every tile).
@@ -81,10 +81,9 @@ def publish_mari(
         files, tx_warnings = convert_to_tx(files, "Mari")
         conv_warnings += tx_warnings
         timings.append(f".tx {time.monotonic() - t0:.0f} s")
-    variante = instance.strip().upper() if instance.strip() and instance.strip().lower() != "null" else ""
     t0 = time.monotonic()
-    published, warnings = publish_maps(files, project_path, project, [class_tok, task_tok, name_tok],
-                                       variante, description, user, whole_name=True, soft="mari")
+    published, warnings = publish_maps(files, project_path, project, asset, variant, description, user,
+                                       whole_name=True, soft="mari")
     warnings = [f"Mari : {e}" for e in result.get("errors") or []] + conv_warnings + warnings
     for w in warnings:
         log.warning("Mari publish: %s", w)

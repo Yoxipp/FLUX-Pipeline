@@ -8,15 +8,11 @@ Creation projet / assets / seq / shots : `project_init.py`, `asset_creator.py`, 
 
 Les cles de `locks.py` sont des chemins absolus (ADR 0004 proposee).
 
-`update_sequence` (appele par la sync Production) : dossier d'une tache de plan = TYPE_SHOT (ADR 0019),
-repli CLASS pour les anciens projets, puis `shot/{seq}/{shot}/<token>` (`shot_task_template`). Un template
-avec un placeholder inconnu ne cree rien. Avec `counts=`, il ajoute ce qu'il a vraiment cree
-(`sequences`, `shots`, `tasks` dont dossiers de departement de la base, `subtasks`). Create-only : un
-dossier deja cree a l'ancien emplacement n'est ni deplace ni supprime.
+`update_sequence` (appele par la sync Production) : sequence, shots, dossiers de step et de task sur le gabarit
+ADR 0097 (`flux_naming/layout.py` : `shots/[{ep}/]{seq}/{shot}/{step}/{task}`, episode optionnel). Avec `counts=`, il ajoute ce qu'il a vraiment cree
+(`sequences`, `shots`, `steps`, `tasks`). Create-only.
 
-Tokens : `load_tokens` fusionne toujours les defauts (`core/constants.py` : CLASS, TYPE, TYPE_SHOT, INSTANCE) sous les valeurs du projet. Departements de plan par defaut : LAYOUT, ANIM, FX, CFX, CROWD, LIGHT (`lighting`), COMP (`comp`), RENDER (`render`) dans `shot/{seq}/{shot}` (ADR 0055). Un `tokens.json` existant sans LIGHT / COMP / RENDER recoit les anciens chemins (`lighting/{seq}`, `comp/{seq}/{shot}`, `render/{seq}/{shot}`, `LEGACY_SHOT_ROOT_TOKENS`). `GET /folder/projects/{p}/sequences` renvoie aussi `padding` (`SEQ_SHOT_PADDING`) pour que le Publisher numerote les nouveaux SEQ/SHOT comme le backend.
+Tokens (ADR 0097) : `core.tokens_store.load_tokens` lit `tokens.json` (sections `flux_naming/tokens.py` TOKEN_SECTIONS : type, name, step, step_shot, task, task_shot, ep, seq, shot, custom ; valeurs en minuscules, camelCase, `_` interdit) ; absent ou d'une autre convention = defauts (`flux_naming/constants.py`, steps de plan layout, anim, fx, cfx, crowd, light, comp, render). Aucun chemin dans tokens.json : le gabarit est `flux_naming/layout.py`. `GET /folder/projects/{p}/sequences` renvoie aussi `padding` (`{ep, seq, shot}` = `EP_PADDING`, `SEQ_PADDING`, `SHOT_PADDING`) pour que le Publisher numerote comme le backend.
 
-`asset_cleanup.py` (ADR 0033) : nettoyage d'un asset / du projet et clone propre. Les regles viennent du code
-courant (`resolve_publish_path`, parseur de noms, `MAP_ALIASES`), jamais d'une liste d'anciens formats : ne pas
-en ajouter. Seul ce qui est sur se fait (remise a sa place, doublon identique retire), annulable par le journal
-`.flux_cleanup/` ; le reste est un avertissement.
+Le nettoyeur d'anciens layouts (`asset_cleanup.py`, ADR 0033) et le clone de projet sont retires avec l'ADR 0097
+(pas de migration).

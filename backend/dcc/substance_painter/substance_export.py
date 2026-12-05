@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 
 from core.logger import get_logger
+from flux_naming.constants import DEFAULT_VARIANT
 
 log = get_logger(__name__)
 
@@ -133,10 +134,10 @@ def _size_log2(size) -> int:
 
 
 def map_token_from_filename(filename: str) -> str:
-    """Derive a FLUX instance token from a map file name.
+    """Map token (the publish task slot) of a map file name.
 
-    Painter names maps like ``TextureSet_BaseColor.png`` / ``..._Roughness.1001.png``.
-    We take the last alpha segment before any UDIM/frame number as the map token.
+    Painter names maps like ``TextureSet_BaseColor.png`` / ``..._Roughness.1001.png``:
+    the canonical token (bcol, rough...), else the last alpha segment, lowercase.
     """
     from dcc.texture_publish import canonical_map_token, split_map_name
 
@@ -145,10 +146,8 @@ def map_token_from_filename(filename: str) -> str:
 
 def publish_painter(
     project: str,
-    class_tok: str,
-    task_tok: str,
-    name_tok: str,
-    instance: str = "null",
+    asset: dict,
+    variant: str = DEFAULT_VARIANT,
     preset: str = "PBR Metallic Roughness",
     file_format: str = "png",
     bit_depth: str = "8",
@@ -164,8 +163,8 @@ def publish_painter(
     channels: list[dict] | None = None,
     tx_only: bool = False,
 ) -> dict:
-    """Export Painter maps and ingest them into FLUX (one publish per map, so only the
-    ticked maps get a texture folder). *tx_only*: publish the .tx instead of the
+    """Export Painter maps and ingest them into FLUX as tasks of *asset* ({type, name,
+    step}), one publish per map (the map is the task), so only the ticked maps get a folder. *tx_only*: publish the .tx instead of the
     exported images (lighter publish, see texture_publish.convert_to_tx).
 
     Returns {ok, published:[paths], tx:[paths]} or {ok: False, error}.
@@ -176,7 +175,7 @@ def publish_painter(
     if not project_path.exists():
         return {"ok": False, "error": f"Projet introuvable : {project}"}
 
-    log.info("Painter publish: project=%s %s_%s_%s -> asking the bridge to export", project, class_tok, task_tok, name_tok)
+    log.info("Painter publish: project=%s %s -> asking the bridge to export", project, asset)
     export_dir = Path(tempfile.mkdtemp(prefix="flux_painter_"))
     config = build_export_config(export_dir, preset, file_format, bit_depth,
                                  texture_sets or None, size, padding, dilation,
@@ -195,9 +194,8 @@ def publish_painter(
     tx_warnings: list[str] = []
     if tx_only:
         files, tx_warnings = convert_to_tx(files, "Painter")
-    variante = instance.strip().upper() if instance.strip() and instance.strip().lower() != "null" else ""
-    published, warnings = publish_maps(files, project_path, project, [class_tok, task_tok, name_tok],
-                                       variante, description, user, soft="painter")
+    published, warnings = publish_maps(files, project_path, project, asset, variant, description, user,
+                                       soft="painter")
     warnings = tx_warnings + warnings
     for w in warnings:
         log.warning("Painter publish: %s", w)

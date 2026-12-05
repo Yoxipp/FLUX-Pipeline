@@ -250,8 +250,8 @@ TYPE_BY_EXT: Dict[str, str] = {
     ".abc": "cache", ".vdb": "cache", ".bgeo": "cache", ".bgeo.sc": "cache", ".fbx": "cache", ".obj": "cache",
     ".tx": "texture", ".rat": "texture",
 }
-_ITER_RE = re.compile(r"_(LAST|v\d+)$", re.IGNORECASE)
-_ITER_PARAM_RE = re.compile(r"^(LAST|v\d+)$", re.IGNORECASE)
+_ITER_RE = re.compile(r"_(last|v\d+)$")
+_VERSION_PARAM_RE = re.compile(r"^(last|v\d+)$")
 LOG_ACTIONS = ("update", "import", "error")
 
 
@@ -325,11 +325,12 @@ def publish_record(path: Any, **meta: Any) -> Dict[str, Any]:
 
 # R1 retakes 3 and 10: one "infos" dict for PublishRequest and OnPublish, read by the
 # data.publish_infos node and by the OnPublish filters. Tokens come from the FLUX name
-# (flux_naming.naming.parse_filename, read only): asset
-# CLASS_TYPE_NAME_INSTANCE, shot SEQ_SHOT_TYPE_VARIANTE. task = the TYPE token (department
-# of the asset, task of the shot). soft: given by the caller, else from the extension.
-PUBLISH_INFO_KEYS = ("mode", "project", "soft", "user", "task", "class", "asset", "seq", "shot", "instance",
-                     "variant", "version", "file_type", "ext", "file", "path")
+# (flux_naming.naming.parse_filename, ADR 0097): asset {project}_{type}_{name}_{step}_{task}_{variant},
+# shot {project}[_ep{ep}]_sq{seq}_sh{shot}_{step}_{task}_{variant}. file_type / file / ext describe
+# the file. soft: given by the caller, else from the extension.
+NAME_INFO_KEYS = ("type", "name", "ep", "seq", "shot", "step", "task", "variant")
+PUBLISH_INFO_KEYS = ("mode", "project", "soft", "user", *NAME_INFO_KEYS, "version", "file_type", "ext", "file",
+                     "path")
 
 
 def publish_infos(file_name: Any, *, soft: str = "", project: str = "", user: str = "", path: Any = "",
@@ -340,20 +341,15 @@ def publish_infos(file_name: Any, *, soft: str = "", project: str = "", user: st
     name = Path(str(file_name or path or "")).name
     record = publish_record(path or name) if (path or name) else {}
     parsed = parse_filename(name) if name else None
-    shot = bool(parsed and parsed.get("is_shot"))
     out: Dict[str, Any] = {k: "" for k in PUBLISH_INFO_KEYS}
-    out.update({"mode": ("shot" if shot else "asset") if parsed else "", "project": project or "",
+    out.update({"mode": ("shot" if parsed["is_shot"] else "asset") if parsed else "",
+                "project": project or (parsed or {}).get("project") or "",
                 "soft": soft or record.get("soft") or "", "user": user or "",
                 "file_type": record.get("type") or "", "ext": record.get("ext") or "",
                 "file": record.get("file") or "", "path": str(path) if path else "",
                 "version": version if version is not None else record.get("version")})
     if parsed:
-        out.update({"task": parsed.get("TYPE") or "", "instance": parsed.get("INSTANCE") or "",
-                    "variant": parsed.get("VARIANTE") or ""})
-        if shot:
-            out.update({"seq": parsed.get("SEQ") or "", "shot": parsed.get("SHOT") or ""})
-        else:
-            out.update({"class": parsed.get("CLASS") or "", "asset": parsed.get("NAME") or ""})
+        out.update({k: parsed.get(k) or "" for k in NAME_INFO_KEYS})
     return out
 
 
@@ -452,9 +448,9 @@ def find_publishes(ctx, inputs, params):
                         "A publish (FindPublishes, PublishFile)", required=True)],
            outputs=[port("path", "path", "Fichier publie", "Published file"),
                     port("dir", "dir", "Dossier du publish", "Publish folder"),
-                    port("name", "str", "Nom de base (sans LAST / vNNN)", "Base name (without LAST / vNNN)",
-                         "CHAR_MOD_HERO_null"),
-                    port("version", "int", "Version (vide pour LAST)", "Version (empty for LAST)", 3),
+                    port("name", "str", "Nom de base (sans last / vNNN)", "Base name (without last / vNNN)",
+                         "demo_char_hero_geo_modeling_main"),
+                    port("version", "int", "Version (vide pour last)", "Version (empty for last)", 3),
                     port("user", "str", "Artiste", "Artist", "ADAM"),
                     port("date", "str", "Date du publish", "Publish date", "2026-10-23"),
                     port("soft", "str", "Logiciel (deduit de l'extension)", "Soft (from the extension)", "maya"),
@@ -480,40 +476,42 @@ def publish_fields(ctx, inputs, params):
 @flow_node("flux.resolve_path", "ResolvePath", icon="Link",
            inputs=[_OPT_EXEC],
            outputs=[_OPT_THEN,
-                    port("path", "path", "Fichier LAST ou vNNN (vide si absent)", "LAST or vNNN file (empty when missing)"),
+                    port("path", "path", "Fichier last ou vNNN (vide si absent)", "last or vNNN file (empty when missing)"),
                     port("dir", "dir", "Dossier du publish", "Publish folder"),
                     port("exists", "bool", "Le fichier existe", "The file exists", True)],
-           params=[port("project", "str", "Projet (vide : celui du flow)", "Project (empty: the flow's one)", "DEMO"),
-                   port("class", "str", "Classe (token CLASS)", "Class (CLASS token)", "CHAR", tokens="CLASS"),
-                   port("type", "str", "Type / departement (token TYPE)", "Type / department (TYPE token)", "MOD",
-                        tokens="TYPE"),
-                   port("name", "str", "Nom de l'asset", "Asset name", "HERO", tokens="NAME"),
-                   port("instance", "str", "Instance", "Instance", "null", default="null", tokens="INSTANCE"),
-                   port("variant", "str", "Variante (optionnelle)", "Variant (optional)", ""),
-                   port("iter", "str", "LAST ou vNNN", "LAST or vNNN", "LAST", default="LAST")],
+           params=[port("project", "str", "Projet (vide : celui du flow)", "Project (empty: the flow's one)", "demo"),
+                   port("type", "str", "Type de l'asset (token type)", "Asset type (type token)", "char", tokens="type"),
+                   port("name", "str", "Nom de l'asset (token name)", "Asset name (name token)", "hero", tokens="name"),
+                   port("step", "str", "Step (token step)", "Step (step token)", "geo", tokens="step"),
+                   port("task", "str", "Task (vide : la task par defaut du step)", "Task (empty: the step's default task)",
+                        "modeling"),
+                   port("variant", "str", "Variante (main par defaut)", "Variant (main by default)", "main",
+                        default="main"),
+                   port("version", "str", "last ou vNNN", "last or vNNN", "last", default="last")],
            shelf=43, aliases=["chemin asset", "resoudre", "path", "last"],
-           doc_fr="Donne le chemin publie d'un asset (dossier du publish, fichier LAST ou d'une version). Lecture.",
-           doc_en="Gives the published path of an asset (publish folder, LAST or version file). Read only.")
+           doc_fr="Donne le chemin publie d'un asset (dossier du publish, fichier last ou d'une version). Lecture.",
+           doc_en="Gives the published path of an asset (publish folder, last or version file). Read only.")
 def resolve_path(ctx, inputs, params):
-    from features.publisher.publish_core import resolve_publish_path
+    from features.publisher.publish_core import explain_unresolved_publish, resolve_publish_path
     from features.publisher.publish_layout import find_last_file, find_version_file
+    from core.tokens_store import load_tokens
+    from flux_naming.constants import DEFAULT_VARIANT, LAST_LABEL
+    from flux_naming.naming import build_asset_filename, get_base_name
+    from flux_naming.tokens import default_task
 
     _name, project_path = _project(ctx, params.get("project"))
-    parts = [_required_text(params.get(k), k).upper() for k in ("class", "type", "name")]
-    parts.append(_text(params.get("instance")) or "null")
-    if _text(params.get("variant")):
-        parts.append(_text(params.get("variant")).upper())
-    iteration = _text(params.get("iter")) or "LAST"
-    if not _ITER_PARAM_RE.match(iteration):
-        raise NodeError(f"iter : LAST ou vNNN attendu, recu `{iteration}`", code="E_PARAM_INVALID")
-    base = "_".join(parts)
-    folder = resolve_publish_path(project_path, f"{base}_LAST.usd")
+    typ, name, step = (_required_text(params.get(k), k).lower() for k in ("type", "name", "step"))
+    task = _text(params.get("task")).lower() or default_task(load_tokens(project_path), step)
+    version = (_text(params.get("version")) or LAST_LABEL).lower()
+    if not _VERSION_PARAM_RE.match(version):
+        raise NodeError(f"version : last ou vNNN attendu, recu `{version}`", code="E_PARAM_INVALID")
+    filename = build_asset_filename(project_path.name, typ, name, step, task,
+                                    _text(params.get("variant")).lower() or DEFAULT_VARIANT)
+    folder = resolve_publish_path(project_path, filename)
     if folder is None:
-        raise NodeError(f"`{base}` ne se resout pas dans le projet (tokens CLASS / NAME / TYPE)")
-    if iteration.upper() == "LAST":
-        found = find_last_file(folder, base)
-    else:
-        found = find_version_file(folder, base, iteration)
+        raise NodeError(explain_unresolved_publish(project_path, filename))
+    base = get_base_name(filename)
+    found = find_last_file(folder, base) if version == LAST_LABEL else find_version_file(folder, base, version)
     return {"path": str(found) if found else None, "dir": str(folder), "exists": bool(found and found.exists())}
 
 
@@ -553,10 +551,10 @@ def _seq_names(data: Dict[str, Any]) -> Dict[str, str]:
 
 @flow_node("flux.asset_info", "AssetInfo", icon="Box",
            inputs=[_PROJECT,
-                   port("asset", "str", "Asset : NOM ou CLASSE/NOM", "Asset: NAME or CLASS/NAME", "CHAR/HERO",
+                   port("asset", "str", "Asset : nom ou type/nom", "Asset: name or type/name", "char/hero",
                         required=True)],
            outputs=[port("found", "bool", "L'asset existe dans la Production", "The asset exists in Production", True),
-                    port("class", "str", "Classe", "Class", "CHAR"),
+                    port("type", "str", "Type de l'asset", "Asset type", "char"),
                     port("folder", "dir", "Dossier de l'asset", "Asset folder"),
                     port("record", "dict", "Fiche Production de l'asset", "Production record of the asset")],
            shelf=45, aliases=["asset", "fiche asset"],
@@ -564,24 +562,24 @@ def _seq_names(data: Dict[str, Any]) -> Dict[str, str]:
            doc_en="Reads the Production record of an asset and its folder.")
 def asset_info(ctx, inputs, params):
     name, path = _project(ctx, inputs.get("project"))
-    cls, _, nm = _required_text(inputs.get("asset"), "asset").upper().replace("\\", "/").rpartition("/")
+    typ, _, nm = _required_text(inputs.get("asset"), "asset").lower().replace("\\", "/").rpartition("/")
     hits = [a for a in _production(name).get("assets") or []
-            if str(a.get("name") or "").upper() == nm and (not cls or str(a.get("class") or "").upper() == cls)]
+            if str(a.get("name") or "") == nm and (not typ or str(a.get("type") or "") == typ)]
     if len(hits) > 1:
-        classes = ", ".join(sorted(str(a.get("class")) for a in hits))
-        raise NodeError(f"Asset `{nm}` ambigu ({classes}) : ecris CLASSE/NOM", code="E_PARAM_INVALID")
+        types = ", ".join(sorted(str(a.get("type")) for a in hits))
+        raise NodeError(f"Asset `{nm}` ambigu ({types}) : ecris type/nom", code="E_PARAM_INVALID")
     if not hits:
-        return {"found": False, "class": cls or None, "folder": None, "record": {}}
+        return {"found": False, "type": typ or None, "folder": None, "record": {}}
     record = hits[0]
-    klass = str(record.get("class") or "")
-    return {"found": True, "class": klass, "record": dict(record),
-            "folder": _entity_folder(path, "asset", class_token=klass, name=nm)}
+    kind = str(record.get("type") or "")
+    return {"found": True, "type": kind, "record": dict(record),
+            "folder": _entity_folder(path, "asset", type_=kind, name=nm)}
 
 
 @flow_node("flux.shot_info", "ShotInfo", icon="Clapperboard",
            inputs=[_PROJECT,
-                   port("seq", "str", "Sequence", "Sequence", "SEQ010", required=True, tokens="SEQ"),
-                   port("shot", "str", "Plan", "Shot", "SHOT010", required=True, tokens="SHOT")],
+                   port("seq", "str", "Sequence (token seq)", "Sequence (seq token)", "010", required=True, tokens="seq"),
+                   port("shot", "str", "Plan (token shot)", "Shot (shot token)", "0010", required=True, tokens="shot")],
            outputs=[port("found", "bool", "Le plan existe dans la Production", "The shot exists in Production", True),
                     port("folder", "dir", "Dossier du plan", "Shot folder"),
                     port("record", "dict", "Fiche Production du plan", "Production record of the shot")],
@@ -590,12 +588,11 @@ def asset_info(ctx, inputs, params):
            doc_en="Reads the Production record of a shot and its folder.")
 def shot_info(ctx, inputs, params):
     name, path = _project(ctx, inputs.get("project"))
-    seq = _required_text(inputs.get("seq"), "seq").upper()
-    shot = _required_text(inputs.get("shot"), "shot").upper()
+    seq = _required_text(inputs.get("seq"), "seq").lower()
+    shot = _required_text(inputs.get("shot"), "shot").lower()
     data = _production(name)
-    seq_ids = {i for i, n in _seq_names(data).items() if n.upper() == seq}
-    hits = [s for s in data.get("shots") or []
-            if s.get("seq_id") in seq_ids and str(s.get("name") or "").upper() == shot]
+    seq_ids = {i for i, n in _seq_names(data).items() if n == seq}
+    hits = [s for s in data.get("shots") or [] if s.get("seq_id") in seq_ids and str(s.get("name") or "") == shot]
     if not hits:
         return {"found": False, "folder": None, "record": {}}
     return {"found": True, "record": {**hits[0], "seq": seq},
@@ -604,32 +601,32 @@ def shot_info(ctx, inputs, params):
 
 @flow_node("flux.list_assets", "ListAssets", icon="Boxes",
            inputs=[_PROJECT],
-           outputs=[port("names", "list[str]", "Noms des assets", "Asset names", ["HERO", "TREE"]),
+           outputs=[port("names", "list[str]", "Noms des assets", "Asset names", ["hero", "tree"]),
                     port("records", "list[dict]", "Fiches Production", "Production records"),
                     port("count", "int", "Nombre d'assets", "Number of assets", 2)],
-           params=[port("class", "pattern", "Motif sur la classe (vide : toutes)", "Pattern on the class (empty: all)",
-                        "CHAR PROP")],
+           params=[port("type", "pattern", "Motif sur le type (vide : tous)", "Pattern on the type (empty: all)",
+                        "char props")],
            shelf=47, aliases=["assets", "liste assets"],
-           doc_fr="Liste les assets de la Production, filtres par classe.",
-           doc_en="Lists the Production assets, filtered by class.")
+           doc_fr="Liste les assets de la Production, filtres par type.",
+           doc_en="Lists the Production assets, filtered by type.")
 def list_assets(ctx, inputs, params):
     name, _path = _project(ctx, inputs.get("project"))
     assets = list(_production(name).get("assets") or [])
-    keep = _mask(params.get("class"), [str(a.get("class") or "") for a in assets], "class")
+    keep = _mask(params.get("type"), [str(a.get("type") or "") for a in assets], "type")
     records = [dict(a) for a, k in zip(assets, keep) if k]
     return {"names": [str(a.get("name") or "") for a in records], "records": records, "count": len(records)}
 
 
 @flow_node("flux.list_shots", "ListShots", icon="Film",
            inputs=[_PROJECT],
-           outputs=[port("names", "list[str]", "Plans SEQ/SHOT", "Shots SEQ/SHOT", ["SEQ010/SHOT010"]),
+           outputs=[port("names", "list[str]", "Plans seq/shot", "Shots seq/shot", ["010/0010"]),
                     port("records", "list[dict]", "Fiches Production (avec seq)", "Production records (with seq)"),
                     port("count", "int", "Nombre de plans", "Number of shots", 1)],
            params=[port("seq", "pattern", "Motif sur la sequence (vide : toutes)",
-                        "Pattern on the sequence (empty: all)", "SEQ01*")],
+                        "Pattern on the sequence (empty: all)", "01*")],
            shelf=48, aliases=["plans", "shots", "liste plans"],
-           doc_fr="Liste les plans de la Production (SEQ/SHOT), filtres par sequence.",
-           doc_en="Lists the Production shots (SEQ/SHOT), filtered by sequence.")
+           doc_fr="Liste les plans de la Production (seq/shot), filtres par sequence.",
+           doc_en="Lists the Production shots (seq/shot), filtered by sequence.")
 def list_shots(ctx, inputs, params):
     name, _path = _project(ctx, inputs.get("project"))
     data = _production(name)
@@ -734,7 +731,7 @@ def _simulate_archive(ctx, inputs, params):
 
 @flow_node("flux.archive", "Archive", icon="Archive",
            inputs=[_EXEC, port("path", "path", "Fichier ou dossier du projet", "Project file or folder",
-                               "shot/SEQ010/SH010/tmp", required=True)],
+                               "shots/010/0010/tmp", required=True)],
            outputs=[*_EXITS, port("archived_to", "path", "Ou il a ete archive", "Where it was archived")],
            effect=True, simulate=_simulate_archive, shelf=81, aliases=["archiver", "ranger", "corbeille"],
            doc_fr="Deplace un fichier ou un dossier du projet dans ARCHIVE/<date>_<ARTISTE>/. N'efface jamais.",
@@ -757,6 +754,7 @@ def _publish_args(ctx, inputs, params) -> Tuple[Path, Optional[str], str, str, P
 
 
 def _simulate_publish_file(ctx, inputs, params):
+    from features.publisher.last_pointer import last_path
     from features.publisher.publish_layout import next_publish_version
     from flux_actions.runner import preview_publish_action
 
@@ -767,7 +765,7 @@ def _simulate_publish_file(ctx, inputs, params):
     rec = publish_record(Path(dest) / (target or source.name))
     ext = rec["ext"] or source.suffix
     version = next_publish_version(Path(dest), rec["name"], ext) if Path(dest).is_dir() else 1
-    path = Path(dest) / f"{rec['name']}_LAST{ext}"
+    path = last_path(Path(dest), rec["name"], ext)
     lines = [_line("publish", f"publierait {source} comme {rec['name']} v{version:03d} dans {dest}", path)]
     if not source.exists():
         lines.append(_line("warn", f"{source} n'existe pas encore", source))
@@ -776,16 +774,16 @@ def _simulate_publish_file(ctx, inputs, params):
 
 @flow_node("flux.publish_file", "PublishFile", icon="PackagePlus",
            inputs=[_EXEC, port("source", "path", "Fichier a publier", "File to publish",
-                               "work/CHAR_MOD_HERO_null.usd", required=True)],
+                               "work/demo_char_hero_geo_modeling_main.usd", required=True)],
            outputs=[*_EXITS, port("publish", "publish", "Le publish cree", "The publish made"),
-                    port("path", "path", "Fichier LAST publie", "Published LAST file")],
+                    port("path", "path", "Fichier last publie", "Published last file")],
            params=[port("target_name", "str", "Nom FLUX du publish (vide : nom du fichier)",
-                        "FLUX name of the publish (empty: file name)", "CHAR_MOD_HERO_null.usd"),
+                        "FLUX name of the publish (empty: file name)", "demo_char_hero_geo_modeling_main.usd"),
                    port("description", "str", "Description du publish", "Publish description", "Retake lumiere",
                         default="")],
            effect=True, simulate=_simulate_publish_file, shelf=82, aliases=["publier", "publish", "version"],
-           doc_fr="Publie un fichier dans le layout FLUX (nouvelle vNNN et LAST), comme le Publisher.",
-           doc_en="Publishes a file into the FLUX layout (new vNNN and LAST), like the Publisher.")
+           doc_fr="Publie un fichier dans le layout FLUX (nouvelle vNNN et last), comme le Publisher.",
+           doc_en="Publishes a file into the FLUX layout (new vNNN and last), like the Publisher.")
 def publish_file(ctx, inputs, params):
     from flux_actions.runner import run_publish_action
 
@@ -903,7 +901,7 @@ def _simulate_conform(ctx, inputs, params):
 
 @flow_node("flux.conform_texture", "ConformTexture", icon="Palette",
            inputs=[_EXEC, port("source", "path", "Texture, dossier ou motif UDIM (<UDIM>)",
-                               "Texture, folder or UDIM pattern (<UDIM>)", "tex/HERO_BaseColor.<UDIM>.exr",
+                               "Texture, folder or UDIM pattern (<UDIM>)", "tex/hero_basecolor.<UDIM>.exr",
                                required=True)],
            outputs=[*_EXITS, port("tx_paths", "list[path]", "Fichiers .tx", ".tx files"),
                     port("converted", "int", "Textures converties", "Textures converted", 4),
@@ -964,7 +962,7 @@ def _simulate_proxy(ctx, inputs, params):
 
 @flow_node("flux.generate_proxy", "GenerateProxy", icon="Shrink",
            inputs=[_EXEC, port("source", "path", "Asset USD source", "Source USD asset",
-                               "assets/CHR/HERO/HERO_LAST.usd", required=True)],
+                               "assets/char/hero/usd/component/last/demo_char_hero_component_last.usda", required=True)],
            outputs=[*_EXITS, port("proxy_path", "path", "Layer proxy ecrit", "Written proxy layer"),
                     port("mesh_count", "int", "Meshes traites", "Meshes processed", 12),
                     port("tri_count", "int", "Triangles du proxy", "Proxy triangles", 4800)],
@@ -999,7 +997,7 @@ _USD_EXTS = (".usd", ".usda", ".usdc")
 
 
 @flow_node("flux.usd_check", "UsdCheck", icon="ShieldCheck",
-           inputs=[_EXEC, port("source", "path", "USD publie", "Published USD", "assets/CHR/HERO/HERO_LAST.usd",
+           inputs=[_EXEC, port("source", "path", "USD publie", "Published USD", "assets/char/hero/usd/component/last/demo_char_hero_component_last.usda",
                                required=True)],
            outputs=[*_EXITS, port("issues", "list[str]", "Ce qui ne va pas", "What is wrong"),
                     port("count", "int", "Nombre de problemes", "Number of issues", 0),
@@ -1065,13 +1063,13 @@ def _simulate_flatten(ctx, inputs, params):
 
 @flow_node("flux.usd_flatten", "UsdFlatten", icon="Layers",
            inputs=[_EXEC,
-                   port("source", "path", "USD source", "Source USD", "shot/SEQ010/SH010/stage.usda", required=True),
+                   port("source", "path", "USD source", "Source USD", "shots/010/0010/usd/stage/last/demo_sq010_sh0010_stage_last.usda", required=True),
                    port("dest", "path", "USD aplati (.usda / .usdc)", "Flattened USD (.usda / .usdc)",
-                        "deliver/SH010_flat.usdc", required=True)],
+                        "deliver/sh0010_flat.usdc", required=True)],
            outputs=[*_EXITS, port("path", "path", "Fichier ecrit", "Written file"),
                     port("missing", "list[str]", "References introuvables, absentes du fichier aplati",
                          "References that do not resolve, missing from the flattened file",
-                         ["assets/chara/HERO/usd/HERO_LAST.usda"]),
+                         ["assets/char/hero/usd/component/last/demo_char_hero_component_last.usda"]),
                     port("complete", "bool", "Toutes les references ont ete trouvees", "Every reference was found",
                          True)],
            params=[port("overwrite", "bool", "Ecraser dest s'il existe", "Overwrite dest when it exists", False,
@@ -1117,10 +1115,10 @@ def _refresh_node(key: str, verb_fr: str):
 
 
 _REFRESH_PORTS = dict(
-    inputs=[_EXEC, port("folder", "dir", "Dossier du publish", "Publish folder", "assets/CHR/HERO/mod/null",
+    inputs=[_EXEC, port("folder", "dir", "Dossier du publish", "Publish folder", "assets/char/hero/geo/modeling/main",
                         required=True)],
     outputs=[*_EXITS, port("updated", "bool", "Quelque chose a ete mis a jour", "Something was updated", True)],
-    params=[port("base", "str", "Nom de base du publish", "Publish base name", "CHAR_MOD_HERO_null", required=True),
+    params=[port("base", "str", "Nom de base du publish", "Publish base name", "demo_char_hero_geo_modeling_main", required=True),
             port("ext", "str", "Extension", "Extension", ".usd", default=".usd")],
 )
 
@@ -1136,7 +1134,7 @@ refresh_shot_stage = flow_node(
     "flux.refresh_shot_stage", "RefreshShotStage", icon="RefreshCcw", **_REFRESH_PORTS,
     effect=True, simulate=_sim_stage, shelf=89, aliases=["stage", "shot stage", "usd plan"],
     doc_fr="Regenere le stage USD du plan depuis un dossier de publish d'un departement de plan.",
-    doc_en="Regenerates the shot USD stage from a publish folder of a shot department.")(_body_stage)
+    doc_en="Regenerates the shot USD stage from a publish folder of a shot step.")(_body_stage)
 
 
 # -- flux.refuse_publish (P8) -------------------------------------------------------

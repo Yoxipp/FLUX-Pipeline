@@ -89,8 +89,8 @@ class ExportConfigAndTokens(unittest.TestCase):
         self.assertEqual(br._map_label("$textureSet_Height.$udim"), "Height")
 
     def test_map_token_from_filename(self):
-        self.assertEqual(se.map_token_from_filename("HeroBody_BaseColor.png"), "BCOL")
-        self.assertEqual(se.map_token_from_filename("HeroBody_Roughness.1001.exr"), "ROUGH")
+        self.assertEqual(se.map_token_from_filename("HeroBody_BaseColor.png"), "bcol")
+        self.assertEqual(se.map_token_from_filename("HeroBody_Roughness.1001.exr"), "rough")
 
 
 class PublishPainter(unittest.TestCase):
@@ -106,20 +106,20 @@ class PublishPainter(unittest.TestCase):
              mock.patch.object(sp_client.substance_client, "export", side_effect=_export), \
              mock.patch("features.publisher.publish_core.publish_file",
                         side_effect=lambda src, *a, **k: Path("/proj/dest") / Path(src).name) as pf:
-            out = se.publish_painter("PROJ", "CHAR", "TEX", "HERO", "null")
+            out = se.publish_painter("proj", {"type": "char", "name": "hero", "step": "shading"})
         self.assertTrue(out["ok"], out)
         self.assertEqual(len(out["published"]), 2)
-        # each map ingested with a composed FLUX target name (map token uppercased)
+        # each map ingested with a composed FLUX target name (the map is the task)
         names = [k.kwargs.get("target_name") or k.args[5] for k in pf.call_args_list]
-        self.assertIn("CHAR_TEX_HERO_BCOL", names)
-        self.assertIn("CHAR_TEX_HERO_ROUGH", names)
+        self.assertIn("proj_char_hero_shading_bcol_main", names)
+        self.assertIn("proj_char_hero_shading_rough_main", names)
 
     def test_export_failure(self):
         with mock.patch("core.paths.get_project_path", return_value=Path("/proj")), \
              mock.patch("pathlib.Path.exists", return_value=True), \
              mock.patch.object(sp_client.substance_client, "export",
                                return_value={"ok": False, "error": "Painter closed"}):
-            out = se.publish_painter("PROJ", "CHAR", "TEX", "HERO")
+            out = se.publish_painter("proj", {"type": "char", "name": "hero", "step": "shading"})
         self.assertFalse(out["ok"])
 
 
@@ -138,11 +138,11 @@ class PublishMari(unittest.TestCase):
              mock.patch.object(mari_client_mod.mari_client, "export", side_effect=_export), \
              mock.patch("features.publisher.publish_core.publish_file",
                         side_effect=lambda src, *a, **k: Path("/proj/dest") / Path(src).name) as pf:
-            out = me.publish_mari("PROJ", "CHAR", "TEX", "HERO", "null")
+            out = me.publish_mari("proj", {"type": "char", "name": "hero", "step": "shading"}, "dirty")
         self.assertTrue(out["ok"], out)
         self.assertEqual(len(out["published"]), 2)
         names = [k.args[5] for k in pf.call_args_list]
-        self.assertEqual(sorted(names), ["CHAR_TEX_HERO_BCOL", "CHAR_TEX_HERO_DIFFUSE"])
+        self.assertEqual(sorted(names), ["proj_char_hero_shading_bcol_dirty", "proj_char_hero_shading_diffuse_dirty"])
 
 
 if __name__ == "__main__":

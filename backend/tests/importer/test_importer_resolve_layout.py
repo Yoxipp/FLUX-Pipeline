@@ -1,9 +1,10 @@
-# test_importer_resolve_layout.py — end-to-end token->folder->import over the
-# per-format single-file publish layout (active <ext>/<base>_LAST.ext + archived
-# <ext>/<base>_vNNN.ext), with a real tokens.json project.
+# test_importer_resolve_layout.py — end-to-end entity -> {variant} folder -> import over the
+# ADR 0097 publish layout (vNNN/<base>_vNNN.ext + last/<base>_last.ext[.link]), with a real
+# tokens.json project.
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,140 +13,182 @@ import features.importer.importer_resolve as ir
 from core.tokens_store import save_tokens
 from flux_naming.tokens import build_default_tokens
 from features.publisher.publish_core import resolve_publish_path
-from features.publisher.publish_layout import publish_into_layout
+from features.publisher.publish_layout import finalize_rendered_version, publish_into_layout
 
-# Uses only default tokens: CLASS CHAR -> assets/chara, TYPE RIG -> rig, and the
-# NAME fallback (CLASS_path/NAME) -> assets/chara/CECILE. Instance "all".
-_CLASS, _TYPE, _NAME, _INST = "CHAR", "RIG", "CECILE", "all"
-_BASE = "CHAR_RIG_CECILE_ALL"                      # get_base_name of the token combo (uppercased)
-_EXPECT_REL = ("assets", "chara", "CECILE", "rig", "all")
-
-
-def _project() -> Path:
-    d = Path(tempfile.mkdtemp())
-    save_tokens(d, build_default_tokens())
-    return d
+# Default tokens only: type char, step rig (task rigging), variant main.
+_ENTITY = {"type": "char", "name": "cecile", "step": "rig", "task": "rigging"}
+_BASE = "proj_char_cecile_rig_rigging_main"
+_EXPECT_REL = ("assets", "char", "cecile", "rig", "rigging", "main")
+_SHOT = {"seq": "010", "shot": "0020", "step": "light", "task": "lighting"}
+_SHOT_BASE = "proj_sq010_sh0020_light_lighting_main"
 
 
-def _publish(project: Path, n: int) -> Path:
-    """Publish *n* successive USD versions; return the resolved publish folder."""
-    dest = resolve_publish_path(project, f"{_BASE}_LAST.usd")
-    src_dir = project / "_src"
-    src_dir.mkdir(exist_ok=True)
-    for i in range(1, n + 1):
-        src = src_dir / f"v{i}.usd"
-        src.write_text(f"v{i}")
-        publish_into_layout(src, dest, _BASE)
-    return dest
-
-
-class ImporterResolveFlatLayout(unittest.TestCase):
+class _ProjectCase(unittest.TestCase):
     def setUp(self):
         ir._BCACHE.clear()  # backend TTL cache would otherwise hide fresh disk state
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.proj = self.tmp / "proj"   # folder name = project token
+        self.proj.mkdir()
+        save_tokens(self.proj, build_default_tokens())
 
-    def test_token_resolves_to_expected_folder(self):
-        proj = _project()
-        dest = resolve_publish_path(proj, f"{_BASE}_LAST.usd")
-        self.assertEqual(dest, proj.joinpath(*_EXPECT_REL))
-        # and it matches what the importer resolves internally
-        self.assertEqual(ir._resolve_folder(proj, _CLASS, _TYPE, _NAME, _INST), dest)
+    def _src(self, name: str, text: str) -> Path:
+        src_dir = self.tmp / "src"
+        src_dir.mkdir(exist_ok=True)
+        src = src_dir / name
+        src.write_text(text)
+        return src
 
-    def test_first_publish_import_finds_flat_last(self):
-        proj = _project()
-        dest = _publish(proj, 1)
+    def _publish(self, n: int, ext: str = ".usd", base: str = _BASE, settings: dict | None = None) -> Path:
+        """Publish *n* successive versions; return the resolved {variant} folder."""
+        dest = resolve_publish_path(self.proj, f"{base}_last{ext}")
+        for i in range(1, n + 1):
+            publish_into_layout(self._src(f"v{i}{ext}", f"v{i}"), dest, base, settings=settings)
         ir._BCACHE.clear()
-        self.assertEqual(ir.get_available_iters(proj, _CLASS, _TYPE, _NAME, _INST), ["LAST", "v001"])
-        res = ir.resolve_import_path(proj, _CLASS, _TYPE, _NAME, _INST, "LAST")
-        self.assertTrue(res["ok"], res)
-        self.assertEqual(res["ext"], ".usd")
-        self.assertEqual(Path(res["path"]), dest / f"{_BASE}_LAST.usd")
-        # ADR 0017: USD LAST is a pointer layer on the version
-        self.assertIn(f"@./{_BASE}_v001.usd@", Path(res["path"]).read_text())
+        return dest
 
-    def test_second_publish_exposes_last_and_v001(self):
-        proj = _project()
-        dest = _publish(proj, 2)
-        ir._BCACHE.clear()
-        self.assertEqual(
-            ir.get_available_iters(proj, _CLASS, _TYPE, _NAME, _INST),
-            ["LAST", "v002", "v001"],
-        )
-        # LAST -> stable flat path, pointing at the newest version
-        last = ir.resolve_import_path(proj, _CLASS, _TYPE, _NAME, _INST, "LAST")
-        self.assertTrue(last["ok"], last)
-        self.assertEqual(Path(last["path"]), dest / f"{_BASE}_LAST.usd")
-        self.assertIn(f"@./{_BASE}_v002.usd@", Path(last["path"]).read_text())
-        # v001 -> immutable version file in the shared folder, beside LAST
-        v1 = ir.resolve_import_path(proj, _CLASS, _TYPE, _NAME, _INST, "v001")
-        self.assertTrue(v1["ok"], v1)
-        self.assertEqual(Path(v1["path"]), dest / f"{_BASE}_v001.usd")
-        self.assertEqual(Path(v1["path"]).read_text(), "v1")
 
-    def test_missing_iter_reports_not_found(self):
-        proj = _project()
-        _publish(proj, 1)
-        ir._BCACHE.clear()
-        res = ir.resolve_import_path(proj, _CLASS, _TYPE, _NAME, _INST, "v999")
+class ImporterResolveLayout(_ProjectCase):
+    def test_entity_resolves_to_variant_folder(self):
+        dest = resolve_publish_path(self.proj, f"{_BASE}_last.usd")
+        self.assertEqual(dest, self.proj.joinpath(*_EXPECT_REL))
+        self.assertEqual(ir._resolve_folder(self.proj, _ENTITY), dest)
+        # Uppercase input and an explicit default variant give the same folder.
+        self.assertEqual(ir._resolve_folder(self.proj, {**{k: v.upper() for k, v in _ENTITY.items()},
+                                                        "variant": "main"}), dest)
+
+    def test_unknown_step_is_refused(self):
+        self.assertIsNone(ir._resolve_folder(self.proj, {**_ENTITY, "step": "nope"}))
+        res = ir.resolve_import_path(self.proj, {**_ENTITY, "step": "nope"})
         self.assertFalse(res["ok"])
 
-
-class ImporterResolveLayeredUsd(unittest.TestCase):
-    """ADR 0017 U3c: layered USD versions live in <base>_vNNN/<base>.usd."""
-
-    def setUp(self):
-        ir._BCACHE.clear()
-
-    def test_version_folder_root_layer_is_listed_and_resolved(self):
-        proj = _project()
-        dest = resolve_publish_path(proj, f"{_BASE}_LAST.usd")
-        for n in (1, 2):
-            vdir = dest / f"{_BASE}_v00{n}"
-            vdir.mkdir(parents=True)
-            (vdir / f"{_BASE}.usd").write_text("#usda 1.0\n")
-            (vdir / f"{_BASE}_skel.usd").write_text("#usda 1.0\n")
-        self.assertEqual(ir.get_available_iters(proj, _CLASS, _TYPE, _NAME, _INST), ["v002", "v001"])
-        res = ir.resolve_import_path(proj, _CLASS, _TYPE, _NAME, _INST, "v001")
+    def test_first_publish_last_is_a_pointer_layer(self):
+        dest = self._publish(1)
+        self.assertEqual(ir.get_available_versions(self.proj, _ENTITY), ["last", "v001"])
+        res = ir.resolve_import_path(self.proj, _ENTITY, "last")
         self.assertTrue(res["ok"], res)
-        self.assertEqual(Path(res["path"]), dest / f"{_BASE}_v001" / f"{_BASE}.usd")
+        self.assertEqual(res["ext"], ".usd")
+        self.assertEqual(Path(res["path"]), dest / "last" / f"{_BASE}_last.usd")
+        # ADR 0017: a USD last is a pointer layer on the version
+        self.assertIn(f"@../v001/{_BASE}_v001.usd@", Path(res["path"]).read_text())
 
+    def test_second_publish_exposes_last_and_versions(self):
+        dest = self._publish(2)
+        self.assertEqual(ir.get_available_versions(self.proj, _ENTITY), ["last", "v002", "v001"])
+        last = ir.resolve_import_path(self.proj, _ENTITY, "LAST")
+        self.assertIn(f"@../v002/{_BASE}_v002.usd@", Path(last["path"]).read_text())
+        v1 = ir.resolve_import_path(self.proj, _ENTITY, "v001")
+        self.assertTrue(v1["ok"], v1)
+        self.assertEqual(Path(v1["path"]), dest / "v001" / f"{_BASE}_v001.usd")
+        self.assertEqual(Path(v1["path"]).read_text(), "v1")
 
-class ImporterResolveSequenceLayout(unittest.TestCase):
-    """Frame-sequence import: <base>_vNNN/<base>_vNNN.<frame>.<ext> (Nuke/Houdini)."""
+    def test_missing_version_reports_not_found(self):
+        self._publish(1)
+        self.assertFalse(ir.resolve_import_path(self.proj, _ENTITY, "v999")["ok"])
+        self.assertFalse(ir.resolve_import_path(self.proj, _ENTITY, "bogus")["ok"])
 
-    def setUp(self):
+    def test_nothing_published(self):
+        self.assertEqual(ir.get_available_versions(self.proj, _ENTITY), ["last"])
+        self.assertFalse(ir.resolve_import_path(self.proj, _ENTITY)["ok"])
+
+    def test_importer_follows_link(self):
+        # Moved from tests/publisher/test_last_pointer (2b): a .link last loads its vNNN target.
+        dest = self._publish(1, ".abc", settings={"last_mode": {".abc": "link"}})
+        self.assertTrue((dest / "last" / f"{_BASE}_last.abc.link").is_file())
+        self.assertEqual(ir.get_available_versions(self.proj, _ENTITY), ["last", "v001"])
+        res = ir.resolve_import_path(self.proj, _ENTITY, "last")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(Path(res["path"]), dest / "v001" / f"{_BASE}_v001.abc")
+        self.assertEqual(res["ext"], ".abc")
+
+    def test_usd_preferred_over_dcc_scene(self):
+        dest = self._publish(1, ".ma")
+        publish_into_layout(self._src("v1.usd", "v1"), dest, _BASE)
         ir._BCACHE.clear()
+        self.assertEqual(ir.resolve_import_path(self.proj, _ENTITY, "v001")["ext"], ".usd")
 
-    def _publish_sequence(self, project: Path, ver: int, frames: range) -> None:
-        """Lay a Nuke-style EXR version folder <base>_vNNN/<base>_vNNN.<frame>.exr."""
-        dest = resolve_publish_path(project, f"{_BASE}_LAST.exr")
-        seq_dir = dest / f"{_BASE}_v{ver:03d}"
-        seq_dir.mkdir(parents=True, exist_ok=True)
+    def test_variants_from_disk_default_first(self):
+        self._publish(1)
+        alt = {**_ENTITY, "variant": "damaged"}
+        dest = resolve_publish_path(self.proj, "proj_char_cecile_rig_rigging_damaged_last.usd")
+        publish_into_layout(self._src("d.usd", "d"), dest, "proj_char_cecile_rig_rigging_damaged")
+        ir._BCACHE.clear()
+        self.assertEqual(ir.get_available_variants(self.proj, _ENTITY), ["main", "damaged"])
+        self.assertTrue(ir.resolve_import_path(self.proj, alt)["ok"])
+
+    def test_shot_entity(self):
+        dest = self._publish(1, ".usd", base=_SHOT_BASE)
+        self.assertEqual(dest, self.proj / "shots" / "010" / "0020" / "light" / "lighting" / "main")
+        res = ir.resolve_import_path(self.proj, _SHOT, "v001")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(Path(res["path"]), dest / "v001" / f"{_SHOT_BASE}_v001.usd")
+
+
+class ImporterResolveSequence(_ProjectCase):
+    """Frame sequences: vNNN/<base>_vNNN.<frame>.<ext> (Nuke / Houdini)."""
+
+    def _sequence(self, ver: int, frames: range, link: bool = True) -> Path:
+        dest = resolve_publish_path(self.proj, f"{_BASE}_last.exr")
+        vdir = dest / f"v{ver:03d}"
+        vdir.mkdir(parents=True, exist_ok=True)
         for f in frames:
-            (seq_dir / f"{_BASE}_v{ver:03d}.{f:04d}.exr").write_text("x")
-
-    def test_last_maps_to_newest_version_sequence(self):
-        proj = _project()
-        # Two published sequence versions; LAST must resolve the newest (v002).
-        self._publish_sequence(proj, 1, range(1001, 1004))
-        self._publish_sequence(proj, 2, range(1001, 1006))
+            (vdir / f"{_BASE}_v{ver:03d}.{f:04d}.exr").write_text("x")
+        if link:
+            finalize_rendered_version(dest, _BASE, ".exr", ver, is_sequence=True,
+                                      pattern=f"{_BASE}_v{ver:03d}.$F4.exr")
         ir._BCACHE.clear()
-        res = ir.resolve_import_path(proj, _CLASS, _TYPE, _NAME, _INST, "LAST")
+        return dest
+
+    def test_last_follows_sequence_link(self):
+        self._sequence(1, range(1001, 1004))
+        self._sequence(2, range(1001, 1006))
+        res = ir.resolve_import_path(self.proj, _ENTITY, "last")
         self.assertTrue(res["ok"], res)
         self.assertTrue(res["is_sequence"])
         self.assertEqual((res["first"], res["last"]), (1001, 1005))
-        self.assertTrue(res["frame_pattern"].endswith("_v002.%04d.exr"))
-        # path stays a real first-frame file for callers that only read `path`.
+        self.assertTrue(res["frame_pattern"].endswith(f"{_BASE}_v002.%04d.exr"))
         self.assertTrue(Path(res["path"]).exists())
 
+    def test_last_without_link_maps_to_newest_version(self):
+        self._sequence(1, range(1001, 1004), link=False)
+        self._sequence(2, range(1001, 1006), link=False)
+        res = ir.resolve_import_path(self.proj, _ENTITY, "last")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["last"], 1005)
+
     def test_explicit_version_sequence(self):
-        proj = _project()
-        self._publish_sequence(proj, 1, range(1001, 1004))
-        self._publish_sequence(proj, 2, range(1001, 1006))
-        ir._BCACHE.clear()
-        res = ir.resolve_import_path(proj, _CLASS, _TYPE, _NAME, _INST, "v001")
+        self._sequence(1, range(1001, 1004))
+        self._sequence(2, range(1001, 1006))
+        self.assertEqual(ir.get_available_versions(self.proj, _ENTITY), ["last", "v002", "v001"])
+        res = ir.resolve_import_path(self.proj, _ENTITY, "v001")
         self.assertTrue(res["ok"], res)
         self.assertEqual((res["first"], res["last"]), (1001, 1003))
         self.assertTrue(res["frame_pattern"].endswith("_v001.%04d.exr"))
+
+
+class PathToTokens(_ProjectCase):
+    def test_asset_path(self):
+        rel = ["assets", "char", "cecile", "rig", "rigging", "main", "last", f"{_BASE}_last.usd"]
+        self.assertEqual(ir.path_to_tokens(self.proj, rel),
+                         {"type": "char", "name": "cecile", "ep": "", "seq": "", "shot": "",
+                          "step": "rig", "task": "rigging", "variant": "main", "version": "last"})
+
+    def test_partial_and_reserved(self):
+        tok = ir.path_to_tokens(self.proj, ["assets", "char", "cecile"])
+        self.assertEqual((tok["name"], tok["step"]), ("cecile", ""))
+        self.assertEqual(ir.path_to_tokens(self.proj, ["assets", "char", "cecile", "usd", "x.usda"])["step"], "")
+        self.assertEqual(ir.path_to_tokens(self.proj, ["other", "char"])["type"], "")
+
+    def test_shot_path_with_and_without_episode(self):
+        tok = ir.path_to_tokens(self.proj, ["shots", "010", "0020", "light", "lighting", "main", "v003"])
+        self.assertEqual((tok["ep"], tok["seq"], tok["shot"], tok["version"]), ("", "010", "0020", "v003"))
+        tokens = build_default_tokens()
+        tokens["ep"] = ["001"]
+        save_tokens(self.proj, tokens)
+        tok = ir.path_to_tokens(self.proj, ["shots", "001", "010", "0020", "light"])
+        self.assertEqual((tok["ep"], tok["seq"], tok["shot"], tok["step"]), ("001", "010", "0020", "light"))
+        # seq-level work folder is not a shot
+        self.assertEqual(ir.path_to_tokens(self.proj, ["shots", "010", "work", "houdini"])["shot"], "")
 
 
 if __name__ == "__main__":

@@ -77,24 +77,21 @@ def import_path_into_nuke(
 
 def import_into_nuke(
     project: str,
-    class_tok: str,
-    type_tok: str,
-    name_tok: str,
-    instance: str,
-    iter_val: str = "LAST",
+    entity: dict,
+    version: str = "last",
     first: int | None = None,
     last: int | None = None,
     colorspace: str = DEFAULT_READ_COLORSPACE,
 ) -> dict:
-    """Resolve a published file from tokens and create a Read node in Nuke.
+    """Resolve a published file from an entity (importer_resolve.ENTITY_KEYS) at
+    *version* ('last' or vNNN) and create a Read node in Nuke.
 
     Returns {ok, node, path} on success, or {ok: False, error}.
     """
     from core.paths import get_project_path
     from features.importer.importer_resolve import resolve_import_path
 
-    project_path = get_project_path(project)
-    resolved = resolve_import_path(project_path, class_tok, type_tok, name_tok, instance, iter_val)
+    resolved = resolve_import_path(get_project_path(project), entity, version)
     if not resolved.get("ok"):
         return {"ok": False, "error": resolved.get("error", "path not resolved")}
 

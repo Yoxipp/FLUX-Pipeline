@@ -64,11 +64,11 @@ class FluxExportNode(unittest.TestCase):
         self.assertEqual(sorted(b.FLUX_MAPS), sorted(MAP_ALIASES))
 
     def test_map_is_guessed_from_the_node_before(self):
-        self.assertEqual(b.guess_map("BAKE_COL"), "BCOL")
-        self.assertEqual(b.guess_map("Bake Point ROUGH"), "ROUGH")
-        self.assertEqual(b.guess_map("zdisp_bake"), "ZDISP")
-        self.assertEqual(b.guess_map("Height"), "DISP")
-        self.assertEqual(b.guess_map("whatever"), "BCOL")
+        self.assertEqual(b.guess_map("BAKE_COL"), "bcol")
+        self.assertEqual(b.guess_map("Bake Point ROUGH"), "rough")
+        self.assertEqual(b.guess_map("zdisp_bake"), "zdisp")
+        self.assertEqual(b.guess_map("Height"), "disp")
+        self.assertEqual(b.guess_map("whatever"), "bcol")
 
     def _nodes(self):
         bake_ok = FakeNode("BAKE_COL", "Bake_Point", baked=True)
@@ -83,7 +83,7 @@ class FluxExportNode(unittest.TestCase):
         with mock.patch.object(b, "mari", fake_mari(nodes, [])), mock.patch.object(b, "_MARI_AVAILABLE", True):
             res = b._do_info()
         self.assertEqual(res["mode"], "nodes")
-        self.assertEqual([c["name"] for c in res["channels"]], ["BCOL", "ROUGH", "BCOL (2)"])
+        self.assertEqual([c["name"] for c in res["channels"]], ["bcol", "rough", "bcol (2)"])
         self.assertEqual(res["channels"][0]["baked"], True)
         self.assertEqual(res["channels"][1]["baked"], False)
         self.assertEqual(res["channels"][2]["input"], "")
@@ -95,12 +95,12 @@ class FluxExportNode(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(b, "mari", fake_mari(nodes, calls)), mock.patch.object(b, "_MARI_AVAILABLE", True), \
                 mock.patch.object(b, "_diag", lambda msg: None):
-            res = b._do_export(tmp, "auto", None, {"*": "jpg", "ROUGH": "exr"}, {"ROUGH": 512})
+            res = b._do_export(tmp, "auto", None, {"*": "jpg", "rough": "exr"}, {"rough": 512})
             names = sorted(os.listdir(tmp))
         self.assertEqual(res["status"], "ok")
         self.assertEqual(res["mode"], "nodes")
-        self.assertEqual(names, ["BCOL.1001.tif", "ROUGH.1001.exr"])
-        # BCOL came from the baked result (no Export Manager), the Bake Point path restored.
+        self.assertEqual(names, ["bcol.1001.tif", "rough.1001.exr"])
+        # bcol came from the baked result (no Export Manager), the Bake Point path restored.
         self.assertEqual(nodes[0].export_path, "C:/orig/$UDIM.exr")
         self.assertEqual([c[1] for c in calls if c[0] == "em"], ["FLUX Export"])
         self.assertIn(("remove",), calls)
@@ -113,9 +113,9 @@ class FluxExportNode(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(b, "mari", fake_mari(nodes, calls)), mock.patch.object(b, "_MARI_AVAILABLE", True), \
                 mock.patch.object(b, "_diag", lambda msg: None):
-            res = b._do_export(tmp, "auto", ["BCOL"], {"*": "exr"}, {})
+            res = b._do_export(tmp, "auto", ["bcol"], {"*": "exr"}, {})
             names = os.listdir(tmp)
-        self.assertEqual(names, ["BCOL.1001.exr"])
+        self.assertEqual(names, ["bcol.1001.exr"])
         self.assertEqual(calls[0][1][2], [0], "every tile of the geo is asked, never an empty list")
         self.assertEqual([c[1] for c in calls if c[0] == "em"], ["BAKE_COL"])
 

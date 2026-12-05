@@ -29,6 +29,7 @@ from pathlib import Path
 
 from core import config
 from core.logger import get_logger
+from flux_naming.constants import LAST_LABEL
 
 log = get_logger(__name__)
 
@@ -175,7 +176,7 @@ def supported(path: Path) -> bool:
 def folder_videos(folder: Path) -> list[Path]:
     """Other videos of a folder, oldest version first.
 
-    In a FLUX /ref zone LAST.* is a copy of the newest vNNN: it is skipped when
+    In a FLUX /ref zone last.* is a copy of the newest vNNN: it is skipped when
     versions exist so the same take is not listed twice.
     """
     if not folder.is_dir():
@@ -183,7 +184,7 @@ def folder_videos(folder: Path) -> list[Path]:
     files = [f for f in folder.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXTS]
     has_versions = any(f.stem.lower().startswith("v") and f.stem[1:].isdigit() for f in files)
     if has_versions:
-        files = [f for f in files if f.stem.upper() != "LAST"]
+        files = [f for f in files if f.stem.lower() != LAST_LABEL]
     return sorted(files, key=lambda f: f.name.lower())
 
 

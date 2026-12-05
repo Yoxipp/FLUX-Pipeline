@@ -8,7 +8,7 @@
 #
 # Sibling of MetadataRepository, but for the second axis: metadata = small docs,
 # storage = big files. The address matches Flux reality: the destination tree is
-# driven by the FLUX filename tokens (CLASS/TYPE/NAME/INSTANCE/SEQ/SHOT) resolved
+# driven by the FLUX filename tokens (type/name/ep/seq/shot/step/task/variant) resolved
 # against the project's tokens.json, not by an entity_id/task_id folder tree. So
 # the surface is (project, filename), not (project_id, entity_id, task_id).
 #
@@ -40,8 +40,8 @@ class StorageLocator(Protocol):
     def resolve_path(self, project: str, filename: str, kind: str = "publish") -> str:
         """Return the concrete file path (resolve_dir joined with *filename*).
 
-        This is the naive location of the logical file; the versioned _LAST /
-        versions/ layout is applied by the copy layer (publish_core), not here.
+        This is the naive location of the logical file; the versioned last/ +
+        vNNN/ layout is applied by the copy layer (publish_core), not here.
         """
         ...
 

@@ -1,80 +1,81 @@
-"""Naming and token constants of the FLUX file convention (pure, stdlib only)."""
+"""Naming and token constants of the FLUX file convention (pure, stdlib only, ADR 0097)."""
 
 from __future__ import annotations
 
-TOKEN_TYPES: tuple[str, ...] = ("CLASS", "TYPE", "NAME", "INSTANCE", "VARIANTE", "ITER")
-TOKEN_TYPES_SHOT: tuple[str, ...] = ("CLASS", "SEQ", "SHOT", "VARIANTE", "ITER")
+# Filename slots, in order. Asset: {project}_{type}_{name}_{step}_{task}_{variant}_{version}.
+# Shot: {project}[_ep{ep}]_sq{seq}_sh{shot}_{step}_{task}_{variant}_{version} (episode optional).
+ASSET_TOKEN_KEYS: tuple[str, ...] = ("type", "name", "step", "task", "variant", "version")
+SHOT_TOKEN_KEYS: tuple[str, ...] = ("ep", "seq", "shot", "step", "task", "variant", "version")
 
-ACTIVE_VERSION_LABEL: str = "LAST"   # e.g. CHAR_RIG_JEROME_null_LAST.mb
+# Name of the folder next to the vNNN/ folders that holds the active version (ADR 0097 point 5,
+# content kept from ADR 0017: USD pointer layer, copy under the threshold, .link above).
+LAST_LABEL: str = "last"
 
-# Default padding for version numbers (e.g. 3 → v001)
+# Version number padding (v003).
 DEFAULT_PADDING: int = 3
 
-# Padding of NEW sequence and shot names (2026-10-01): SEQ0010, SHOT0010, numbered by
-# steps of 10 so 0011 or 0015 can be slotted in between. Existing SEQ001 / SHOT010 keep theirs.
-SEQ_SHOT_PADDING: int = 4
+# Folder / slot padding of episodes, sequences and shots (shots/010/010/0020, ep010_sq010_sh0020).
+EP_PADDING: int = 3
+SEQ_PADDING: int = 3
+SHOT_PADDING: int = 4
 
-# Default instance token when user provides none
-DEFAULT_INSTANCE: str = "null"
+# Filename prefixes of the shot slots (folders carry the bare numbers).
+EP_PREFIX: str = "ep"
+SEQ_PREFIX: str = "sq"
+SHOT_PREFIX: str = "sh"
 
-# ── Default project token map (Class → relative folder path) ─────────────────
-DEFAULT_CLASS_TOKENS: dict[str, str] = {
-    "CHAR":   "assets/chara",
-    "PROPS":  "assets/props",
-    "ENV":    "assets/enviros",
-    # A set (assembly of components) is an asset like any other (ADR 0019): it has a
-    # NAME token, a folder, and its USD lives in <NAME>/usd like a component's.
-    "SET":    "assets/sets",
-    "FXRIG":  "assets/fx_rig",
-    # CFX_Rig is no longer a flat CLASS — it lives per-character under
-    # assets/chara/<CHARACTER_NAME>/CFX_Rig (scaffolded by asset_creator).
-    "LAYOUT": "shot/{seq}/{shot}/layout",
-    "ANIM":   "shot/{seq}/{shot}/anim",
-    "FX":     "shot/{seq}/{shot}/fx",
-    "CFX":    "shot/{seq}/{shot}/cfx",
-    "CROWD":  "shot/{seq}/{shot}/crowd",
-    # LIGHT, COMP and RENDER live in the shot like the other departments (ADR 0055).
-    "LIGHT":  "shot/{seq}/{shot}/lighting",
-    "COMP":   "shot/{seq}/{shot}/comp",
-    "RENDER": "shot/{seq}/{shot}/render",
+# Default variant of every publish; reserved for the variant slot (ADR 0097 point 2).
+DEFAULT_VARIANT: str = "main"
+
+# Top folders of a project and of an asset.
+ASSETS_DIR: str = "assets"
+SHOTS_DIR: str = "shots"
+USD_DIR: str = "usd"
+# Work scenes of a shot / sequence: shots/[ep/]seq/[shot/]work/<soft>/<step> (2026-11-30).
+# Reserved name: never a step, task or variant.
+WORK_DIR: str = "work"
+# Reference media of a Production step / task (images, playblasts: production/ref_media.py),
+# at {entity}/{step}/ref or {entity}/{step}/{task}/ref. Reserved in the task and variant slots
+# only: "ref" stays a valid asset step.
+REF_DIR: str = "ref"
+# Folder names a folder scan never reads as a step, task or variant.
+RESERVED_DIRS: frozenset[str] = frozenset({USD_DIR, WORK_DIR, LAST_LABEL})
+# ... and the ones it never reads as a task or a variant.
+RESERVED_TASK_DIRS: frozenset[str] = RESERVED_DIRS | {REF_DIR}
+
+# Generated USD products, one folder each under {entity}/usd/ with their own vNNN/ + last/
+# (ADR 0097 point 3, 2026-12-03): usd/{product}/{version}/{project}_{entity}_{product}_{version}.usda
+PRODUCT_COMPONENT: str = "component"
+PRODUCT_ASSEMBLY: str = "assembly"
+PRODUCT_LAYOUT: str = "layout"
+PRODUCT_STAGE: str = "stage"
+PRODUCT_LIGHT: str = "light"
+USD_PRODUCTS: tuple[str, ...] = (PRODUCT_COMPONENT, PRODUCT_ASSEMBLY, PRODUCT_LAYOUT,
+                                 PRODUCT_STAGE, PRODUCT_LIGHT)
+
+# Default asset types (ex-CLASS).
+DEFAULT_TYPES: tuple[str, ...] = ("char", "props", "env", "set", "fxrig")
+
+# Default steps (ex-TYPE) of an asset and of a shot, with the default task of each step:
+# a task is always a real action name (ADR 0097 point 2, values settled 2026-11-30).
+DEFAULT_ASSET_TASKS: dict[str, str] = {
+    "geo":     "modeling",
+    "anim":    "animation",
+    "shading": "lookdev",
+    "groom":   "grooming",
+    "rig":     "rigging",
+    "cfx":     "cfxrig",
+    "ref":     "reference",
 }
-
-# Default TYPE token map for a SHOT (ADR 0019: the department of a shot is its TYPE,
-# exactly like an asset's). Same folders as the legacy shot CLASS tokens above, which
-# stay for the old CLASS_SEQ_SHOT names.
-DEFAULT_SHOT_TYPE_TOKENS: dict[str, str] = {
-    "LAYOUT": "shot/{seq}/{shot}/layout",
-    "ANIM":   "shot/{seq}/{shot}/anim",
-    "FX":     "shot/{seq}/{shot}/fx",
-    "CFX":    "shot/{seq}/{shot}/cfx",
-    "CROWD":  "shot/{seq}/{shot}/crowd",
-    "LIGHT":  "shot/{seq}/{shot}/lighting",
-    "COMP":   "shot/{seq}/{shot}/comp",
-    # Rendered frames of a shot (2026-10-09), inside the shot since ADR 0055.
-    "RENDER": "shot/{seq}/{shot}/render",
+DEFAULT_SHOT_TASKS: dict[str, str] = {
+    "layout": "layout",
+    "anim":   "blocking",
+    "fx":     "fx",
+    "cfx":    "sim",
+    "crowd":  "crowd",
+    "light":  "lighting",
+    "comp":   "comp",
+    "render": "render",
 }
-
-# Where LIGHT, COMP and RENDER lived before ADR 0055. An existing tokens.json missing these keys
-# gets these, not the new defaults, so its publishes are not split across two folders.
-LEGACY_SHOT_ROOT_TOKENS: dict[str, str] = {
-    "LIGHT":  "lighting/{seq}",
-    "COMP":   "comp/{seq}/{shot}",
-    "RENDER": "render/{seq}/{shot}",
-}
-
-# Default TYPE token map (Task → asset-relative top-level sub-folder).
-# The Publisher exposes exactly these coarse tasks (fixed order), matching the
-# CHAR asset scaffold (model / shading / groom / rig / CFX_Rig). "mult" is a
-# catch-all created on demand; "reference" holds reference files (photos, docs…).
-DEFAULT_TYPE_TOKENS: dict[str, str] = {
-    "GEO":     "model",
-    "ANIM":    "anim",
-    "SHADING": "shading",
-    "GROOM":   "groom",
-    "RIG":     "rig",
-    "CFX":     "CFX_Rig",
-    # Kept so old "mult" publishes still resolve; the Publisher no longer offers it
-    # (ADR 0019: one publish = one department).
-    "MULT":    "mult",
-    "REF":     "reference",
-}
+DEFAULT_ASSET_STEPS: tuple[str, ...] = tuple(DEFAULT_ASSET_TASKS)
+DEFAULT_SHOT_STEPS: tuple[str, ...] = tuple(DEFAULT_SHOT_TASKS)

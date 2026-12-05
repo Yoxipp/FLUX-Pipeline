@@ -50,7 +50,7 @@ class ExclusiveTargets(unittest.TestCase):
 
     def test_a_lookdev_on_every_geometry_holds_the_one_of_its_name(self) -> None:
         pub = lambda fid, kind, inst, targets=(), active=False: {  # noqa: E731
-            **_f(fid, kind, targets, active), "source": "publish", "instance": inst}
+            **_f(fid, kind, targets, active), "source": "publish", "task": inst}
         recipe = {"files": [pub("geo_body", "geometry", "body", active=True),
                             pub("geo_beak", "geometry", "beak", active=True),
                             pub("look_body_a", "shader", "body", ["geo_body", "geo_beak"], True),
@@ -68,11 +68,11 @@ class ExclusiveTargets(unittest.TestCase):
         self.assertEqual((after["a"], after["b"]), (False, True))
 
     def test_default_targets_follow_the_name(self) -> None:
-        files = [{"id": "geo_body", "kind": "geometry", "source": "publish", "instance": "body"},
-                 {"id": "geo_beak", "kind": "geometry", "source": "publish", "instance": "beak"}]
-        look = {"id": "look", "kind": "shader", "source": "publish", "instance": "beak"}
+        files = [{"id": "geo_body", "kind": "geometry", "source": "publish", "task": "body"},
+                 {"id": "geo_beak", "kind": "geometry", "source": "publish", "task": "beak"}]
+        look = {"id": "look", "kind": "shader", "source": "publish", "task": "beak"}
         self.assertEqual(cr.default_targets(look, files), ["geo_beak"])
-        self.assertEqual(cr.default_targets(dict(look, instance="main"), files), ["geo_body", "geo_beak"])
+        self.assertEqual(cr.default_targets(dict(look, task="main"), files), ["geo_body", "geo_beak"])
 
     def test_animation_goes_to_its_own_rig(self) -> None:
         before = dict(cr.active_map(RECIPE), walk_a=True, walk_b=True)
@@ -100,13 +100,13 @@ class ArcRule(unittest.TestCase):
     """ADR 0031: the arc is derived; a heavy ("deferred") block loads apart."""
 
     def _norm(self, blocks, files):
-        return cr.normalize({"blocks": blocks, "files": files}, ["GEO", "GROOM"])
+        return cr.normalize({"blocks": blocks, "files": files}, ["geo", "groom"])
 
     def test_links_are_references_unless_their_block_is_deferred(self) -> None:
         r = self._norm([{"name": "model"}, {"name": "hair", "deferred": True}], [
-            {"id": "body", "block": "model", "department": "GEO", "source": "manual", "path": "a/body.usd",
+            {"id": "body", "block": "model", "step": "geo", "source": "manual", "path": "a/body.usd",
              "arc": "payload"},
-            {"id": "fur", "block": "hair", "department": "GROOM", "source": "manual", "path": "a/fur.usd"},
+            {"id": "fur", "block": "hair", "step": "groom", "source": "manual", "path": "a/fur.usd"},
         ])
         arcs = {f["id"]: f["arc"] for f in r["files"]}
         # An older payload link makes its block deferred; the rest follows the block.
@@ -115,8 +115,8 @@ class ArcRule(unittest.TestCase):
 
     def test_plain_block_gives_references_and_keeps_old_sublayers(self) -> None:
         r = self._norm([{"name": "model"}], [
-            {"id": "body", "block": "model", "department": "GEO", "source": "manual", "path": "a/body.usd"},
-            {"id": "old", "block": "model", "department": "GEO", "source": "manual", "path": "a/old.usd",
+            {"id": "body", "block": "model", "step": "geo", "source": "manual", "path": "a/body.usd"},
+            {"id": "old", "block": "model", "step": "geo", "source": "manual", "path": "a/old.usd",
              "arc": "sublayer"},
         ])
         self.assertEqual({f["id"]: f["arc"] for f in r["files"]}, {"body": "reference", "old": "sublayer"})

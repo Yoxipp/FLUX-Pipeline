@@ -43,7 +43,7 @@ class _MemoryProvider:
     def __init__(self) -> None:
         seq = EntityRef("BRICKS", SEQ, "SQ010")
         self.entities = [
-            Entity(EntityRef("BRICKS", ASSET, "UTAH"), id="a_1", type="class:CHAR"),
+            Entity(EntityRef("BRICKS", ASSET, "UTAH"), id="a_1", type="type:char"),
             Entity(seq, id="q_1"),
             Entity(EntityRef("BRICKS", SHOT, "SH010", parent=seq), id="s_1"),
         ]
@@ -104,22 +104,22 @@ class ProfileTest(unittest.TestCase):
     def setUp(self):
         self.profile = Profile.from_entries(
             [
-                ProfileEntry("class:PROPS", "Prop", "Props", order=2),
-                ProfileEntry("class:CHAR", "Character", "Characters", icon="user", order=1),
+                ProfileEntry("type:props", "Prop", "Props", order=2),
+                ProfileEntry("type:char", "Character", "Characters", icon="user", order=1),
                 ProfileEntry("step:GEO", "Model"),
             ]
         )
 
     def test_label_and_plural(self):
-        self.assertEqual(self.profile.label("class:CHAR"), "Character")
-        self.assertEqual(self.profile.plural("class:CHAR"), "Characters")
+        self.assertEqual(self.profile.label("type:char"), "Character")
+        self.assertEqual(self.profile.plural("type:char"), "Characters")
         self.assertEqual(self.profile.plural("step:GEO"), "Model")  # no plural: label
 
     def test_unknown_key_falls_back_to_value(self):
         self.assertEqual(self.profile.label("step:LIGHT"), "LIGHT")
 
     def test_domain_sorted_by_order(self):
-        self.assertEqual([e.key for e in self.profile.domain("class")], ["class:CHAR", "class:PROPS"])
+        self.assertEqual([e.key for e in self.profile.domain("type")], ["type:char", "type:props"])
 
     def test_read_only(self):
         with self.assertRaises(TypeError):
@@ -127,7 +127,7 @@ class ProfileTest(unittest.TestCase):
 
     def test_mismatched_key_rejected(self):
         with self.assertRaises(ValueError):
-            Profile({"class:CHAR": ProfileEntry("class:PROPS", "Prop")})
+            Profile({"type:char": ProfileEntry("type:props", "Prop")})
         with self.assertRaises(ValueError):
             ProfileEntry("CHAR", "Character")
 
@@ -151,7 +151,7 @@ class EntitiesShapeTest(unittest.TestCase):
 
     def test_entity_and_task_hashable_and_frozen(self):
         ref = EntityRef("BRICKS", ASSET, "UTAH")
-        entity = Entity(ref, id="a_1", type="class:CHAR", attributes={"tags": "hero"})
+        entity = Entity(ref, id="a_1", type="type:char", attributes={"tags": "hero"})
         task = Task(ref, "MODEL", steps=["step:GEO"], status="status:WIP", attributes={"x": 1})
         hash(entity)
         hash(task)
@@ -191,7 +191,7 @@ class EntitiesShapeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             Entity(ref, type="step:GEO")
         with self.assertRaises(ValueError):
-            Task(ref, "MODEL", steps=("class:CHAR",))
+            Task(ref, "MODEL", steps=("type:char",))
         with self.assertRaises(ValueError):
             Task(ref, "MODEL", status="WIP")
 
@@ -277,7 +277,7 @@ class ProtocolConformanceTest(unittest.TestCase):
         shots = provider.list_entities("BRICKS", kind=SHOT, parent=seq)
         self.assertEqual([e.ref.name for e in shots], ["SH010"])
         utah = EntityRef("BRICKS", ASSET, "UTAH")
-        self.assertEqual(provider.get_entity(utah).type, "class:CHAR")
+        self.assertEqual(provider.get_entity(utah).type, "type:char")
         self.assertEqual([t.name for t in provider.list_tasks(utah)], ["MODEL"])
         loc = provider.resolve(utah, Traits({"step": "GEO"}))
         self.assertEqual(loc.version, Version(2))

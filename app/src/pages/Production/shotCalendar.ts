@@ -15,7 +15,7 @@ export function shotDeadline(state: ProductionState, shot: ProductionShot, items
   const statuses = trackingDepartments(state, 'shot').flatMap(dep => {
     const tasks = departmentTasks(state, shot, dep)
     if (!tasks.length) {
-      const virtual = { id: '', name: dep.task_tokens[0] ?? dep.name.toUpperCase(), order: 0, type_tokens: [], known_subtasks: [] }
+      const virtual = { id: '', name: dep.step_tokens[0] ?? dep.name, order: 0, step_tokens: [], known_tasks: [] }
       const status = trackingTaskStatus(shot, virtual, dep)
       return status ? [status] : dep.fixed ? ['TODO'] : []
     }

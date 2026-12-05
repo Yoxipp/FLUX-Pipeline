@@ -33,17 +33,21 @@ class BuildReadNodeCode(unittest.TestCase):
         self.assertIn('"ACES - ACEScg"', code)
 
 
+_ENTITY = {"type": "char", "name": "hero", "ep": "", "seq": "", "shot": "",
+           "step": "comp", "task": "main", "variant": "main"}
+
+
 class ImportIntoNuke(unittest.TestCase):
     def test_resolves_then_creates_read(self):
         with mock.patch("core.paths.get_project_path", return_value=Path("/proj")), \
              mock.patch(
                  "features.importer.importer_resolve.resolve_import_path",
-                 return_value={"ok": True, "path": "/proj/x_LAST.exr", "ext": ".exr"},
+                 return_value={"ok": True, "path": "/proj/x_last.exr", "ext": ".exr"},
              ), \
              mock.patch.object(nuke_import.nuke_client, "run",
                                return_value={"ok": True, "result": "Read1"}) as run:
-            out = nuke_import.import_into_nuke("PROJ", "CHAR", "REN", "HERO", "null")
-        self.assertEqual(out, {"ok": True, "node": "Read1", "path": "/proj/x_LAST.exr"})
+            out = nuke_import.import_into_nuke("proj", _ENTITY, "last")
+        self.assertEqual(out, {"ok": True, "node": "Read1", "path": "/proj/x_last.exr"})
         self.assertIn("nuke.nodes.Read", run.call_args[0][0])
 
     def test_unresolved_path_does_not_call_nuke(self):
@@ -53,7 +57,7 @@ class ImportIntoNuke(unittest.TestCase):
                  return_value={"ok": False, "error": "nope"},
              ), \
              mock.patch.object(nuke_import.nuke_client, "run") as run:
-            out = nuke_import.import_into_nuke("PROJ", "CHAR", "REN", "HERO", "null")
+            out = nuke_import.import_into_nuke("proj", _ENTITY, "last")
         self.assertFalse(out["ok"])
         run.assert_not_called()
 
@@ -142,17 +146,39 @@ class NukeMenuHelpers(unittest.TestCase):
         self.assertEqual(flux_nuke_menu.backend_url("dcc/nuke/import"),
                          "http://127.0.0.1:8765/dcc/nuke/import")
 
-    def test_compose_asset_filename(self):
-        self.assertEqual(
-            flux_nuke_menu.compose_asset_filename("char", "ren", "hero", "null"),
-            "CHAR_REN_HERO_NULL",
-        )
+    def test_format_token_matches_backend(self):
+        from flux_naming.naming import format_token
+        for raw in ("CHAR", "Big Rock_01", "oldTree", "éclair 2", "a-b c", ""):
+            self.assertEqual(flux_nuke_menu.format_token(raw), format_token(raw), raw)
 
-    def test_compose_defaults_instance(self):
-        self.assertEqual(
-            flux_nuke_menu.compose_asset_filename("CHAR", "REN", "HERO", ""),
-            "CHAR_REN_HERO_NULL",
-        )
+    def test_entity_asset_clears_shot_slots(self):
+        ent = flux_nuke_menu.entity_from_values(
+            {"type": "CHAR", "name": "Hero", "seq": "", "shot": "10", "step": "comp", "task": "main"})
+        self.assertEqual((ent["type"], ent["name"], ent["shot"], ent["variant"]), ("char", "hero", "", "main"))
+        self.assertEqual(flux_nuke_menu.missing_fields(ent), [])
+
+    def test_entity_shot_clears_asset_slots(self):
+        ent = flux_nuke_menu.entity_from_values(
+            {"type": "char", "seq": "010", "shot": "0020", "step": "comp", "task": ""})
+        self.assertEqual((ent["type"], ent["seq"], ent["shot"]), ("", "010", "0020"))
+        self.assertEqual(flux_nuke_menu.missing_fields(ent), ["task"])
+
+    def test_compose_filename_parses_back(self):
+        from flux_naming.naming import parse_filename
+        asset = flux_nuke_menu.entity_from_values(
+            {"type": "char", "name": "hero", "step": "comp", "task": "main", "variant": "red"})
+        name = flux_nuke_menu.compose_filename("My Proj", asset)
+        self.assertEqual(name, "myProj_char_hero_comp_main_red")
+        parsed = parse_filename(name)
+        self.assertEqual((parsed["type"], parsed["name"], parsed["variant"]), ("char", "hero", "red"))
+
+        shot = flux_nuke_menu.entity_from_values(
+            {"ep": "001", "seq": "010", "shot": "0020", "step": "comp", "task": "main"})
+        name = flux_nuke_menu.compose_filename("proj", shot)
+        self.assertEqual(name, "proj_ep001_sq010_sh0020_comp_main_main")
+        parsed = parse_filename(name)
+        self.assertEqual((parsed["ep"], parsed["seq"], parsed["shot"], parsed["is_shot"]),
+                         ("001", "010", "0020", True))
 
 
 if __name__ == "__main__":

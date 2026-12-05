@@ -1,12 +1,14 @@
 # last_pointer.py - ADR 0017: immutable vNNN written first, then LAST derived from it.
 #
-# Inside one publish folder <dest>:
-#   <base>_vNNN<ext>              immutable version, written once (temp + rename, never overwritten)
-#   <base>_LAST<ext>              LAST, one per extension, in one of three forms:
-#     layer  (.usd .usda .usdc)   ~1 KB USD layer, subLayers = [@./<base>_vNNN<ext>@],
+# Inside one publish folder <dest> (the {variant} folder of ADR 0097):
+#   vNNN/<base>_vNNN<ext>         immutable version, written once (temp + rename, never overwritten);
+#                                 a frame sequence is the frames of its pattern inside vNNN/
+#   last/<base>_last<ext>         LAST, one per extension, in one of three forms:
+#     layer  (.usd .usda .usdc)   ~1 KB USD layer, subLayers = [@../vNNN/<base>_vNNN<ext>@],
 #                                 customLayerData.flux = {version, target, published_at, user}
-#     copy   (other single files) full copy of the version + sidecar <base>_LAST<ext>.flux.json
-#   <base>_LAST<ext>.link         link (> threshold, sequences, .vdb): JSON pointer to the version
+#     copy   (other single files) full copy of the version + sidecar <base>_last<ext>.flux.json
+#   last/<base>_last<ext>.link    link (> threshold, sequences, .vdb): JSON pointer to the version
+# "target" is relative to last/ ("../v003/<file>" or "../v003/" for a sequence).
 #
 # Classification (first match wins): size > storage.last_link_threshold_gb (non USD) -> link;
 # sequence or .vdb -> link; project override storage.last_mode[<ext>]; USD layer ext -> layer;
@@ -24,7 +26,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from core.constants import ACTIVE_VERSION_LABEL, DEFAULT_PADDING, JSON_PROJECT
+from core.constants import DEFAULT_PADDING, JSON_PROJECT, LAST_LABEL
 from core.project_setup import setup_path
 from core.json_manager import write_json
 from core.logger import get_logger
@@ -78,7 +80,7 @@ def parse_published_name(name: str) -> tuple[str, str, str]:
 
     role is 'meta' for a '.flux.json' sidecar, 'link' for a '.link' pointer, 'data'
     otherwise. For meta/link, stem and ext describe the LAST they belong to
-    ('X_LAST.abc.link' -> ('X_LAST', '.abc', 'link')).
+    ('x_last.abc.link' -> ('x_last', '.abc', 'link')).
     """
     low = name.lower()
     role = "data"
@@ -96,16 +98,35 @@ def is_temp_name(name: str) -> bool:
     return name.startswith(TMP_PREFIX)
 
 
+def last_dir(dest: Path) -> Path:
+    return dest / LAST_LABEL
+
+
+def version_dir(dest: Path, ver: int, padding: int = DEFAULT_PADDING) -> Path:
+    return dest / format_version(ver, padding)
+
+
+def version_file(dest: Path, base: str, ver: int, ext: str, padding: int = DEFAULT_PADDING) -> Path:
+    label = format_version(ver, padding)
+    return dest / label / f"{base}_{label}{ext}"
+
+
 def last_path(dest: Path, base: str, ext: str) -> Path:
-    return dest / f"{base}_{ACTIVE_VERSION_LABEL}{ext}"
+    return last_dir(dest) / f"{base}_{LAST_LABEL}{ext}"
 
 
 def meta_path(dest: Path, base: str, ext: str) -> Path:
-    return dest / f"{base}_{ACTIVE_VERSION_LABEL}{ext}{META_SUFFIX}"
+    return last_dir(dest) / f"{base}_{LAST_LABEL}{ext}{META_SUFFIX}"
 
 
 def link_path(dest: Path, base: str, ext: str) -> Path:
-    return dest / f"{base}_{ACTIVE_VERSION_LABEL}{ext}{LINK_SUFFIX}"
+    return last_dir(dest) / f"{base}_{LAST_LABEL}{ext}{LINK_SUFFIX}"
+
+
+def rel_from_last(dest: Path, target: Path) -> str:
+    """Forward-slash path of *target* relative to last/ ('../v003/x.abc', '../v003/')."""
+    rel = os.path.relpath(target, last_dir(dest)).replace("\\", "/")
+    return rel + ("/" if target.is_dir() else "")
 
 
 # â”€â”€ settings + classification â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -197,11 +218,12 @@ def _replace_with_retry(tmp: Path, target: Path) -> None:
 
 def write_version(source: Path, dest: Path, base: str, ext: str, first_ver: int,
                   padding: int = DEFAULT_PADDING) -> tuple[Path, int]:
-    """Write *source* as an immutable <base>_vNNN<ext> (file or folder).
+    """Write *source* as an immutable vNNN/<base>_vNNN<ext> (file, or folder of frames).
 
     Copies to a temp sibling, then renames to the first free NNN >= *first_ver*.
     Never overwrites: a target that exists (concurrent publish) bumps NNN.
     """
+    dest.mkdir(parents=True, exist_ok=True)
     tmp = _temp_sibling(dest, ext)
     try:
         # Parallel / throughput caps of this machine (copy_limits, Parametres avances).
@@ -211,10 +233,11 @@ def write_version(source: Path, dest: Path, base: str, ext: str, first_ver: int,
             copy_limits.copy_file(source, tmp)
         ver = max(first_ver, 1)
         for _ in range(10000):
-            target = dest / f"{base}_{format_version(ver, padding)}{ext}"
+            target = version_file(dest, base, ver, ext, padding)
             if target.exists():
                 ver += 1
                 continue
+            target.parent.mkdir(parents=True, exist_ok=True)
             try:
                 os.rename(tmp, target)   # Windows: fails if target appeared meanwhile
             except FileExistsError:
@@ -310,7 +333,7 @@ def _usd_string(value: str) -> str:
 
 
 def pointer_layer_text(target_rel: str, meta: dict, root_info: dict) -> str:
-    """usda text of a LAST pointer layer."""
+    """usda text of a LAST pointer layer (*target_rel* relative to last/, '../vNNN/...')."""
     lines = ["#usda 1.0", "(", "    customLayerData = {", "        dictionary flux = {"]
     for key in sorted(meta):
         if meta[key] is not None:
@@ -324,7 +347,7 @@ def pointer_layer_text(target_rel: str, meta: dict, root_info: dict) -> str:
             lines.append(f'    {key} = "{_usd_string(value)}"')
         else:
             lines.append(f"    {key} = {float(value)!r}")
-    lines += ["    subLayers = [", f"        @./{target_rel}@", "    ]", ")", ""]
+    lines += ["    subLayers = [", f"        @{target_rel}@", "    ]", ")", ""]
     return "\n".join(lines)
 
 
@@ -374,9 +397,10 @@ def write_last(dest: Path, base: str, ext: str, version_path: Path, ver: int, mo
 
     Returns the LAST path (the .link for link mode), or None when LAST could not be
     written (locked by a DCC): the version stays valid, LAST is just behind (warning).
-    *layer_target* overrides the sublayer path (layered USD folder root).
+    *layer_target* overrides the sublayer: a path relative to *dest* (layered USD folder root).
     """
-    target_rel = layer_target or (version_path.name + ("/" if version_path.is_dir() else ""))
+    root_file = dest / layer_target if layer_target else version_path
+    target_rel = rel_from_last(dest, root_file)
     meta = {
         "version": format_version(ver, padding),
         "target": target_rel,
@@ -386,21 +410,21 @@ def write_last(dest: Path, base: str, ext: str, version_path: Path, ver: int, mo
     last = last_path(dest, base, ext)
     sidecar = meta_path(dest, base, ext)
     link = link_path(dest, base, ext)
+    ldir = last_dir(dest)
 
     try:
         if mode == MODE_LAYER:
-            # A layered version folder: the sublayer (and its metadata) is its root file.
-            root_file = dest / layer_target if layer_target else version_path
-            text = pointer_layer_text(layer_target or version_path.name, meta,
-                                      read_usd_root_info(root_file))
-            if _write_pointer_layer(last, dest, ext, text):
+            ldir.mkdir(parents=True, exist_ok=True)
+            text = pointer_layer_text(target_rel, meta, read_usd_root_info(root_file))
+            if _write_pointer_layer(last, ldir, ext, text):
                 _remove(sidecar)
                 _remove(link)
                 return last
             log.warning("pxr unavailable, LAST %s written as a copy", last.name)
             mode = MODE_COPY
         if mode == MODE_COPY:
-            tmp = _temp_sibling(dest, ext)
+            ldir.mkdir(parents=True, exist_ok=True)
+            tmp = _temp_sibling(ldir, ext)
             try:
                 shutil.copy2(version_path, tmp)
                 _replace_with_retry(tmp, last)
@@ -412,6 +436,7 @@ def write_last(dest: Path, base: str, ext: str, version_path: Path, ver: int, mo
         # link
         if pattern:
             meta["pattern"] = pattern
+        ldir.mkdir(parents=True, exist_ok=True)
         if not write_json(link, meta):
             raise OSError(f"Cannot write {link}")
         _remove(sidecar)
@@ -438,7 +463,7 @@ def link_target(path: Path) -> Path | None:
     data = read_link(path)
     if data is None:
         return None
-    target = path.parent / str(data["target"]).rstrip("/\\")
+    target = Path(os.path.normpath(path.parent / str(data["target"]).rstrip("/\\")))
     return target if target.exists() else None
 
 

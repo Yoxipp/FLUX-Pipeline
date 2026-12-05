@@ -134,7 +134,7 @@ export function LaunchTab({ project, settings, shots, farm, onSubmitted }: {
   const [atHour, atMin] = atTime ? atTime.split(':') : ['', '']
   const setWhen = (day: string, hour: string, min: string) => setStartAt(day ? `${day}T${hour || '20'}:${min || '00'}` : '')
   const freezeAtStart = freeze && !!startAt && freezeWhen === 'start'
-  const freezeSummary = !freeze ? 'LAST' : freezeAtStart ? tr('gele au demarrage', 'frozen at start') : tr('gele', 'frozen')
+  const freezeSummary = !freeze ? 'last' : freezeAtStart ? tr('gele au demarrage', 'frozen at start') : tr('gele', 'frozen')
   const whenSummary = `${startAt ? startAt.replace('T', ' ') : tr('Maintenant', 'Now')}  ·  ${freezeSummary}`
 
   // ── last form of this artist: restored once shots are known, saved (debounced) on change ──

@@ -56,13 +56,13 @@ class SourceAsTxTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             img = Path(d) / "rock_Normal.png"
             _make_image(img)
-            src, target, done = publish._source_as_tx(img, "PROP_TEX_ROCK_null_NORM.png")
+            src, target, done = publish._source_as_tx(img, "proj_props_rock_shading_lookdev_normal.png")
             self.assertTrue(done)
             self.assertEqual(src.suffix, ".tx")
-            self.assertEqual(target, "PROP_TEX_ROCK_null_NORM.tx")
+            self.assertEqual(target, "proj_props_rock_shading_lookdev_normal.tx")
             # A target without extension is left as is (the .tx source gives it).
-            self.assertEqual(publish._source_as_tx(img, "PROP_TEX_ROCK_null_NORM")[1],
-                             "PROP_TEX_ROCK_null_NORM")
+            self.assertEqual(publish._source_as_tx(img, "proj_props_rock_shading_lookdev_normal")[1],
+                             "proj_props_rock_shading_lookdev_normal")
 
     def test_non_texture_is_untouched(self):
         with tempfile.TemporaryDirectory() as d:
@@ -80,10 +80,10 @@ class TxOnlyVersioningTests(unittest.TestCase):
             for _ in range(2):
                 _make_image(img)
                 tx = convert_to_tx([img])[0][0]
-                publish_into_layout(tx, dest, "PROP_TEX_ROCK_null_NORM", user="t")
-            names = sorted(p.name for p in dest.iterdir() if p.is_file())
-            self.assertIn("PROP_TEX_ROCK_null_NORM_v001.tx", names)
-            self.assertIn("PROP_TEX_ROCK_null_NORM_v002.tx", names)
+                publish_into_layout(tx, dest, "proj_props_rock_shading_lookdev_normal", user="t")
+            names = sorted(p.name for p in dest.rglob("*") if p.is_file())
+            self.assertIn("proj_props_rock_shading_lookdev_normal_v001.tx", names)
+            self.assertIn("proj_props_rock_shading_lookdev_normal_v002.tx", names)
             self.assertFalse([n for n in names if n.endswith(".png")])
 
 

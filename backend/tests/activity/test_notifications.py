@@ -11,17 +11,21 @@ from features.activity.notifications import (
 PROJECT = "PROJ"
 
 PRODUCTION = {
-    "sequences": [{"id": "s1", "name": "SEQ010"}],
+    "sequences": [{"id": "s1", "name": "010"}],
     "shots": [
-        {"id": "a", "seq_id": "s1", "name": "SHOT010",
-         "tasks": [{"name": "ANIM", "type_tokens": ["ANIM"]}],
-         "task_details": {"ANIM": {"assignee": "bob"}}},
-        {"id": "b", "seq_id": "s1", "name": "SHOT020",
-         "tasks": [{"name": "LIGHTING", "type_tokens": ["LIGHT"]}],
-         "task_details": {"LIGHTING|null": {"assignee": "ALICE"}}},
+        {"id": "a", "seq_id": "s1", "name": "0010",
+         "steps": [{"name": "anim", "step_tokens": ["anim"]}],
+         "step_details": {"anim": {"assignee": "bob"}}},
+        {"id": "b", "seq_id": "s1", "name": "0020",
+         "steps": [{"name": "lighting", "step_tokens": ["light"]}],
+         "step_details": {"lighting|main": {"assignee": "ALICE"}}},
     ],
-    "assets": [{"id": "c", "class": "CHAR", "name": "UTAH", "tasks": [{"name": "GEO", "type_tokens": []}]}],
+    "assets": [{"id": "c", "type": "char", "name": "utah", "steps": [{"name": "geo", "step_tokens": []}]}],
 }
+
+SHOT10_ANIM = "proj_sq010_sh0010_anim_main_default_v002.ma"
+SHOT20_LIGHT = "proj_sq010_sh0020_light_main_default_v001.usd"
+UTAH_GEO = "proj_char_utah_geo_main_default_v003.usd"
 
 
 def _ev(file: str, user: str = "CARL", project: str = PROJECT, time: str = "10:00:00", action: str = "publish") -> dict:
@@ -30,14 +34,14 @@ def _ev(file: str, user: str = "CARL", project: str = PROJECT, time: str = "10:0
 
 
 EVENTS = [
-    _ev("SEQ010_SHOT010_ANIM_null_v002.ma", time="10:05:00"),
-    _ev("SEQ010_SHOT020_LIGHT_null_v001.usd", time="10:04:00"),
-    _ev("CHAR_UTAH_GEO_null_v003.usd", time="10:03:00"),
-    _ev("SEQ010_SHOT010_ANIM_null_v002.ma", project="OTHER", time="10:02:00"),
+    _ev(SHOT10_ANIM, time="10:05:00"),
+    _ev(SHOT20_LIGHT, time="10:04:00"),
+    _ev(UTAH_GEO, time="10:03:00"),
+    _ev(SHOT10_ANIM, project="OTHER", time="10:02:00"),
 ]
 
-ALICE_FAVS = [shot_follow_key(PROJECT, "SEQ010", "SHOT010"), shot_follow_key(PROJECT, "SEQ099", "SHOT999")]
-BOB_FAVS = [f"{PROJECT}|CHAR/UTAH|GEO", shot_follow_key("OTHER", "SEQ010", "SHOT010")]
+ALICE_FAVS = [shot_follow_key(PROJECT, "010", "0010"), shot_follow_key(PROJECT, "099", "0999")]
+BOB_FAVS = [f"{PROJECT}|char/utah|geo", shot_follow_key("OTHER", "010", "0010")]
 
 
 class Notifications(unittest.TestCase):
@@ -45,22 +49,34 @@ class Notifications(unittest.TestCase):
         return personal_feed(EVENTS, project=PROJECT, scope=scope, favorites=favs,
                              assigned=assignments(PRODUCTION, user))
 
-    def test_assignments_by_task_name_and_type_tokens(self) -> None:
-        self.assertEqual(assignments(PRODUCTION, "Bob"), {("SEQ010/SHOT010", "ANIM")})
+    def test_assignments_by_row_name_and_step_tokens(self) -> None:
+        self.assertEqual(assignments(PRODUCTION, "Bob"), {("010/0010", "anim")})
         self.assertEqual(assignments(PRODUCTION, "alice"),
-                         {("SEQ010/SHOT020", "LIGHTING"), ("SEQ010/SHOT020", "LIGHT")})
+                         {("010/0020", "lighting"), ("010/0020", "light")})
         self.assertEqual(assignments(PRODUCTION, ""), set())
 
     def test_two_artists_see_their_own_events_only(self) -> None:
         alice = {(e["file"], e["reason"]) for e in self._feed("ALICE", ALICE_FAVS)}
         bob = {(e["file"], e["reason"]) for e in self._feed("BOB", BOB_FAVS)}
-        self.assertEqual(alice, {("SEQ010_SHOT010_ANIM_null_v002.ma", "followed_shot"),
-                                 ("SEQ010_SHOT020_LIGHT_null_v001.usd", "assigned")})
-        self.assertEqual(bob, {("SEQ010_SHOT010_ANIM_null_v002.ma", "assigned"),
-                               ("CHAR_UTAH_GEO_null_v003.usd", "favorite")})
+        self.assertEqual(alice, {(SHOT10_ANIM, "followed_shot"), (SHOT20_LIGHT, "assigned")})
+        self.assertEqual(bob, {(SHOT10_ANIM, "assigned"), (UTAH_GEO, "favorite")})
+
+    def test_favorite_with_task_matches_that_task_only(self) -> None:
+        self.assertEqual(reason_for(EVENTS[2], project=PROJECT, favorites=[f"{PROJECT}|char/utah|geo|main"],
+                                    assigned=set()), "favorite")
+        self.assertIsNone(reason_for(EVENTS[2], project=PROJECT, favorites=[f"{PROJECT}|char/utah|geo|sculpt"],
+                                     assigned=set()))
+
+    def test_camel_case_favorite_matches(self) -> None:
+        # D61: favorite keys keep the token case ("oldTree" is not "oldtree").
+        event = _ev("proj_char_oldTree_geo_main_default_v001.usd")
+        self.assertEqual(reason_for(event, project=PROJECT, favorites=[f"{PROJECT}|char/oldTree|geo"],
+                                    assigned=set()), "favorite")
+        self.assertIsNone(reason_for(event, project=PROJECT, favorites=[f"{PROJECT}|char/oldtree|geo"],
+                                     assigned=set()))
 
     def test_other_project_never_leaks(self) -> None:
-        # Bob follows SHOT010 of OTHER: not an event of PROJ, and OTHER events are never returned.
+        # Bob follows shot 0010 of OTHER: not an event of PROJ, and OTHER events are never returned.
         for scope in ("self", "global"):
             self.assertTrue(all(e["project"] == PROJECT for e in self._feed("BOB", BOB_FAVS, scope)))
         self.assertIsNone(reason_for(EVENTS[3], project=PROJECT, favorites=BOB_FAVS, assigned=set()))
@@ -75,18 +91,17 @@ class Notifications(unittest.TestCase):
         self.assertEqual(followed_shots([], PROJECT), [])
 
     def test_followed_shots_of_project_only_and_unique(self) -> None:
-        favs = ALICE_FAVS + [ALICE_FAVS[0], f"{PROJECT}|CHAR/UTAH|GEO"]
-        self.assertEqual(followed_shots(favs, PROJECT), [("SEQ010", "SHOT010"), ("SEQ099", "SHOT999")])
+        favs = ALICE_FAVS + [ALICE_FAVS[0], f"{PROJECT}|char/utah|geo"]
+        self.assertEqual(followed_shots(favs, PROJECT), [("010", "0010"), ("099", "0999")])
         self.assertEqual(followed_shots(favs, "OTHER"), [])
 
     def test_duplicate_lines_give_one_notification(self) -> None:
-        dup = [_ev("SEQ010_SHOT010_ANIM_null_v002.ma", time="10:05:01"),
-               _ev("SEQ010_SHOT010_ANIM_null_v002.ma", time="10:05:40")]
+        dup = [_ev(SHOT10_ANIM, time="10:05:01"), _ev(SHOT10_ANIM, time="10:05:40")]
         feed = personal_feed(dup, project=PROJECT, scope="self", favorites=ALICE_FAVS, assigned=set())
         self.assertEqual(len(feed), 1)
 
     def test_followed_shot_does_not_match_an_asset(self) -> None:
-        favs = [f"{PROJECT}|CHAR/UTAH|*"]
+        favs = [f"{PROJECT}|char/utah|*"]
         self.assertIsNone(reason_for(EVENTS[2], project=PROJECT, favorites=favs, assigned=set()))
 
 

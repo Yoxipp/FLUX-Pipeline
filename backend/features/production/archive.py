@@ -23,10 +23,12 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from core.constants import DEFAULT_CLASS_TOKENS
 from core.logger import get_logger
 from core.paths import ensure_dir, is_subpath, path_exists_safe
 from core.tokens_store import load_tokens
+from flux_naming import layout
+from flux_naming.naming import format_token
+from flux_naming.tokens import ep_of_seq, type_of_name
 
 log = get_logger(__name__)
 
@@ -41,50 +43,30 @@ def _norm(rel: str) -> str:
 def resolve_entity_rel(
     project_path: Path,
     kind: str,
-    class_token: str = "",
+    type_: str = "",
     name: str = "",
     seq: str = "",
     shot: str = "",
 ) -> str | None:
-    """Project-relative folder of a Production entity, or None if unresolvable.
+    """Project-relative folder of a Production entity (ADR 0097 layout), or None.
 
-    * asset : NAME token value, else <CLASS token>/<NAME>.
-    * seq   : SEQ token value, else shot/<SEQ###>.
-    * shot  : SHOT token value (key "SEQ###/SHOT###"), else shot/<SEQ###>/<SHOT###>.
+    * asset : assets/{type}/{name} (type from the name token when not given).
+    * seq   : shots/[{ep}/]{seq}, episode from the seq token.
+    * shot  : shots/[{ep}/]{seq}/{shot}.
     """
+    project_path = Path(project_path)
     tokens = load_tokens(project_path)
-    class_map = {**DEFAULT_CLASS_TOKENS, **(tokens.get("CLASS") or {})}
-    name_map  = tokens.get("NAME") or {}
-    seq_map   = tokens.get("SEQ")  or {}
-    shot_map  = tokens.get("SHOT") or {}
+    nm, sq, sh = format_token(name), format_token(seq), format_token(shot)
 
     if kind == "asset":
-        cls  = (class_token or "").upper()
-        nm   = (name or "").upper()
-        if not nm:
+        typ = format_token(type_) or type_of_name(tokens, nm) or ""
+        if not nm or not typ:
             return None
-        rel = name_map.get(nm)
-        if rel:
-            return _norm(rel)
-        class_rel = class_map.get(cls)
-        if class_rel and "{" not in class_rel:
-            return _norm(f"{class_rel}/{nm}")
-        return None
-
-    if kind == "seq":
-        sq = (seq or "").upper()
-        if not sq:
-            return None
-        return _norm(seq_map.get(sq) or f"shot/{sq}")
-
-    if kind == "shot":
-        sq = (seq or "").upper()
-        sh = (shot or "").upper()
-        if not sq or not sh:
-            return None
-        key = f"{sq}/{sh}"
-        return _norm(shot_map.get(key) or f"shot/{sq}/{sh}")
-
+        return layout.rel_posix(project_path, layout.asset_root(project_path, typ, nm))
+    if kind == "seq" and sq:
+        return layout.rel_posix(project_path, layout.seq_root(project_path, sq, ep_of_seq(tokens, sq)))
+    if kind == "shot" and sq and sh:
+        return layout.rel_posix(project_path, layout.shot_root(project_path, sq, sh, ep_of_seq(tokens, sq)))
     return None
 
 
@@ -180,24 +162,43 @@ def archive_folder(project_path: Path, rel: str, user: str | None = None) -> str
 
 
 def drop_tokens_under(project_path: Path, rel: str) -> list[str]:
-    """Remove the NAME / SEQ / SHOT tokens pointing at *rel* or inside it, after an archive.
+    """Remove the name / seq / shot tokens whose folder is *rel* or inside it, after an
+    archive (folders from flux_naming.layout, tokens.json holds no path).
 
-    Live 2026-09-19: an archived shot kept its SHOT token, so anything walking the tokens
+    Live 2026-09-19: an archived shot kept its shot token, so anything walking the tokens
     (Publisher menus, a later Production save, shot listings) brought it back.
-    Returns the removed ``SECTION/value`` keys."""
+    Returns the removed ``section/value`` keys."""
     from core.tokens_store import save_tokens
 
     root = _norm(rel)
     if not root:
         return []
+    project_path = Path(project_path)
     tokens = load_tokens(project_path)
+
+    def _under(folder: Path | None) -> bool:
+        if folder is None:
+            return False
+        r = layout.rel_posix(project_path, folder)
+        return r == root or r.startswith(root + "/")
+
+    def _shot_folder(key: str) -> Path:
+        sq, _, sh = key.partition("/")
+        return layout.shot_root(project_path, sq, sh, ep_of_seq(tokens, sq))
+
+    folders = {
+        # A name token without a type has no folder: never matched.
+        "name": lambda n: (layout.asset_root(project_path, tokens["name"][n], n)
+                           if tokens["name"][n] else None),
+        "seq": lambda sq: layout.seq_root(project_path, sq, ep_of_seq(tokens, sq)),
+        "shot": _shot_folder,
+    }
+    doomed = [(section, key) for section, folder_of in folders.items()
+              for key in list(tokens.get(section) or {}) if _under(folder_of(key))]
     removed = []
-    for section in ("NAME", "SEQ", "SHOT"):
-        entries = tokens.get(section) or {}
-        for key in [k for k, v in entries.items()
-                    if _norm(str(v)) == root or _norm(str(v)).startswith(root + "/")]:
-            del entries[key]
-            removed.append(f"{section}/{key}")
+    for section, key in doomed:
+        del tokens[section][key]
+        removed.append(f"{section}/{key}")
     if removed:
         save_tokens(project_path, tokens)
         log.info("Tokens dropped with the archive of %s: %s", root, removed)
@@ -228,7 +229,7 @@ def prune_absent_auto(project_path: Path, production: dict) -> int:
     kept_assets = []
     for a in production.get("assets", []):
         if (a.get("origin") or "user") == "auto":
-            rel = resolve_entity_rel(project_path, "asset", a.get("class", ""), a.get("name", ""))
+            rel = resolve_entity_rel(project_path, "asset", a.get("type", ""), a.get("name", ""))
             if rel and not path_exists_safe((project_path / rel)):
                 removed += 1
                 continue
@@ -291,48 +292,18 @@ def _stamp_now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
-def satellite_rels(project_path: Path, kind: str, seq: str, shot: str = "") -> list[str]:
-    """Folders of a sequence / shot living outside ``shot/<SEQ>`` (comp, lighting,
-    render in a project made before ADR 0055):
-    archived with it, or the disk scan adopts the shot back from them."""
-    from core.constants import DEFAULT_SHOT_TYPE_TOKENS
-
-    sq, sh = (seq or "").upper(), (shot or "").upper()
-    if not sq or (kind == "shot" and not sh):
-        return []
-    templates = (load_tokens(project_path) or {}).get("TYPE_SHOT") or DEFAULT_SHOT_TYPE_TOKENS
-    own_root = f"shot/{sq}" if kind == "seq" else f"shot/{sq}/{sh}"
-    out: list[str] = []
-    for tpl in templates.values():
-        rel = _norm(str(tpl))
-        if kind == "seq":
-            # Everything of the sequence: cut the template at {seq}.
-            if "{seq}" not in rel:
-                continue
-            rel = rel[: rel.index("{seq}")] + sq
-        else:
-            if "{shot}" not in rel:
-                continue      # lighting/{seq} is the whole sequence's: kept for a shot
-            rel = rel[: rel.index("{shot}")].replace("{seq}", sq) + sh
-        rel = _norm(rel)
-        if "{" in rel or rel == own_root or rel.startswith(own_root + "/") or rel in out:
-            continue
-        out.append(rel)
-    return out
-
-
 def remove_entity(production: dict, kind: str, seq: str, shot: str = "", at: str | None = None) -> list[str]:
     """Remove a sequence (with its shots) or a shot from *production* and record the
     tombstone. Returns the removed entity ids."""
-    sq, sh = (seq or "").upper(), (shot or "").upper()
-    seq_ids = {s.get("id") for s in production.get("sequences", []) if (s.get("name") or "").upper() == sq}
+    sq, sh = format_token(seq), format_token(shot)
+    seq_ids = {s.get("id") for s in production.get("sequences", []) if s.get("name") == sq}
     if kind == "seq":
         removed = set(seq_ids)
         removed |= {s.get("id") for s in production.get("shots", []) if s.get("seq_id") in seq_ids}
         production["sequences"] = [s for s in production.get("sequences", []) if s.get("id") not in removed]
     elif kind == "shot":
         removed = {s.get("id") for s in production.get("shots", [])
-                   if s.get("seq_id") in seq_ids and (s.get("name") or "").upper() == sh}
+                   if s.get("seq_id") in seq_ids and s.get("name") == sh}
     else:
         return []
     production["shots"] = [s for s in production.get("shots", []) if s.get("id") not in removed]
@@ -346,7 +317,7 @@ def remove_entity(production: dict, kind: str, seq: str, shot: str = "", at: str
 def is_archived(production: dict, seq: str, shot: str, when: str) -> bool:
     """True when a publish of *seq*/*shot* dated *when* ("YYYY-MM-DD HH:MM") was made
     before that shot (or its sequence) was deleted."""
-    sq, sh = (seq or "").upper(), (shot or "").upper()
+    sq, sh = format_token(seq), format_token(shot)
     for t in production.get(ARCHIVED_KEY) or []:
         if t.get("seq") != sq or (t.get("kind") == "shot" and t.get("shot") != sh):
             continue
@@ -405,11 +376,11 @@ def delete_seq_shot(project_path: Path, production: dict, kind: str, seq: str, s
     if main is None:
         raise ValueError(f"{kind} introuvable : {seq} {shot}".strip())
     archived, dropped = [], []
-    for rel in [main] + satellite_rels(project_path, kind, seq, shot):
-        try:
-            archived.append(archive_folder(project_path, rel))
-        except FileNotFoundError:
-            continue
-        dropped += drop_tokens_under(project_path, rel)
+    try:
+        archived.append(archive_folder(project_path, main))
+    except FileNotFoundError:
+        pass
+    else:
+        dropped += drop_tokens_under(project_path, main)
     ids = remove_entity(production, kind, seq, shot)
     return {"archived": archived, "tokens_dropped": dropped, "removed_ids": ids}

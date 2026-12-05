@@ -123,21 +123,21 @@ class RenderRouter(unittest.TestCase):
 
     def test_submit_shot_uses_production_frame_range(self):
         stage = self._usda()
-        shot_folder = self.tmp / "shot"
-        shot_folder.mkdir()
         from features.usd_assembler import shot_stage
         with mock.patch("features.render.freeze.freeze_shot", return_value={
                 "usd": str(stage), "frozen": True, "warnings": [], "version": "v002"}), \
              mock.patch.object(shot_stage, "load_project_production", return_value=({}, False)), \
              mock.patch.object(shot_stage, "read_frame_range", return_value=(1001, 1010)), \
-             mock.patch.object(shot_stage, "shot_dir", return_value=shot_folder), \
-             mock.patch.object(shot_stage, "entity", return_value="SQ01_SH010"):
+             mock.patch.object(shot_stage, "render_name", return_value="p_sqsq01_shsh010"):
             r = self.client.post("/render/submit", json={"project": "P", "seq": "sq01", "shot": "sh010"})
         self.assertEqual(r.status_code, 200, r.text)
         body = r.json()
         self.assertEqual(body["frames"], [1001, 1010])
-        self.assertIn("SQ01_SH010", body["title"])
+        self.assertIn("p_sqsq01_shsh010", body["title"])
         self.assertTrue(body["frozen"])
+        # Under the shot's render step (ADR 0097), never beside the step folders.
+        self.assertTrue(body["output"].replace("\\", "/").endswith("shots/sq01/sh010/render/render/main/v001"),
+                        body["output"])
 
     # follow-up
     def test_jobs_and_farm_in_dry_run(self):

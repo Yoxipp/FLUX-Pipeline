@@ -1,8 +1,8 @@
 # shot_render.py — the render layer of a shot stage (ADR 0060).
 #
-#   <SEQ>_<SHOT>_vNNN/<SEQ>_<SHOT>_render.usda
+#   shots/[ep/]seq/shot/usd/stage/vNNN/<base>_render.usda
 #       /Render/karma, /Render/renderman      UsdRenderSettings (camera, resolution, purposes)
-#       /Render/Products/<renderer>           RenderProduct raster <SEQ>_<SHOT>.$F4.exr
+#       /Render/Products/<renderer>           RenderProduct raster {project}_sq{seq}_sh{shot}.$F4.exr
 #       /Render/Vars/<renderer>_<aov>         beauty only (the AOVs stay in the sequence .hip, ADR 0036)
 #
 # Written by FLUX, no DCC: Tractor renders the published shot with husk --settings /Render/<renderer>.
@@ -58,7 +58,7 @@ def layout_cameras(files: list[Path]) -> list[str]:
 
 
 def pick_camera(cameras: list[str], shot: str) -> str:
-    """The shot's camera: name with the shot (SHOT010 / shot010), else shotCam, else the first."""
+    """The shot's camera: name with the shot (``cam_0010``), else shotCam, else the first."""
     if not cameras:
         return ""
     key = shot.lower()
@@ -132,18 +132,20 @@ def write_layer(path: Path, entity: str, render: dict) -> None:
 
 
 def stage_settings(usd_path: Path, renderer: str) -> str:
-    """``/Render/<renderer>`` when the shot stage at *usd_path* (entry or LAST) has the render layer, else ""."""
+    """``/Render/<renderer>`` when the shot stage at *usd_path* (entry or last/) sublayers
+    its render layer (``<base>_render.usda`` next to the entry), else ""."""
     from pxr import Sdf
+
+    from flux_naming.constants import LAST_LABEL
 
     from .shot_stage import _frozen
 
     entry = _frozen(Path(usd_path))
+    if entry.parent.name == LAST_LABEL:       # pointer without readable target
+        return ""
     layer = Sdf.Layer.FindOrOpen(str(entry))
     if layer is None:
         return ""
-    if Path(entry).name.endswith("_LAST.usda"):       # pointer without readable target
-        return ""
-    render = Path(entry).with_name(f"{Path(entry).stem}_render.usda")
-    if not render.is_file() or not any(Path(p).name == render.name for p in layer.subLayerPaths):
-        return ""
-    return settings_path(renderer) if renderer in RENDERERS else ""
+    has_render = any(Path(p).name.endswith("_render.usda") and (entry.parent / p).is_file()
+                     for p in layer.subLayerPaths)
+    return settings_path(renderer) if has_render and renderer in RENDERERS else ""

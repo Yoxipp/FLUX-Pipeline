@@ -100,9 +100,9 @@ def _normalise(data: dict) -> Recipe:
                     name=slot_kind,
                     params={
                         "asset": slot["asset"],
-                        "task": slot["task"],
-                        "instance": slot.get("instance", ""),
-                        "variante": slot.get("variante", ""),
+                        "step": slot["step"],
+                        "task": slot.get("task", ""),
+                        "variant": slot.get("variant", ""),
                         "layer": slot.get("layer", slot_kind),
                         "version": version,
                         "order": _SLOT_ORDER.get(slot_kind, 99),

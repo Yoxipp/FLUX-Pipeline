@@ -1,7 +1,7 @@
 # JSON shapes of the flux_contracts values, shared by the contract routes.
 #
 # Pure functions, no I/O. Kinds in URLs are bare (``asset``, ``episode``, ``sequence``,
-# ``shot``); payloads carry full keys (``entity:asset``, ``class:CHAR``, ``step:GEO``).
+# ``shot``); payloads carry full keys (``entity:asset``, ``type:char``, ``step:geo``).
 # ``?parent=`` is the ancestor chain, root first, joined by "/": a shot is
 # ``?parent=SQ010`` or, in a series, ``?parent=EP01/SQ010``; a sequence of an episode
 # is ``?parent=EP01``.

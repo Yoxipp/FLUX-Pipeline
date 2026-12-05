@@ -1,5 +1,5 @@
-# 2026-09-27: in shot mode the Publisher exports the cameras only (TYPE LAYOUT,
-# preset "camera") or the lights only (TYPE LIGHT, preset "light"), animated.
+# 2026-09-27: in shot mode the Publisher exports the cameras only (step layout,
+# preset "camera") or the lights only (step light, preset "light"), animated.
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from core import tokens_store as tok
 from features.usd_export import LightAsset, MeshData, SkeletonData, publish_light_asset
 from features.usd_export.contract import CameraData, LightData, light_asset_from_dict
 from features.usd_export.departments import contribution, restrict_light_asset
+from flux_naming import layout
 from flux_naming import tokens as naming_tokens
 
 
@@ -36,19 +37,19 @@ def _scene() -> LightAsset:
 
 class Restrict(unittest.TestCase):
     def test_layout_keeps_the_cameras_only(self) -> None:
-        asset, warnings = restrict_light_asset(_scene(), contribution("SEQ001_SHOT010_LAYOUT_null"))
+        asset, warnings = restrict_light_asset(_scene(), contribution("proj_sq010_sh0010_layout_layout_main"))
         self.assertEqual([c.name for c in asset.cameras], ["shotCam", "witness"])
         self.assertEqual((asset.meshes, asset.lights), ([], []))
         self.assertEqual(len(warnings), 2)
 
     def test_light_keeps_the_lights_only(self) -> None:
-        asset, _ = restrict_light_asset(_scene(), contribution("SEQ001_SHOT010_LIGHT_null"))
+        asset, _ = restrict_light_asset(_scene(), contribution("proj_sq010_sh0010_light_lighting_main"))
         self.assertEqual(([l.name for l in asset.lights], asset.cameras), (["key"], []))
 
     def test_nothing_to_publish_is_an_error(self) -> None:
         empty = LightAsset(asset="tmp", skeleton=SkeletonData([], [], []))
         with self.assertRaises(ValueError):
-            restrict_light_asset(empty, contribution("SEQ001_SHOT010_LAYOUT_null"))
+            restrict_light_asset(empty, contribution("proj_sq010_sh0010_layout_layout_main"))
 
     def test_animation_survives_the_json_envelope(self) -> None:
         import dataclasses
@@ -62,17 +63,22 @@ class Publish(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.project = Path(self._tmp.name) / "PROJ"
+        self.project = Path(self._tmp.name) / "proj"
         self.project.mkdir()
-        tok.save_tokens(self.project, naming_tokens.build_default_tokens())
+        tokens = naming_tokens.build_default_tokens()
+        tokens["seq"]["010"] = None
+        tokens["shot"]["010/0010"] = {}
+        tok.save_tokens(self.project, tokens)
 
-    def _publish(self, task: str) -> dict:
-        dest = self.project / "shot" / "SEQ001" / "SHOT010" / task.lower()
+    def _publish(self, step: str, task: str) -> dict:
+        dest = layout.variant_dir(self.project, {"is_shot": True, "project": "proj", "seq": "010",
+                                                 "shot": "0010", "step": step, "task": task,
+                                                 "variant": "main"})
         return publish_light_asset(_scene(), self.project, fmt="usda", dest_dir=dest,
-                                   base_name=f"SEQ001_SHOT010_{task}_null", user="adam")
+                                   base_name=f"proj_sq010_sh0010_{step}_{task}_main", user="adam")
 
     def test_cameras_are_animated_under_cameras(self) -> None:
-        res = self._publish("LAYOUT")
+        res = self._publish("layout", "layout")
         self.assertEqual(sorted(res["layers"]), ["cam", "root"])
         stage = Usd.Stage.Open(str(res["version_root"]))
         self.assertEqual(stage.GetRootLayer().timeCodesPerSecond, 25.0)
@@ -87,7 +93,7 @@ class Publish(unittest.TestCase):
         self.assertFalse(stage.GetPrimAtPath("/lights"))
 
     def test_lights_are_animated_under_lights(self) -> None:
-        res = self._publish("LIGHT")
+        res = self._publish("light", "lighting")
         self.assertEqual(sorted(res["layers"]), ["light", "root"])
         stage = Usd.Stage.Open(str(res["version_root"]))
         light = UsdLux.SphereLight(stage.GetPrimAtPath("/lights/key"))

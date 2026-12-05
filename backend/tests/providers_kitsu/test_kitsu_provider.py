@@ -148,9 +148,9 @@ class KitsuLiveMapping(unittest.TestCase):
         tasks = self.entities.list_tasks(ASSET)
         self.assertEqual(
             [(t.name, t.steps, t.status, t.assignees) for t in tasks],
-            [("Modeling", ("step:MODELING",), "status:WIP", ("ada", "Bob Animator")),
-             ("Modeling/proxy", ("step:MODELING",), "status:DONE", ("Bob Animator",)),
-             ("Rigging", ("step:RIGGING",), "status:TODO", ())])
+            [("Modeling", ("step:modeling",), "status:WIP", ("ada", "Bob Animator")),
+             ("Modeling/proxy", ("step:modeling",), "status:DONE", ("Bob Animator",)),
+             ("Rigging", ("step:rigging",), "status:TODO", ())])
 
     def test_project_tasks(self) -> None:
         found = self.entities.list_project_tasks(PROJECT, assignee="bob animator")
@@ -193,24 +193,24 @@ class KitsuMapping(unittest.TestCase):
         self.client, self.fake = _client()
         self.entities = KitsuEntities(self.client)
 
-    def test_asset_type_is_class_key(self) -> None:
+    def test_asset_type_is_type_key(self) -> None:
         entity = self.entities.get_entity(EntityRef(PROJECT, "entity:asset", "utah"))
         self.assertEqual(entity.ref, EntityRef(PROJECT, "entity:asset", "Utah"))
-        self.assertEqual((entity.id, entity.type), ("a1", "class:CHARACTER"))
+        self.assertEqual((entity.id, entity.type), ("a1", "type:character"))
 
     def test_class_and_step_maps(self) -> None:
-        vocab = KitsuVocab(class_map={"Character": "CHAR"}, step_map={"mod": "GEO"})
+        vocab = KitsuVocab(type_map={"Character": "char"}, step_map={"mod": "geo"})
         entities = KitsuEntities(self.client, vocab)
-        self.assertEqual(entities.get_entity(ASSET).type, "class:CHAR")
-        self.assertEqual(entities.list_tasks(ASSET)[0].steps, ("step:GEO",))
+        self.assertEqual(entities.get_entity(ASSET).type, "type:char")
+        self.assertEqual(entities.list_tasks(ASSET)[0].steps, ("step:geo",))
 
     def test_asset_tasks(self) -> None:
         tasks = self.entities.list_tasks(ASSET)
         self.assertEqual(
             [(t.name, t.steps, t.order, t.status, t.assignees) for t in tasks],
-            [("Modeling", ("step:MOD",), 1, "status:WIP", ("ada", "Bob Animator")),
-             ("Modeling/proxy", ("step:MOD",), 1, "status:DONE", ("Bob Animator",)),
-             ("Rigging", ("step:RIG",), 2, "status:TODO", ())])
+            [("Modeling", ("step:mod",), 1, "status:WIP", ("ada", "Bob Animator")),
+             ("Modeling/proxy", ("step:mod",), 1, "status:DONE", ("Bob Animator",)),
+             ("Rigging", ("step:rig",), 2, "status:TODO", ())])
 
     def test_project_tasks_one_read(self) -> None:
         found = self.entities.list_project_tasks(PROJECT, assignee="bob animator")
@@ -280,8 +280,8 @@ class KitsuMapping(unittest.TestCase):
 class KitsuProfileMapping(unittest.TestCase):
     def test_entries(self) -> None:
         profile = KitsuProfile(_client()[0]).get_profile(PROJECT)
-        self.assertEqual(profile.label("class:CHARACTER"), "Character")
-        step = profile.get("step:ANIM")
+        self.assertEqual(profile.label("type:character"), "Character")
+        step = profile.get("step:anim")
         self.assertEqual((step.label, step.color, step.order), ("Animation", "#26A69A", 10))
         self.assertEqual(profile.label("status:WIP"), "Work In Progress")
         self.assertEqual([e.key for e in profile.domain("status")],
@@ -375,7 +375,7 @@ class KitsuRouteInjection(unittest.TestCase):
         resp = self.http.get("/profile", params={"project": KITSU_ONLY})
         self.assertEqual(resp.status_code, 200, resp.text)
         keys = {e["key"] for e in resp.json()["entries"]}
-        self.assertIn("step:ANIM", keys)
+        self.assertIn("step:anim", keys)
         self.assertIn("entity:episode", keys)
 
     def test_task_assignees_list(self) -> None:

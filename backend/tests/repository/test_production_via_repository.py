@@ -44,11 +44,11 @@ class ProductionViaRepositoryTests(unittest.TestCase):
             prod = Path(d) / "production.json"
             with _patch_path(prod):
                 data = store.default_schema()
-                store.add_sequence(data, "seq010")
+                store.add_sequence(data, "010", label="Opening")
                 self.assertTrue(store.save_production("SHOW_A", data))
                 loaded = store.load_production("SHOW_A")
                 self.assertEqual(len(loaded["sequences"]), 1)
-                self.assertEqual(loaded["sequences"][0]["name"], "SEQ010")
+                self.assertEqual((loaded["sequences"][0]["name"], loaded["sequences"][0]["label"]), ("010", "Opening"))
 
     def test_on_disk_format_stays_a_dict(self):
         with tempfile.TemporaryDirectory() as d:

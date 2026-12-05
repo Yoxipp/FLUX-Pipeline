@@ -38,7 +38,7 @@ class RenderJobSpec:
     project: str  # Tractor "projects" attribute = the team (fair share key)
     user: str
     usd_path: str
-    output_pattern: str  # e.g. //srv/flux/PROJ/shots/sh010/render/v003/sh010.$F4.exr
+    output_pattern: str  # e.g. //srv/flux/proj/shots/010/0010/render/render/main/v003/<name>.$F4.exr
     frame_start: int
     frame_end: int
     renderer: str = "karma"

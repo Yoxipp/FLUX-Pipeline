@@ -62,15 +62,10 @@ export const USD_PRESET_SCHEMAS: Record<UsdPreset, ExportOption[]> = {
 // Presets that read a frame range (the others are a rest state).
 export const ANIMATED_PRESETS: ReadonlySet<UsdPreset> = new Set<UsdPreset>(['anim', 'camera', 'light'])
 
-// Asset / shot TYPE -> preset (the department FLUX writes for that task).
-export function presetForTask(task: string, shot = false): UsdPreset | null {
-  const t = task.toUpperCase()
-  if (shot) return t === 'ANIM' ? 'anim' : t === 'LAYOUT' ? 'camera' : t === 'LIGHT' ? 'light' : null
-  if (t === 'GEO') return 'model'
-  if (t === 'RIG') return 'rig'
-  if (t === 'ANIM') return 'anim'
-  if (t === 'SHADING') return 'look'
-  return null
+// Asset / shot step -> preset (the department FLUX writes for that step).
+export function presetForStep(step: string, shot = false): UsdPreset | null {
+  if (shot) return step === 'anim' ? 'anim' : step === 'layout' ? 'camera' : step === 'light' ? 'light' : null
+  return ({ geo: 'model', rig: 'rig', anim: 'anim', shading: 'look' } as Record<string, UsdPreset>)[step] ?? null
 }
 
 export function defaultPresetOptions(): Record<UsdPreset, Record<string, unknown>> {

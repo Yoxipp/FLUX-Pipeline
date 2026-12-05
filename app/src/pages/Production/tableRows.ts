@@ -4,7 +4,7 @@ import { departmentTasks, trackingTaskStatus, type TrackingEntity } from './trac
 export type DepartmentSort = { id: string; first: string } | null
 export function departmentRank(state: ProductionState, entity: TrackingEntity, department: ProductionDepartment, first: string): number {
   const tasks = departmentTasks(state, entity, department)
-  const statuses = (tasks.length ? tasks : [{ id: '', name: department.task_tokens[0] ?? department.name.toUpperCase(), type_tokens: [], known_subtasks: [], order: 0 }])
+  const statuses = (tasks.length ? tasks : [{ id: '', name: department.step_tokens[0] ?? department.name, step_tokens: [], known_tasks: [], order: 0 }])
     .map(task => trackingTaskStatus(entity, task, department))
   if (statuses.includes(first)) return 0
   const ranks = statuses.map(status => status ? department.statuses.indexOf(status) : -1)
@@ -12,11 +12,8 @@ export function departmentRank(state: ProductionState, entity: TrackingEntity, d
   return Math.min(...ranks)
 }
 
-/** Group an asset class shows under: FXRIG is animated, so under Chara (display only, the token stays). */
-export const assetDisplayClass = (cls: string): string => {
-  const key = cls.toUpperCase()
-  return key === 'FXRIG' ? 'CHAR' : key
-}
+/** Group an asset type shows under: fxrig is animated, so under char (display only, the token stays). */
+export const assetDisplayType = (type: string): string => type === 'fxrig' ? 'char' : type
 
 /**
  * Retake B4 "Deadline + Me concerne": rows with a task assigned to me first, then the
@@ -30,14 +27,14 @@ export interface PersonalSort {
 export interface ProductionRowGroup {
   id: string
   sequence: ProductionSequence | null
-  /** Asset mode only: class token of the group (CHAR, PROPS, ...). */
-  assetClass?: string
+  /** Asset mode only: type token of the group (char, props, ...). */
+  assetType?: string
   entities: TrackingEntity[]
 }
 
-/** Asset groups follow *classCompare* (Retake B2: the profile order, CHAR / ENV / PROPS first).
+/** Asset groups follow *typeCompare* (Retake B2: the profile order, char / env / props first).
  * Sorting is a view preference: sequence blocks remain intact and disk/order metadata stays untouched. */
-export function productionRowGroups(state: ProductionState, entities: TrackingEntity[], mode: 'shot' | 'asset', departments: ProductionDepartment[], sort: DepartmentSort, emptySequences: ProductionSequence[] = [], personal: PersonalSort | null = null, classCompare: (a: string, b: string) => number = (a, b) => a.localeCompare(b)): ProductionRowGroup[] {
+export function productionRowGroups(state: ProductionState, entities: TrackingEntity[], mode: 'shot' | 'asset', departments: ProductionDepartment[], sort: DepartmentSort, emptySequences: ProductionSequence[] = [], personal: PersonalSort | null = null, typeCompare: (a: string, b: string) => number = (a, b) => a.localeCompare(b)): ProductionRowGroup[] {
   const dep = departments.find(d => d.id === sort?.id)
   const rank = (entity: TrackingEntity) => dep && sort ? departmentRank(state, entity, dep, sort.first) : 0
   const personalKey = (entity: TrackingEntity) => personal ? `${personal.mine(entity) ? 0 : 1}|${personal.deadline(entity) ?? '9999-99-99'}` : ''
@@ -47,13 +44,13 @@ export function productionRowGroups(state: ProductionState, entities: TrackingEn
   if (mode === 'asset') {
     const byClass = new Map<string, TrackingEntity[]>()
     for (const entity of entities) {
-      const cls = assetDisplayClass('class' in entity ? entity.class : '') || 'OTHER'
+      const cls = assetDisplayType('type' in entity ? entity.type : '') || 'other'
       if (!byClass.has(cls)) byClass.set(cls, [])
       byClass.get(cls)!.push(entity)
     }
     return [...byClass.entries()]
-      .map(([cls, rows]) => ({ id: `class:${cls}`, sequence: null, assetClass: cls, entities: [...rows].sort(compare) }))
-      .sort((a, b) => classCompare(a.assetClass, b.assetClass))
+      .map(([cls, rows]) => ({ id: `type:${cls}`, sequence: null, assetType: cls, entities: [...rows].sort(compare) }))
+      .sort((a, b) => typeCompare(a.assetType, b.assetType))
   }
   const groups = new Map<string, ProductionRowGroup>()
   for (const sequence of emptySequences) groups.set(sequence.id, { id: sequence.id, sequence, entities: [] })

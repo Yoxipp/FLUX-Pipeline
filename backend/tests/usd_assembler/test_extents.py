@@ -13,9 +13,10 @@ from pxr import Sdf, Usd, UsdGeom
 
 from core import tokens_store as tok
 from features.usd_assembler import assembly_v2 as av
-from features.usd_assembler.component_auto import add_proposed
+from features.usd_assembler.component_auto import add_proposed, component_last
 from features.usd_assembler.extents import compute_extents_hint
 from features.usd_export import LightAsset, MeshData, SkeletonData, publish_light_asset
+from flux_naming import layout
 from flux_naming import tokens as naming_tokens
 
 _ID = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
@@ -44,16 +45,17 @@ class ExtentsHint(unittest.TestCase):
         self.addCleanup(env.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.project = Path(self._tmp.name) / "PROJ"
+        self.project = Path(self._tmp.name) / "proj"
         self.project.mkdir()
         tokens = naming_tokens.build_default_tokens()
-        tokens["NAME"]["UTAH"] = "assets/chara/UTAH"
+        tokens["name"]["utah"] = "char"
         tok.save_tokens(self.project, tokens)
-        publish_light_asset(_asset(), self.project, fmt="usda",
-                            dest_dir=self.project / "assets/chara/UTAH/model/null",
-                            base_name="CHAR_GEO_UTAH_null")
-        add_proposed(self.project, "UTAH", ["GEO"])
-        self.component = self.project / "assets/chara/UTAH/usd/UTAH_LAST.usda"
+        toks = {"project": "proj", "type": "char", "name": "utah", "step": "geo", "task": "modeling",
+                "variant": "main"}
+        publish_light_asset(_asset(), self.project, fmt="usda", dest_dir=layout.variant_dir(self.project, toks),
+                            base_name="proj_char_utah_geo_modeling_main")
+        add_proposed(self.project, "utah", ["geo"])
+        self.component = component_last(self.project, "utah")
 
     def _entry(self, last: Path) -> Path:
         layer = Sdf.Layer.FindOrOpen(str(last))
@@ -73,9 +75,9 @@ class ExtentsHint(unittest.TestCase):
         self.assertEqual(tuple(rng.GetMax()), (2.0, 3.0, 0.0))
 
     def test_assembly_bound_comes_from_component_hints(self) -> None:
-        av.create_assembly(self.project, "TOWN")
-        av.edit_assembly(self.project, "TOWN", [{"op": "add", "component": "UTAH"}])
-        last = av.assembly_dir(self.project, "TOWN") / "TOWN_LAST.usda"
+        av.create_assembly(self.project, "town")
+        av.edit_assembly(self.project, "town", [{"op": "add", "component": "utah"}])
+        last = av.assembly_dir(self.project, "town") / "last" / "proj_set_town_assembly_last.usda"
         hint = _hint(self._entry(last))
         self.assertIsNotNone(hint)
         self.assertEqual(tuple(hint[1]), (2.0, 3.0, 0.0))

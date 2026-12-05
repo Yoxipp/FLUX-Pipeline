@@ -3,7 +3,8 @@
 #
 # Same choices as the Render tab (routers/render.py _submit, ADR 0015): freeze LAST -> vNNN
 # by default (shot: a frozen stage version; USD: the vNNN behind its LAST), frame range from
-# the production (shot) or the USD root layer, output <shot or USD folder>/render/vNNN/<name>.$F4.exr,
+# the production (shot) or the USD root layer, output <shot>/render/<task>/main/vNNN/<name>.$F4.exr
+# (USD: <publish folder>/render/vNNN),
 # husk delegate per renderer. The paths go through the backend (UNC on the farm).
 # plan(dry=True) writes nothing (no stage version, no folder): it describes the job.
 
@@ -40,18 +41,19 @@ def _source(project_path: Path, user: str, seq: str, shot: str, usd: str, freeze
         if not path.is_file():
             raise DispatchError(f"USD introuvable : {path}")
         frozen = fr.freeze_usd(path, freeze=freeze)    # read only: picks the vNNN behind the LAST
-        return {"usd": frozen["usd"], "name": path.stem.replace("_LAST", ""), "folder": path.parent,
+        from flux_naming.naming import get_base_name
+
+        return {"usd": frozen["usd"], "name": get_base_name(path.name), "folder": fr.usd_render_folder(path),
                 "range": _usd_range(path), "frozen": frozen["frozen"], "warnings": frozen["warnings"]}
     if not (seq and shot):
         raise DispatchError("RenderShot attend un plan (seq + shot) ou un USD publie")
-    seq, shot = seq.upper(), shot.upper()
     production, _ = shot_stage.load_project_production(project_path)
     rng = shot_stage.read_frame_range(production, seq, shot)
-    folder = shot_stage.shot_dir(project_path, seq, shot)
-    name = shot_stage.entity(seq, shot)
+    folder = fr.shot_render_folder(project_path, seq, shot)
+    name = shot_stage.render_name(shot_stage.stage_base(project_path, seq, shot))
     if dry:
         last = shot_stage.last_file(project_path, seq, shot)
-        note = ["gelerait une version du stage (LAST -> vNNN)"] if freeze else []
+        note = ["gelerait une version du stage (last -> vNNN)"] if freeze else []
         return {"usd": str(last), "name": name, "folder": folder, "range": rng, "frozen": False, "warnings": note}
     try:
         frozen = fr.freeze_shot(project_path, seq, shot, user=user, freeze=freeze)

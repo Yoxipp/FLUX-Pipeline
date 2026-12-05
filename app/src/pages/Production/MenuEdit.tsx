@@ -16,13 +16,14 @@ import type {
   ProductionAsset as Asset,
   CastingLink, ProductionAssetGroup, ProductionPublish,
   ProductionLock, ProductionSequence, ProductionShot,
-  ProductionState, ProductionTask,
+  ProductionState, ProductionStep,
 } from '../../types'
-import { CATEGORY_ORDER, defaultSeqColor, expandFluxPath, shotColorFromSeqColor } from './util'
-import { assetDisplayClass } from './tableRows'
+import { TYPE_ORDER, defaultSeqColor, expandFluxPath, shotColorFromSeqColor } from './util'
+import { assetDisplayType } from './tableRows'
 import { ProdBtn } from './ProdButtons'
 import { SlideToConfirm } from '../../components/shared/SlideToConfirm'
 import type { Selection } from './Production'
+import { SEQ_PADDING, SHOT_PADDING, formatNumber, formatToken } from '../../lib/fluxNaming'
 
 interface Props {
   project:         string
@@ -34,7 +35,7 @@ interface Props {
   activeCategory:  string | null
   publishesByTask: Record<string, ProductionPublish[]>
   sequencesOnDisk?: Set<string>
-  shotsOnDisk?:    Set<string>              // "SEQxxx|SHOTxxx"
+  shotsOnDisk?:    Set<string>              // "010|0020" (seq|shot)
 }
 
 const nid = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 12)}`
@@ -46,12 +47,12 @@ const nid = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2,
 // many files will be moved. Cancel does nothing. If the folder is a ghost
 // (nothing on disk) we skip the move and just drop the logical entity.
 type ArchiveDescriptor =
-  | { kind: 'asset'; class_token: string; name: string }
+  | { kind: 'asset'; type: string; name: string }
   | { kind: 'seq';   seq: string }
   | { kind: 'shot';  seq: string; shot: string }
 
 function descToParams(d: ArchiveDescriptor) {
-  if (d.kind === 'asset') return { kind: 'asset' as const, class_token: d.class_token, name: d.name }
+  if (d.kind === 'asset') return { kind: 'asset' as const, type: d.type, name: d.name }
   if (d.kind === 'seq')   return { kind: 'seq' as const, seq: d.seq }
   return { kind: 'shot' as const, seq: d.seq, shot: d.shot }
 }
@@ -332,12 +333,12 @@ export function MenuEdit({
   project, state, setState, selection, setSelection, mode,
   activeCategory, publishesByTask,
 }: Props) {
-  // Load TASK/TYPE tokens from the project (defaults + custom in tokens.json).
+  // Asset steps of the project (defaults + custom in tokens.json).
   const [projectTaskTokens, setProjectTaskTokens] = useState<string[]>([])
   useEffect(() => {
     let alive = true
     api.getTokens(project)
-      .then(r => { if (alive) setProjectTaskTokens(Object.keys(r.tokens?.TYPE ?? {}).map(s => s.toUpperCase()).sort()) })
+      .then(r => { if (alive) setProjectTaskTokens([...(r.tokens?.step ?? [])].sort()) })
       .catch(() => { if (alive) setProjectTaskTokens([]) })
     return () => { alive = false }
   }, [project])
@@ -355,22 +356,18 @@ export function MenuEdit({
     ? state.shots.find(s => s.id === selection.id) ?? null
     : null
 
-  // Shot task tokens: shot CLASS tokens (templated with {seq}{shot}).
-  const [shotClassTokens, setShotClassTokens] = useState<string[]>([])
+  // Shot steps of the project (tokens.json step_shot).
+  const [shotStepTokens, setShotStepTokens] = useState<string[]>([])
   useEffect(() => {
     let alive = true
     if (mode !== 'shot') return () => { alive = false }
     api.getTokens(project)
       .then(r => {
         if (!alive) return
-        const cls = (r.tokens?.CLASS ?? {}) as Record<string, string>
-        const shotTokens = Object.entries(cls)
-          .filter(([, path]) => typeof path === 'string' && path.includes('{seq}') && path.includes('{shot}'))
-          .map(([k]) => k.toUpperCase())
-          .sort()
-        setShotClassTokens(shotTokens)
+        const shotTokens = [...(r.tokens?.step_shot ?? [])].sort()
+        setShotStepTokens(shotTokens)
       })
-      .catch(() => { if (alive) setShotClassTokens([]) })
+      .catch(() => { if (alive) setShotStepTokens([]) })
     return () => { alive = false }
   }, [project, mode])
 
@@ -415,7 +412,7 @@ export function MenuEdit({
           state={state}
           setState={setState}
           setSelection={setSelection}
-          shotClassTokens={shotClassTokens}
+          shotStepTokens={shotStepTokens}
         />
       )}
 
@@ -426,7 +423,7 @@ export function MenuEdit({
           state={state}
           setState={setState}
           setSelection={setSelection}
-          shotClassTokens={shotClassTokens}
+          shotStepTokens={shotStepTokens}
         />
       )}
     </div>
@@ -441,22 +438,22 @@ function CreateSection({ setState, setSelection, activeCategory }: {
 }) {
   const { t } = useI18n()
   const profile = useProfile(useProject().project)
-  const [cls, setCls] = useState<string>(activeCategory ?? 'CHAR')
+  const [cls, setCls] = useState<string>(activeCategory ?? 'char')
   useEffect(() => { if (activeCategory) setCls(activeCategory) }, [activeCategory])
 
   const [name, setName]           = useState('')
   const [groupName, setGroupName] = useState('')
 
   const createAsset = () => {
-    const n = name.trim().toUpperCase()
+    const n = formatToken(name)
     if (!n) return
     const id = nid('asset')
     setState(prev => ({
       ...prev,
       assets: [...prev.assets, {
-        id, class: cls, name: n, group_id: null,
+        id, type: cls, name: n, group_id: null,
         order: prev.assets.length, origin: 'user',
-        tasks: [], task_details: {},
+        steps: [], step_details: {},
       }],
     }))
     setSelection({ kind: 'asset', id })
@@ -464,13 +461,13 @@ function CreateSection({ setState, setSelection, activeCategory }: {
   }
 
   const createGroup = () => {
-    const n = groupName.trim().toUpperCase()
+    const n = formatToken(groupName)
     if (!n) return
     const id = nid('g')
     setState(prev => ({
       ...prev,
       asset_groups: [...prev.asset_groups, {
-        id, class: cls, name: n, order: prev.asset_groups.length,
+        id, type: cls, name: n, order: prev.asset_groups.length,
       }],
     }))
     setSelection({ kind: 'group', id })
@@ -483,23 +480,23 @@ function CreateSection({ setState, setSelection, activeCategory }: {
         <div style={_lbl}>{t('prod.newAsset')}</div>
         {!activeCategory && (
           <select value={cls} onChange={e => setCls(e.target.value)} style={{ ..._input, marginBottom: 6, width: '100%' }}>
-            {CATEGORY_ORDER.map(c => <option key={c} value={c}>{profile.plural('class', c)}</option>)}
+            {TYPE_ORDER.map(c => <option key={c} value={c}>{profile.plural('type', c)}</option>)}
           </select>
         )}
         {activeCategory && (
           <div style={{
             display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 6,
             padding: '4px 10px', borderRadius: 5,
-            background: profile.color('class', activeCategory), color: 'var(--paper)',
+            background: profile.color('type', activeCategory), color: 'var(--paper)',
             fontFamily: 'var(--sans)', fontSize: 11, fontWeight: 600, letterSpacing: '0.04em',
           }}>
             <span style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--paper)' }} />
-            {profile.plural('class', activeCategory)}
+            {profile.plural('type', activeCategory)}
           </div>
         )}
         <input
           value={name}
-          onChange={e => setName(e.target.value.toUpperCase())}
+          onChange={e => setName(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') createAsset() }}
           style={{ ..._input, width: '100%' }}
         />
@@ -512,7 +509,7 @@ function CreateSection({ setState, setSelection, activeCategory }: {
         <div style={_lbl}>{t('prod.newGroup')}</div>
         <input
           value={groupName}
-          onChange={e => setGroupName(e.target.value.toUpperCase())}
+          onChange={e => setGroupName(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') createGroup() }}
           style={{ ..._input, width: '100%' }}
         />
@@ -538,23 +535,23 @@ function AssetSection({ project, asset, state, setState, setSelection, projectTa
   const [taskName, setTaskName] = useState('')
   const [subtask, setSubtask]   = useState('')
 
-  // Suggestions for the subtask field: every INSTANCE token seen across the
-  // project on any task whose name (or type_tokens) matches the one being typed.
-  // Falls back to *all* known subtasks when the task name is empty.
+  // Suggestions for the task field: every task value seen across the project on any
+  // step whose name (or step_tokens) matches the one being typed.
+  // Falls back to *all* known tasks when the step name is empty.
   const subtaskSuggestions = useMemo(() => {
-    const wanted = taskName.trim().toUpperCase()
+    const wanted = formatToken(taskName)
     const bag = new Set<string>()
     for (const a of state.assets) {
-      for (const tk of a.tasks) {
-        const matches = !wanted || tk.name.toUpperCase() === wanted || tk.type_tokens.map(x => x.toUpperCase()).includes(wanted)
-        if (matches) tk.known_subtasks.forEach(v => bag.add(v.toUpperCase()))
+      for (const tk of a.steps) {
+        const matches = !wanted || tk.name === wanted || tk.step_tokens.includes(wanted)
+        if (matches) tk.known_tasks.forEach(v => bag.add(v))
       }
     }
-    // Also mine any live publish INSTANCE for that task if present in publishes_by_task.
+    // Also mine the task of any live publish of that step (publishes_by_step).
     for (const bucket of Object.values(publishesByTask)) {
       for (const p of bucket) {
-        if (!wanted || p.task_token?.toUpperCase() === wanted) {
-          if (p.instance) bag.add(p.instance.toUpperCase())
+        if (!wanted || p.step === wanted) {
+          if (p.task) bag.add(p.task)
         }
       }
     }
@@ -562,7 +559,7 @@ function AssetSection({ project, asset, state, setState, setSelection, projectTa
   }, [taskName, state.assets, publishesByTask])
 
   const rename = (v: string) => {
-    const n = v.toUpperCase()
+    const n = v
     setState(prev => ({ ...prev, assets: prev.assets.map(a => a.id === asset.id ? { ...a, name: n, origin: 'user' } : a) }))
   }
 
@@ -571,9 +568,9 @@ function AssetSection({ project, asset, state, setState, setSelection, projectTa
     setState(prev => ({
       ...prev,
       assets: [...prev.assets, {
-        ...asset, id, name: `${asset.name}_COPY`,
+        ...asset, id, name: `${asset.name}Copy`,
         order: prev.assets.length, origin: 'user',
-        tasks: asset.tasks.map(x => ({ ...x, id: nid('t') })),
+        steps: asset.steps.map(x => ({ ...x, id: nid('t') })),
       }],
     }))
     setSelection({ kind: 'asset', id })
@@ -582,8 +579,8 @@ function AssetSection({ project, asset, state, setState, setSelection, projectTa
   const archiveDel = useArchiveDelete(project)
   const remove = () => {
     archiveDel.request(
-      { kind: 'asset', class_token: asset.class, name: asset.name },
-      `${asset.class} · ${asset.name}`,
+      { kind: 'asset', type: asset.type, name: asset.name },
+      `${asset.type} · ${asset.name}`,
       () => {
         setState(prev => ({ ...prev, assets: prev.assets.filter(a => a.id !== asset.id) }))
         setSelection({ kind: 'none' })
@@ -592,27 +589,27 @@ function AssetSection({ project, asset, state, setState, setSelection, projectTa
   }
 
   const addTask = () => {
-    const label = taskName.trim().toUpperCase()
+    const label = formatToken(taskName)
     if (!label) return
-    const subtaskUp = subtask.trim().toUpperCase()
+    const subtaskUp = formatToken(subtask)
 
     // Merge into an existing task if this asset already has one with the same
     // name (or type_token) — avoids duplicating the whole node just to add a
     // subtask.
-    const existing = asset.tasks.find(x =>
-      x.name.toUpperCase() === label ||
-      x.type_tokens.map(t => t.toUpperCase()).includes(label)
+    const existing = asset.steps.find(x =>
+      x.name === label ||
+      x.step_tokens.includes(label)
     )
     if (existing) {
       setState(prev => ({
         ...prev,
         assets: prev.assets.map(a => a.id !== asset.id ? a : {
           ...a,
-          tasks: a.tasks.map(x => x.id !== existing.id ? x : {
+          steps: a.steps.map(x => x.id !== existing.id ? x : {
             ...x,
-            known_subtasks: subtaskUp && !x.known_subtasks.map(s => s.toUpperCase()).includes(subtaskUp)
-              ? [...x.known_subtasks, subtaskUp]
-              : x.known_subtasks,
+            known_tasks: subtaskUp && !x.known_tasks.includes(subtaskUp)
+              ? [...x.known_tasks, subtaskUp]
+              : x.known_tasks,
           }),
         }),
       }))
@@ -621,15 +618,15 @@ function AssetSection({ project, asset, state, setState, setSelection, projectTa
     }
 
     const id = nid('t')
-    const newTask: ProductionTask = {
-      id, name: label, order: asset.tasks.length,
-      type_tokens: [label],
-      known_subtasks: subtaskUp ? [subtaskUp] : [],
+    const newTask: ProductionStep = {
+      id, name: label, order: asset.steps.length,
+      step_tokens: [label],
+      known_tasks: subtaskUp ? [subtaskUp] : [],
       origin: 'user',
     }
     setState(prev => ({
       ...prev,
-      assets: prev.assets.map(a => a.id === asset.id ? { ...a, tasks: [...a.tasks, newTask] } : a),
+      assets: prev.assets.map(a => a.id === asset.id ? { ...a, steps: [...a.steps, newTask] } : a),
     }))
     setTaskName(''); setSubtask('')
   }
@@ -637,7 +634,7 @@ function AssetSection({ project, asset, state, setState, setSelection, projectTa
   return (
     <>
       <div style={_pad}>
-        <div style={_lbl}>{asset.class} · {asset.name}</div>
+        <div style={_lbl}>{asset.type} · {asset.name}</div>
         <input
           value={asset.name}
           onChange={e => rename(e.target.value)}
@@ -657,7 +654,7 @@ function AssetSection({ project, asset, state, setState, setSelection, projectTa
         <div style={_lbl}>{t('prod.newTask')}</div>
         <input
           value={taskName}
-          onChange={e => setTaskName(e.target.value.toUpperCase())}
+          onChange={e => setTaskName(e.target.value)}
           list="prod-task-tokens"
           style={{ ..._input, width: '100%' }}
         />
@@ -668,7 +665,7 @@ function AssetSection({ project, asset, state, setState, setSelection, projectTa
         <div style={{ ..._lbl, marginTop: 8 }}>SUBTASK</div>
         <input
           value={subtask}
-          onChange={e => setSubtask(e.target.value.toUpperCase())}
+          onChange={e => setSubtask(e.target.value)}
           list="prod-subtask-suggest"
           onKeyDown={e => { if (e.key === 'Enter') addTask() }}
           style={{ ..._input, width: '100%' }}
@@ -694,7 +691,7 @@ function GroupSection({ group, setState, setSelection }: {
 }) {
   const { t } = useI18n()
   const rename = (v: string) => {
-    const n = v.toUpperCase()
+    const n = v
     setState(prev => ({
       ...prev,
       asset_groups: prev.asset_groups.map(g => g.id === group.id ? { ...g, name: n } : g),
@@ -710,7 +707,7 @@ function GroupSection({ group, setState, setSelection }: {
   }
   return (
     <div style={_pad}>
-      <div style={_lbl}>{group.class} · GROUPE</div>
+      <div style={_lbl}>{group.type} · GROUPE</div>
       <input value={group.name} onChange={e => rename(e.target.value)} style={{ ..._input, width: '100%' }} />
       <ProdBtn full variant="danger" onClick={remove} style={{ marginTop: 8 }}>
         <Trash2 size={11} strokeWidth={1.75} /> {t('prod.delete')}
@@ -720,13 +717,12 @@ function GroupSection({ group, setState, setSelection }: {
 }
 
 // ── shot / seq sections ──────────────────────────────────────────────────────
-// 2026-10-01: SEQ0010 / SHOT0010, 4 digits, steps of 10 so 0011 or 0015 can be slotted in between.
-const padSeq = (n: number, len = 4) => String(n).padStart(len, '0')
+// Seq 010 / shot 0010 (ADR 0097 padding), steps of 10 so 0011 or 0015 can be slotted in between.
 const NUM_STEP = 10
 const nextTen = (nums: number[]) => (nums.length ? Math.floor(Math.max(...nums) / NUM_STEP) + 1 : 1) * NUM_STEP
-const parseSeqNum  = (name: string) => Number((name.match(/SEQ(\d+)/i) || [])[1] ?? NaN)
-const parseShotNum = (name: string) => Number((name.match(/SHOT(\d+)/i) || [])[1] ?? NaN)
-const ANIM_DEFAULT_SUBTASKS = ['BLOCK', 'SPLINE', 'POLISH']
+// Seq / shot names are bare numbers ("010", "0020", ADR 0097).
+const parseSeqNum  = (name: string) => (/^\d+$/.test(name) ? Number(name) : NaN)
+const parseShotNum = parseSeqNum
 
 // Compute the .order value that inserts a new entity numerically-in-place
 // among *sortedNumbers* (values already sorted ascending). Entity is placed
@@ -757,7 +753,7 @@ function ShotCreateSection({ state, setState, setSelection }: {
     const n = num ? composeNum(num, sub)
       : nextTen(state.sequences.map(s => parseSeqNum(s.name)).filter(x => !Number.isNaN(x))) + composeNum('', sub)
     if (n <= 0) return
-    const nm = `SEQ${padSeq(n)}`
+    const nm = formatNumber(n, SEQ_PADDING)
     if (state.sequences.some(s => s.name === nm)) return
     const id = nid('seq')
     const pos = computeInsertOrder(
@@ -769,7 +765,7 @@ function ShotCreateSection({ state, setState, setSelection }: {
       sequences: [
         ...shiftOrders(prev.sequences, pos, ''),
         { id, name: nm, label: label.trim() || undefined,
-          order: pos, tasks: [], assets: [], notes: '', origin: 'user' },
+          order: pos, steps: [], assets: [], notes: '', origin: 'user' },
       ],
     }))
     setSelection({ kind: 'seq', id })
@@ -795,13 +791,13 @@ function ShotCreateSection({ state, setState, setSelection }: {
   )
 }
 
-function SeqSection({ project, seq, state, setState, setSelection, shotClassTokens }: {
+function SeqSection({ project, seq, state, setState, setSelection, shotStepTokens }: {
   project:         string
   seq:             ProductionSequence
   state:           ProductionState
   setState:        (patch: (prev: ProductionState) => ProductionState) => void
   setSelection:    (s: Selection) => void
-  shotClassTokens: string[]
+  shotStepTokens: string[]
 }) {
   const { t }         = useI18n()
   const [shotNum, setShotNum] = useState('')
@@ -816,7 +812,7 @@ function SeqSection({ project, seq, state, setState, setSelection, shotClassToke
   }
   const [renaming, setRenaming] = useState(false)
   const changeSeqNumber = async (n: number): Promise<boolean> => {
-    const newName = `SEQ${padSeq(n)}`
+    const newName = formatNumber(n, SEQ_PADDING)
     if (newName === seq.name) return true
     if (state.sequences.some(s => s.id !== seq.id && s.name === newName)) {
       toast.error(`${newName} existe déjà`); return false
@@ -877,7 +873,7 @@ function SeqSection({ project, seq, state, setState, setSelection, shotClassToke
           .map(s => parseShotNum(s.name))
           .filter(x => !Number.isNaN(x))) + composeNum('', shotSub)
     if (n <= 0) return
-    const nm = `SHOT${padSeq(n)}`
+    const nm = formatNumber(n, SHOT_PADDING)
     if (state.shots.some(s => s.seq_id === seq.id && s.name === nm)) return
     const id = nid('shot')
     const siblings = state.shots.filter(s => s.seq_id === seq.id)
@@ -893,8 +889,8 @@ function SeqSection({ project, seq, state, setState, setSelection, shotClassToke
         ...prev.shots.map(s => shiftedIds.has(s.id) ? { ...s, order: s.order + 1 } : s),
         { id, seq_id: seq.id, name: nm, label: shotLabelInput.trim() || undefined,
           order: pos,
-          inherit_tasks: true, inherit_assets: true,
-          tasks: [], assets: [], task_details: {}, origin: 'user' },
+          inherit_steps: true, inherit_assets: true,
+          steps: [], assets: [], step_details: {}, origin: 'user' },
       ],
     }))
     // Keep the seq focused; user is bulk-adding shots.
@@ -902,21 +898,21 @@ function SeqSection({ project, seq, state, setState, setSelection, shotClassToke
   }
 
   const addTask = () => {
-    const label = taskName.trim().toUpperCase()
+    const label = formatToken(taskName)
     if (!label) return
-    const subtaskUp = taskSubtask.trim().toUpperCase()
-    const existing = seq.tasks.find(x =>
-      x.name.toUpperCase() === label || x.type_tokens.map(t => t.toUpperCase()).includes(label))
+    const subtaskUp = formatToken(taskSubtask)
+    const existing = seq.steps.find(x =>
+      x.name === label || x.step_tokens.includes(label))
     if (existing) {
       setState(prev => ({
         ...prev,
         sequences: prev.sequences.map(s => s.id !== seq.id ? s : {
           ...s,
-          tasks: s.tasks.map(x => x.id !== existing.id ? x : {
+          steps: s.steps.map(x => x.id !== existing.id ? x : {
             ...x,
-            known_subtasks: subtaskUp && !x.known_subtasks.map(k => k.toUpperCase()).includes(subtaskUp)
-              ? [...x.known_subtasks, subtaskUp]
-              : x.known_subtasks,
+            known_tasks: subtaskUp && !x.known_tasks.includes(subtaskUp)
+              ? [...x.known_tasks, subtaskUp]
+              : x.known_tasks,
           }),
         }),
       }))
@@ -925,14 +921,13 @@ function SeqSection({ project, seq, state, setState, setSelection, shotClassToke
     }
     const known: string[] = []
     if (subtaskUp) known.push(subtaskUp)
-    if (label === 'ANIM') for (const s of ANIM_DEFAULT_SUBTASKS) if (!known.includes(s)) known.push(s)
-    const newTask: ProductionTask = {
-      id: nid('t'), name: label, order: seq.tasks.length,
-      type_tokens: [label], known_subtasks: known, origin: 'user',
+    const newTask: ProductionStep = {
+      id: nid('t'), name: label, order: seq.steps.length,
+      step_tokens: [label], known_tasks: known, origin: 'user',
     }
     setState(prev => ({
       ...prev,
-      sequences: prev.sequences.map(s => s.id === seq.id ? { ...s, tasks: [...s.tasks, newTask] } : s),
+      sequences: prev.sequences.map(s => s.id === seq.id ? { ...s, steps: [...s.steps, newTask] } : s),
     }))
     setTaskName(''); setTaskSubtask('')
   }
@@ -1011,17 +1006,17 @@ function SeqSection({ project, seq, state, setState, setSelection, shotClassToke
         <div style={_lbl}>{t('prod.newTask')} (séquence)</div>
         <input
           value={taskName}
-          onChange={e => setTaskName(e.target.value.toUpperCase())}
+          onChange={e => setTaskName(e.target.value)}
           list="prod-shot-task-tokens"
           style={{ ..._input, width: '100%' }}
         />
         <datalist id="prod-shot-task-tokens">
-          {shotClassTokens.map(x => <option key={x} value={x} />)}
+          {shotStepTokens.map(x => <option key={x} value={x} />)}
         </datalist>
         <div style={{ ..._lbl, marginTop: 6 }}>SUBTASK (optionnel)</div>
         <input
           value={taskSubtask}
-          onChange={e => setTaskSubtask(e.target.value.toUpperCase())}
+          onChange={e => setTaskSubtask(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') addTask() }}
           style={{ ..._input, width: '100%' }}
         />
@@ -1035,13 +1030,13 @@ function SeqSection({ project, seq, state, setState, setSelection, shotClassToke
   )
 }
 
-function ShotSection({ project, shot, state, setState, setSelection, shotClassTokens }: {
+function ShotSection({ project, shot, state, setState, setSelection, shotStepTokens }: {
   project:         string
   shot:            ProductionShot
   state:           ProductionState
   setState:        (patch: (prev: ProductionState) => ProductionState) => void
   setSelection:    (s: Selection) => void
-  shotClassTokens: string[]
+  shotStepTokens: string[]
 }) {
   const { t } = useI18n()
   const seq = state.sequences.find(s => s.id === shot.seq_id) ?? null
@@ -1054,7 +1049,7 @@ function ShotSection({ project, shot, state, setState, setSelection, shotClassTo
   }
   const [renaming, setRenaming] = useState(false)
   const changeShotNumber = async (n: number): Promise<boolean> => {
-    const newName = `SHOT${padSeq(n)}`
+    const newName = formatNumber(n, SHOT_PADDING)
     if (newName === shot.name) return true
     if (!seq) return false
     if (state.shots.some(s => s.id !== shot.id && s.seq_id === shot.seq_id && s.name === newName)) {
@@ -1088,21 +1083,21 @@ function ShotSection({ project, shot, state, setState, setSelection, shotClassTo
     )
   }
   const addTask = () => {
-    const label = taskName.trim().toUpperCase()
+    const label = formatToken(taskName)
     if (!label) return
-    const subtaskUp = taskSubtask.trim().toUpperCase()
-    const existing = shot.tasks.find(x =>
-      x.name.toUpperCase() === label || x.type_tokens.map(t => t.toUpperCase()).includes(label))
+    const subtaskUp = formatToken(taskSubtask)
+    const existing = shot.steps.find(x =>
+      x.name === label || x.step_tokens.includes(label))
     if (existing) {
       setState(prev => ({
         ...prev,
         shots: prev.shots.map(s => s.id !== shot.id ? s : {
           ...s,
-          tasks: s.tasks.map(x => x.id !== existing.id ? x : {
+          steps: s.steps.map(x => x.id !== existing.id ? x : {
             ...x,
-            known_subtasks: subtaskUp && !x.known_subtasks.map(k => k.toUpperCase()).includes(subtaskUp)
-              ? [...x.known_subtasks, subtaskUp]
-              : x.known_subtasks,
+            known_tasks: subtaskUp && !x.known_tasks.includes(subtaskUp)
+              ? [...x.known_tasks, subtaskUp]
+              : x.known_tasks,
           }),
         }),
       }))
@@ -1111,14 +1106,13 @@ function ShotSection({ project, shot, state, setState, setSelection, shotClassTo
     }
     const known: string[] = []
     if (subtaskUp) known.push(subtaskUp)
-    if (label === 'ANIM') for (const s of ANIM_DEFAULT_SUBTASKS) if (!known.includes(s)) known.push(s)
-    const newTask: ProductionTask = {
-      id: nid('t'), name: label, order: shot.tasks.length,
-      type_tokens: [label], known_subtasks: known, origin: 'user',
+    const newTask: ProductionStep = {
+      id: nid('t'), name: label, order: shot.steps.length,
+      step_tokens: [label], known_tasks: known, origin: 'user',
     }
     setState(prev => ({
       ...prev,
-      shots: prev.shots.map(s => s.id === shot.id ? { ...s, tasks: [...s.tasks, newTask] } : s),
+      shots: prev.shots.map(s => s.id === shot.id ? { ...s, steps: [...s.steps, newTask] } : s),
     }))
     setTaskName(''); setTaskSubtask('')
   }
@@ -1173,8 +1167,8 @@ function ShotSection({ project, shot, state, setState, setSelection, shotClassTo
       <fieldset disabled={locked} style={_lockedFieldset}>
       <div style={_pad}>
         <label style={{ ..._lbl, display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', marginBottom: 6 }}>
-          <input type="checkbox" checked={shot.inherit_tasks}
-                 onChange={e => patchShot({ inherit_tasks: e.target.checked })}
+          <input type="checkbox" checked={shot.inherit_steps}
+                 onChange={e => patchShot({ inherit_steps: e.target.checked })}
                  style={{ accentColor: 'var(--accent)' }} />
           <span>{t('prod.inheritTasks')}</span>
         </label>
@@ -1189,22 +1183,22 @@ function ShotSection({ project, shot, state, setState, setSelection, shotClassTo
       <AssetsPicker state={state} setState={setState} entityKind="shot" entity={shot} project={project}
                     title={shot.inherit_assets ? 'Casting du shot (en plus de la sequence)' : undefined} />
 
-      {!shot.inherit_tasks && (
+      {!shot.inherit_steps && (
         <div style={_pad}>
           <div style={_lbl}>{t('prod.newTask')}</div>
           <input
             value={taskName}
-            onChange={e => setTaskName(e.target.value.toUpperCase())}
+            onChange={e => setTaskName(e.target.value)}
             list="prod-shot-task-tokens"
             style={{ ..._input, width: '100%' }}
           />
           <datalist id="prod-shot-task-tokens">
-            {shotClassTokens.map(x => <option key={x} value={x} />)}
+            {shotStepTokens.map(x => <option key={x} value={x} />)}
           </datalist>
-          <div style={{ ..._lbl, marginTop: 6 }}>SUBTASK (optionnel — auto pour ANIM)</div>
+          <div style={{ ..._lbl, marginTop: 6 }}>TASK (optionnel)</div>
           <input
             value={taskSubtask}
-            onChange={e => setTaskSubtask(e.target.value.toUpperCase())}
+            onChange={e => setTaskSubtask(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') addTask() }}
             style={{ ..._input, width: '100%' }}
           />
@@ -1270,7 +1264,7 @@ function AssetsPicker({ state, setState, entityKind, entity, title, project }: {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           {linked.map(l => {
             const a = state.assets.find(x => x.id === l.id)
-            const color = a ? profile.color('class', a.class) : 'var(--ink-4)'
+            const color = a ? profile.color('type', a.type) : 'var(--ink-4)'
             return (
               <span key={l.id}
                     title={l.origin === 'auto' ? `${l.ref} (ajoute par une anim publiee)` : l.ref}
@@ -1372,7 +1366,7 @@ function AssetsPickerModal({ state, setState, entityKind, entity, onClose }: {
 
   const linkedIds = new Set((entity.assets ?? []).map(l => l.id))
   const toggle = (a: Asset) => {
-    const ref = `${a.class}/${a.name}`
+    const ref = `${a.type}/${a.name}`
     setState(prev => {
       const patchAssets = (existing: CastingLink[]) => {
         if (existing.some(x => x.id === a.id)) return existing.filter(x => x.id !== a.id)
@@ -1388,10 +1382,10 @@ function AssetsPickerModal({ state, setState, entityKind, entity, onClose }: {
   const byCategory = useMemo(() => {
     const q = query.trim().toUpperCase()
     const m = new Map<string, Asset[]>()
-    for (const cls of CATEGORY_ORDER) m.set(cls, [])
+    for (const cls of TYPE_ORDER) m.set(cls, [])
     for (const a of state.assets) {
-      if (q && !a.name.toUpperCase().includes(q) && !a.class.toUpperCase().includes(q)) continue
-      const c = assetDisplayClass(a.class)
+      if (q && !a.name.toUpperCase().includes(q) && !a.type.toUpperCase().includes(q)) continue
+      const c = assetDisplayType(a.type)
       const list = m.get(c) ?? []
       list.push(a); m.set(c, list)
     }
@@ -1449,10 +1443,10 @@ function AssetsPickerModal({ state, setState, entityKind, entity, onClose }: {
           {state.assets.length === 0 && (
             <div style={{ fontSize: 11, color: 'var(--ink-4)' }}>Aucun asset dans ce projet.</div>
           )}
-          {CATEGORY_ORDER.map(cls => {
+          {TYPE_ORDER.map(cls => {
             const arr = byCategory.get(cls) ?? []
             if (arr.length === 0) return null
-            const color = profile.color('class', cls)
+            const color = profile.color('type', cls)
             return (
               <div key={cls} style={{ marginBottom: 16 }}>
                 <div style={{
@@ -1462,14 +1456,14 @@ function AssetsPickerModal({ state, setState, entityKind, entity, onClose }: {
                   fontFamily: 'var(--sans)', fontSize: 11, fontWeight: 600, letterSpacing: '0.04em',
                 }}>
                   <span style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--paper)' }} />
-                  {profile.plural('class', cls)}
+                  {profile.plural('type', cls)}
                   <span style={{ opacity: 0.75 }}>· {arr.length}</span>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {arr.map(a => {
                     const on = linkedIds.has(a.id)
                     return (
-                      <button key={a.id} onClick={() => toggle(a)} title={`${a.class}/${a.name}`}
+                      <button key={a.id} onClick={() => toggle(a)} title={`${a.type}/${a.name}`}
                               style={{
                                 display: 'inline-flex', alignItems: 'center', gap: 5,
                                 padding: '6px 12px', borderRadius: 8,

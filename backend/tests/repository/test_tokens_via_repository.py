@@ -27,15 +27,15 @@ class TokensViaRepositoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             project = Path(d)
             data = naming_tokens.build_default_tokens()
-            data["NAME"]["HERO"] = "assets/chara/HERO"
+            data["name"]["hero"] = "char"
             self.assertTrue(tk.save_tokens(project, data))
             loaded = tk.load_tokens(project)
-            self.assertEqual(loaded["NAME"]["HERO"], "assets/chara/HERO")
+            self.assertEqual(loaded["name"]["hero"], "char")
 
     def test_load_missing_returns_defaults(self):
         with tempfile.TemporaryDirectory() as d:
             loaded = tk.load_tokens(Path(d))
-            self.assertIn("CLASS", loaded)  # defaults merged in
+            self.assertIn("type", loaded)  # defaults merged in
 
     def test_on_disk_format_stays_a_dict(self):
         with tempfile.TemporaryDirectory() as d:
@@ -43,16 +43,16 @@ class TokensViaRepositoryTests(unittest.TestCase):
             tk.save_tokens(project, naming_tokens.build_default_tokens())
             raw = json.loads(setup_path(project, JSON_TOKENS).read_text(encoding="utf-8"))
             self.assertIsInstance(raw, dict)
-            self.assertIn("CLASS", raw)
+            self.assertIn("type", raw)
 
     def test_add_and_remove_token(self):
         with tempfile.TemporaryDirectory() as d:
             project = Path(d)
             tk.save_tokens(project, naming_tokens.build_default_tokens())
-            self.assertTrue(tk.add_token(project, "NAME", "PROP_A", "assets/props/A"))
-            self.assertEqual(tk.load_tokens(project)["NAME"]["PROP_A"], "assets/props/A")
-            self.assertTrue(tk.remove_token(project, "NAME", "PROP_A"))
-            self.assertNotIn("PROP_A", tk.load_tokens(project)["NAME"])
+            self.assertTrue(tk.add_token(project, "name", "propA", "props"))
+            self.assertEqual(tk.load_tokens(project)["name"]["propA"], "props")
+            self.assertTrue(tk.remove_token(project, "name", "propA"))
+            self.assertNotIn("propA", tk.load_tokens(project)["name"])
 
 
 if __name__ == "__main__":

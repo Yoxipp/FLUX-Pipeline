@@ -511,7 +511,7 @@ function Legend() {
 }
 
 // ── link picker (2026-10-09): the link is built from project tokens, never typed ──
-// Output "SEQ SHOT TASK" / "CLASS ASSET TASK", read by calendarLinksShot / entityDeadline.
+// Output "seq shot step" / "type name step", read by calendarLinksShot / entityDeadline.
 function LinkPicker({ project, value, onChange }: { project: string; value: string; onChange: (v: string) => void }) {
   const { tr } = useTr()
   const { loaded, production, taskTypes } = useCalendarLinkTokens(project)
@@ -535,7 +535,7 @@ function LinkPicker({ project, value, onChange }: { project: string; value: stri
   }
   const sequences = useMemo(() => [...(production?.sequences ?? [])].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)), [production])
   const shots = useMemo(() => (production?.shots ?? []).filter(s => s.seq_id === slots.seqId).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)), [production, slots.seqId])
-  const assets = useMemo(() => [...(production?.assets ?? [])].sort((a, b) => a.class.localeCompare(b.class) || a.name.localeCompare(b.name)), [production])
+  const assets = useMemo(() => [...(production?.assets ?? [])].sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name)), [production])
   const tasks = useMemo(() => taskOptions(production, taskTypes, slots), [production, taskTypes, slots])
   const kindBtn = (k: LinkKind, label: string) => (
     <button key={k} type="button" style={{ ...btn(slots.kind === k && !legacy), flex: 1, justifyContent: 'center', padding: '3px 6px' }}
@@ -563,7 +563,7 @@ function LinkPicker({ project, value, onChange }: { project: string; value: stri
       {slots.kind === 'asset' && (
         <select style={input} value={slots.assetId} onChange={e => set({ assetId: e.target.value })}>
           <option value="">{tr('Asset', 'Asset')}</option>
-          {assets.map(a => <option key={a.id} value={a.id}>{a.class} {a.name}</option>)}
+          {assets.map(a => <option key={a.id} value={a.id}>{a.type} {a.name}</option>)}
         </select>
       )}
       {(slots.kind === 'none' || (slots.kind === 'shot' ? !!slots.shotId : !!slots.assetId)) && tasks.length > 0 && (

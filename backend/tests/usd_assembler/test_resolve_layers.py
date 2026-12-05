@@ -1,6 +1,6 @@
-# Resolve layered-USD publishes off a real-shaped on-disk layout. Exercises
+# Resolve layered-USD publishes off a real-shaped ADR 0097 layout. Exercises
 # FluxResolver.list_layer_versions + resolve_layer (latest vs locked, missing
-# layer/version -> ResolveError). Pure python, zero pxr.
+# layer/version -> ResolveError), the suggestion lists and the component resolve.
 
 from __future__ import annotations
 
@@ -9,14 +9,15 @@ import unittest
 from pathlib import Path
 
 from core import tokens_store as tok
+from features.publisher import last_pointer as lp
 from features.usd_assembler.resolve.base import ResolveError
 from features.usd_assembler.resolve.flux_resolver import FluxResolver
+from flux_naming import layout
 from flux_naming import tokens as naming_tokens
 
-_ASSET = "UTAH"
-_TASK = "mod"  # not a TYPE token -> type_sub falls back to "mod"
-_NAME_REL = "assets/chara/UTAH"
-_BASE = "CHAR_mod_UTAH_null"
+_NAME = "utah"
+_STEP = "geo"
+_BASE = "proj_char_utah_geo_modeling_main"
 
 
 def _touch(path: Path) -> None:
@@ -24,171 +25,172 @@ def _touch(path: Path) -> None:
     path.write_text("#usda 1.0\n", encoding="utf-8")
 
 
-def _make_project(root: Path) -> Path:
-    """Write tokens.json + a real-shaped layered publish; return the project path."""
-    project = root / "PROJ"
+def _new_project(root: Path, names: dict | None = None) -> Path:
+    project = root / "proj"
     project.mkdir(parents=True, exist_ok=True)
     tokens = naming_tokens.build_default_tokens()
-    tokens["NAME"][_ASSET] = _NAME_REL
+    tokens["name"].update(names or {_NAME: "char"})
     tok.save_tokens(project, tokens)
-
-    inst = project / _NAME_REL / _TASK / "null"
-    # LAST holds model + skel; v002 holds model only (a partial re-publish).
-    for kind in ("model", "skel"):
-        _touch(inst / f"{_BASE}_LAST" / f"{_BASE}_{kind}.usd")
-    _touch(inst / f"{_BASE}_v002" / f"{_BASE}_model.usd")
     return project
+
+
+def _vdir(project: Path, task: str = "modeling", variant: str = "main", step: str = _STEP) -> Path:
+    return layout.asset_root(project, "char", _NAME) / step / task / variant
+
+
+def _layered(vdir: Path, base: str, ver: str, kinds=("model",)) -> Path:
+    for kind in kinds:
+        _touch(vdir / ver / f"{base}_{kind}.usd")
+    _touch(vdir / ver / f"{base}.usd")
+    return vdir / ver
 
 
 class ResolveLayers(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.project = _make_project(Path(self._tmp.name))
+        self.project = _new_project(Path(self._tmp.name))
+        vdir = _vdir(self.project)
+        _layered(vdir, _BASE, "v001", ("model", "skel"))
+        _layered(vdir, _BASE, "v002", ("model",))
         self.resolver = FluxResolver(self.project)
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
     def test_list_layer_versions(self) -> None:
-        versions = self.resolver.list_layer_versions(_ASSET, _TASK)
-        self.assertEqual(set(versions), {"LAST", "v002"})
-        self.assertEqual(versions["LAST"]["base"], _BASE)
-        self.assertEqual(versions["LAST"]["layers"], ["model", "skel"])
-        self.assertEqual(versions["v002"]["layers"], ["model"])
+        versions = self.resolver.list_layer_versions(_NAME, _STEP)
+        self.assertEqual(set(versions), {"last", "v001", "v002"})
+        self.assertEqual(versions["v001"]["base"], _BASE)
+        self.assertEqual(versions["v001"]["layers"], ["model", "skel"])
+        # no pointer: last = highest version
+        self.assertEqual(versions["last"]["layers"], ["model"])
 
     def test_list_empty_when_nothing_published(self) -> None:
-        # A valid NAME token but no publish on disk -> empty map, not an error.
         tokens = tok.load_tokens(self.project)
-        tokens["NAME"]["GHOST"] = "assets/chara/GHOST"
+        tokens["name"]["ghost"] = "char"
         tok.save_tokens(self.project, tokens)
-        self.assertEqual(FluxResolver(self.project).list_layer_versions("GHOST", _TASK), {})
+        self.assertEqual(FluxResolver(self.project).list_layer_versions("ghost", _STEP), {})
 
     def test_resolve_layer_latest(self) -> None:
-        resolved = self.resolver.resolve_layer(_ASSET, _TASK, "model", "latest")
+        resolved = self.resolver.resolve_layer(_NAME, _STEP, "model", "latest")
         self.assertEqual(resolved.path.name, f"{_BASE}_model.usd")
-        self.assertIn(f"{_BASE}_LAST", resolved.path.parts)
-        self.assertEqual(resolved.default_prim, _BASE)
-        # LAST freezes to a concrete version label for determinism.
-        self.assertRegex(resolved.version, r"^v\d+$")
-
-    def test_resolve_layer_locked_version(self) -> None:
-        resolved = self.resolver.resolve_layer(_ASSET, _TASK, "model", "v002")
-        self.assertIn(f"{_BASE}_v002", resolved.path.parts)
+        self.assertEqual(resolved.path.parent.name, "v002")
         self.assertEqual(resolved.version, "v002")
 
+    def test_resolve_layer_locked_version(self) -> None:
+        resolved = self.resolver.resolve_layer(_NAME, _STEP, "skel", "v001")
+        self.assertEqual(resolved.path.parent.name, "v001")
+        self.assertEqual(resolved.version, "v001")
+
     def test_missing_layer_raises(self) -> None:
-        # v002 published no skel layer.
         with self.assertRaises(ResolveError):
-            self.resolver.resolve_layer(_ASSET, _TASK, "skel", "v002")
+            self.resolver.resolve_layer(_NAME, _STEP, "skel", "v002")
 
     def test_missing_version_raises(self) -> None:
         with self.assertRaises(ResolveError):
-            self.resolver.resolve_layer(_ASSET, _TASK, "model", "v099")
+            self.resolver.resolve_layer(_NAME, _STEP, "model", "v099")
 
     def test_unknown_asset_raises(self) -> None:
         with self.assertRaises(ResolveError):
-            self.resolver.resolve_layer("NOPE", _TASK, "model", "latest")
+            self.resolver.resolve_layer("nope", _STEP, "model", "latest")
+
+    def test_resolve_root_layered_and_flat(self) -> None:
+        root = self.resolver.resolve_root(_NAME, _STEP, "v001")
+        self.assertEqual(root.path.name, f"{_BASE}.usd")
+        flat_base = "proj_char_utah_rig_rigging_main"
+        _touch(_vdir(self.project, "rigging", step="rig") / "v003" / f"{flat_base}_v003.usda")
+        flat = FluxResolver(self.project).resolve_root(_NAME, "rig", "latest")
+        self.assertEqual(flat.path.name, f"{flat_base}_v003.usda")
+        self.assertEqual(flat.version, "v003")
 
 
 class SuggestAndNarrow(unittest.TestCase):
-    """list_tasks / list_instances / list_variantes + instance/variante narrowing.
-
-    Layout under UTAH:
-      mod/null/CHAR_mod_UTAH_null_LAST/CHAR_mod_UTAH_null_model.usd     (no variante)
-      mod/head/CHAR_mod_UTAH_head_B_LAST/CHAR_mod_UTAH_head_B_model.usd (variante B)
-      mod/head/CHAR_mod_UTAH_head_crete_LAST/..._crete_model.usd        (variante crete)
-      rig/null/CHAR_rig_UTAH_null_LAST/CHAR_rig_UTAH_null_model.usd
-    """
+    """Two tasks and two variants under geo, one under rig, a usd/ product folder."""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        root = Path(self._tmp.name)
-        self.project = root / "PROJ"
-        self.project.mkdir(parents=True, exist_ok=True)
-        tokens = naming_tokens.build_default_tokens()
-        tokens["NAME"][_ASSET] = _NAME_REL
-        tok.save_tokens(self.project, tokens)
-        base = self.project / _NAME_REL
-        _touch(base / "mod" / "null" / "CHAR_mod_UTAH_null_LAST" / "CHAR_mod_UTAH_null_model.usd")
-        _touch(base / "mod" / "head" / "CHAR_mod_UTAH_head_B_LAST" / "CHAR_mod_UTAH_head_B_model.usd")
-        _touch(base / "mod" / "head" / "CHAR_mod_UTAH_head_crete_LAST" / "CHAR_mod_UTAH_head_crete_model.usd")
-        _touch(base / "rig" / "null" / "CHAR_rig_UTAH_null_LAST" / "CHAR_rig_UTAH_null_model.usd")
+        self.project = _new_project(Path(self._tmp.name))
+        _layered(_vdir(self.project), _BASE, "v001")
+        _layered(_vdir(self.project, "sculpt", "crete"), "proj_char_utah_geo_sculpt_crete", "v001")
+        _layered(_vdir(self.project, "sculpt", "main"), "proj_char_utah_geo_sculpt_main", "v001")
+        _layered(_vdir(self.project, "rigging", step="rig"), "proj_char_utah_rig_rigging_main", "v001")
+        (layout.asset_usd_dir(self.project, "char", _NAME) / "component").mkdir(parents=True)
         self.resolver = FluxResolver(self.project)
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    def test_list_steps(self) -> None:
+        self.assertEqual(self.resolver.list_steps(_NAME), ["geo", "rig"])
+        self.assertEqual(self.resolver.list_steps("nope"), [])
+
     def test_list_tasks(self) -> None:
-        # "rig" is the RIG token folder -> key; "mod" is no token -> folder name.
-        (self.project / _NAME_REL / "usd").mkdir()
-        self.assertEqual(self.resolver.list_tasks(_ASSET), ["RIG", "mod"])
+        self.assertEqual(self.resolver.list_tasks(_NAME, "geo"), ["modeling", "sculpt"])
+        self.assertEqual(self.resolver.list_tasks(_NAME), ["modeling", "rigging", "sculpt"])
 
-    def test_list_tasks_unknown_asset(self) -> None:
-        self.assertEqual(self.resolver.list_tasks("NOPE"), [])
+    def test_list_variants(self) -> None:
+        self.assertEqual(self.resolver.list_variants(_NAME, "geo", "sculpt"), ["crete", "main"])
+        self.assertEqual(self.resolver.list_variants(_NAME, "geo", "modeling"), ["main"])
 
-    def test_list_instances_for_task(self) -> None:
-        self.assertEqual(self.resolver.list_instances(_ASSET, "mod"), ["head", "null"])
-        self.assertEqual(self.resolver.list_instances(_ASSET, "rig"), ["null"])
+    def test_list_publish_bases(self) -> None:
+        bases = self.resolver.list_publish_bases(_NAME, "geo")
+        self.assertEqual([(b["task"], b["variant"]) for b in bases],
+                         [("modeling", "main"), ("sculpt", "crete"), ("sculpt", "main")])
 
-    def test_list_instances_any_task(self) -> None:
-        # union across tasks, no version folders leaking in
-        self.assertEqual(self.resolver.list_instances(_ASSET), ["head", "null"])
+    def test_resolve_narrows_to_variant(self) -> None:
+        r = self.resolver.resolve_layer(_NAME, "geo", "model", "latest", task="sculpt", variant="crete")
+        self.assertEqual(r.path.parts[-4:-2], ("sculpt", "crete"))
 
-    def test_list_variantes(self) -> None:
-        # bare 'null' publish contributes no variante; 'head' has B + crete
-        self.assertEqual(self.resolver.list_variantes(_ASSET, "mod", "head"), ["B", "crete"])
-        self.assertEqual(self.resolver.list_variantes(_ASSET, "mod", "null"), [])
-
-    def test_resolve_narrows_to_variante(self) -> None:
-        r = self.resolver.resolve_layer(_ASSET, "mod", "model", "latest", instance="head", variante="crete")
-        self.assertIn("CHAR_mod_UTAH_head_crete_LAST", r.path.parts)
-
-    def test_resolve_wrong_variante_raises(self) -> None:
+    def test_resolve_wrong_variant_raises(self) -> None:
         with self.assertRaises(ResolveError):
-            self.resolver.resolve_layer(_ASSET, "mod", "model", "latest", instance="head", variante="ghost")
+            self.resolver.resolve_layer(_NAME, "geo", "model", "latest", task="sculpt", variant="ghost")
 
 
-
-class ResolveLayersDerivedLast(unittest.TestCase):
-    """ADR 0017 layout: vNNN/ folders + a <base>_LAST.usd pointer layer, no LAST folder."""
+class ResolveLayersPointer(unittest.TestCase):
+    """last/<base>_last.usd pointer layer (ADR 0017 in last/): latest follows it."""
 
     def test_latest_follows_pointer_and_freezes_its_version(self) -> None:
-        from features.publisher import last_pointer as lp
-
         with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp) / "PROJ"
-            project.mkdir()
-            tokens = naming_tokens.build_default_tokens()
-            tokens["NAME"][_ASSET] = _NAME_REL
-            tok.save_tokens(project, tokens)
-            inst = project / _NAME_REL / _TASK / "null"
+            project = _new_project(Path(tmp))
+            vdir = _vdir(project)
             for ver in ("v001", "v002", "v003"):
-                _touch(inst / f"{_BASE}_{ver}" / f"{_BASE}_model.usd")
-                _touch(inst / f"{_BASE}_{ver}" / f"{_BASE}.usd")
-            # LAST points at v002 (v003 written after, e.g. LAST locked at that time)
-            v2 = inst / f"{_BASE}_v002"
-            lp.write_last(inst, _BASE, ".usd", v2, 2, lp.MODE_LAYER,
-                          layer_target=f"{v2.name}/{_BASE}.usd")
-
+                _layered(vdir, _BASE, ver)
+            v2 = vdir / "v002"
+            lp.write_last(vdir, _BASE, ".usd", v2, 2, lp.MODE_LAYER,
+                          layer_target=f"v002/{_BASE}.usd")
             resolver = FluxResolver(project)
-            self.assertIn("LAST", resolver.list_layer_versions(_ASSET, _TASK))
-            resolved = resolver.resolve_layer(_ASSET, _TASK, "model", "latest")
+            resolved = resolver.resolve_layer(_NAME, _STEP, "model", "latest")
             self.assertEqual(resolved.path, v2 / f"{_BASE}_model.usd")
             self.assertEqual(resolved.version, "v002")
 
+
+class ResolveComponent(unittest.TestCase):
+    def test_component_last_and_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _new_project(Path(tmp))
+            entity = {"project": "proj", "type": "char", "name": _NAME}
+            v1 = layout.product_file(project, entity, "component", "v001")
+            _touch(v1)
+            dest = layout.product_dir(project, entity, "component")
+            lp.write_last(dest, "proj_char_utah_component", ".usda", v1, 1, lp.MODE_LAYER)
+            resolver = FluxResolver(project)
+            latest = resolver.resolve(_NAME)
+            self.assertEqual(latest.path, layout.product_file(project, entity, "component"))
+            self.assertEqual(latest.version, "v001")
+            self.assertEqual(resolver.resolve(_NAME, "v001").path, v1)
+            with self.assertRaises(ResolveError):
+                resolver.resolve(_NAME, "v009")
 
 
 class FreezeLabel(unittest.TestCase):
     """A frozen "latest" must name a version that exists (never the next one)."""
 
-    def test_legacy_last_folder_stays_last(self) -> None:
-        from features.usd_assembler.resolve.flux_resolver import FluxResolver
-
+    def test_freeze(self) -> None:
         freeze = FluxResolver._freeze_label
-        self.assertEqual(freeze("LAST", {"LAST": {"version": "v002"}, "v002": {}}), "v002")
-        self.assertEqual(freeze("LAST", {"v001": {}, "v003": {}}), "v003")
-        self.assertEqual(freeze("LAST", {"LAST": {}}), "LAST")
+        self.assertEqual(freeze("last", {"last": {"version": "v002"}, "v002": {}}), "v002")
+        self.assertEqual(freeze("last", {"v001": {}, "v003": {}}), "v003")
         self.assertEqual(freeze("v002", {"v002": {}}), "v002")
+
 
 if __name__ == "__main__":
     unittest.main()

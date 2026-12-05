@@ -32,7 +32,7 @@ class SelectHoudiniPublish(CommandBase):
     doc_fr = "Verifie la cible d'un publish Houdini et transmet ce qu'il faut cuire."
 
     parameters = {
-        # The FLUX base name of the scene, e.g. "CHAR_RIG_HERO_null" (no extension).
+        # The FLUX base name of the scene, e.g. "demo_char_hero_rig_rigging_main" (no extension).
         "base_name": {
             "type": "str",
             "label": "Nom de la scene",

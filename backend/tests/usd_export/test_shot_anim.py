@@ -1,6 +1,7 @@
-# 2026-09-18: a skeleton animation is published per shot as SEQ_SHOT_ANIM_<NAME>,
-# motion only (moving joints + frame range + fps), and animates the asset it is
-# referenced onto.
+# A skeleton animation is published per shot and per character (2026-09-18, ADR 0097):
+# proj_sq{seq}_sh{shot}_anim_{character}_{variant}, the task slot is the character.
+# Motion only (moving joints + frame range + fps), it animates the asset it is
+# referenced onto. Naming rules themselves: test_departments.
 
 from __future__ import annotations
 
@@ -12,15 +13,16 @@ from unittest import mock
 
 from pxr import Sdf, Usd, UsdSkel
 
-from features.usd_assembler.component_auto import add_proposed
 from core import tokens_store as tok
+from features.usd_assembler.component_auto import add_proposed, component_last
 from features.usd_export import AnimData, LightAsset, MeshData, SkeletonData, publish_light_asset
-from features.usd_export.departments import character_name, contribution, is_motion_only
+from flux_naming import layout
 from flux_naming import tokens as naming_tokens
 
 _ID = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 _JOINTS = ["Root", "Root/Hip"]
-_REL = "assets/chara/DINGO"
+_TASKS = {"geo": "modeling", "rig": "rigging", "anim": "animation"}
+_SHOT_BASE = "proj_sq010_sh0010_anim_dingo_main"
 
 
 def _rig(anim: AnimData | None = None) -> LightAsset:
@@ -49,25 +51,6 @@ def _anim(joints=("Root/Hip",)) -> AnimData:
                     scales=[[(1, 1, 1)] * n] * 3, fps=25.0)
 
 
-class Naming(unittest.TestCase):
-    def test_the_character_is_everything_after_the_type(self) -> None:
-        c = contribution("SEQ001_SHOT010_ANIM_DINGO_02")
-        self.assertEqual((c["kind"], c["type"], c["name"]), ("shot", "ANIM", "DINGO_02"))
-        self.assertTrue(is_motion_only(c))
-        self.assertFalse(is_motion_only(contribution("SEQ001_SHOT010_FX_null")))
-        self.assertTrue(is_motion_only(contribution("CHAR_ANIM_DINGO_null")))
-        self.assertIsNone(contribution("SEQ001_SHOT010_ANIM_null")["name"])
-
-    def test_the_character_name_is_the_longest_known_name(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tokens = naming_tokens.build_default_tokens()
-            tokens["NAME"].update({"DINGO": _REL, "HERO_A": "assets/chara/HERO_A"})
-            tok.save_tokens(Path(tmp), tokens)
-            for base, name in (("SEQ001_SHOT010_ANIM_DINGO_02", "DINGO"),
-                               ("SEQ001_SHOT010_ANIM_HERO_A", "HERO_A")):
-                self.assertEqual(character_name(contribution(base), Path(tmp)), name)
-
-
 class ShotAnimPublish(unittest.TestCase):
     def setUp(self) -> None:
         env = mock.patch.dict(os.environ, {"FLUX_PROXY_USD": "1"})
@@ -75,116 +58,121 @@ class ShotAnimPublish(unittest.TestCase):
         self.addCleanup(env.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.project = Path(self._tmp.name) / "PROJ"
+        self.project = Path(self._tmp.name) / "proj"
         self.project.mkdir()
         tokens = naming_tokens.build_default_tokens()
-        tokens["NAME"]["DINGO"] = _REL
+        tokens["name"].update({"dingo": "char", "marie": "char"})
+        tokens["seq"]["010"] = None
+        tokens["shot"]["010/0010"] = {}
         tok.save_tokens(self.project, tokens)
-        # The asset: geometry (GEO), then skeleton + skin weights (RIG, ADR 0034).
-        publish_light_asset(_rig(), self.project, fmt="usda",
-                            dest_dir=self.project / _REL / "model" / "null",
-                            base_name="CHAR_GEO_DINGO_null", user="adam")
-        add_proposed(self.project, "DINGO", ["GEO", "RIG"])  # components are created by hand (ADR 0023)
-        self.rig_res = publish_light_asset(_skinned_rig(), self.project, fmt="usda",
-                                           dest_dir=self.project / _REL / "rig" / "null",
-                                           base_name="CHAR_RIG_DINGO_null", user="adam")
-        add_proposed(self.project, "DINGO")
-        self.dest = self.project / "shot" / "SEQ001" / "SHOT010" / "anim" / "dingo"
+        # The asset: geometry (geo), then skeleton + skin weights (rig, ADR 0034).
+        self._publish_asset("dingo", "geo", _rig())
+        add_proposed(self.project, "dingo", ["geo", "rig"])  # components are created by hand (ADR 0023)
+        self.rig_res = self._publish_asset("dingo", "rig", _skinned_rig())
+        add_proposed(self.project, "dingo")
+        self.dest = layout.variant_dir(self.project, {
+            "is_shot": True, "project": "proj", "seq": "010", "shot": "0010", "step": "anim",
+            "task": "dingo", "variant": "main"})
+
+    def _publish_asset(self, name: str, step: str, asset: LightAsset, variant: str = "main") -> dict:
+        toks = {"project": "proj", "type": "char", "name": name, "step": step, "task": _TASKS[step],
+                "variant": variant}
+        return publish_light_asset(asset, self.project, fmt="usda",
+                                   dest_dir=layout.variant_dir(self.project, toks),
+                                   base_name=f"proj_char_{name}_{step}_{_TASKS[step]}_{variant}",
+                                   user="adam")
 
     def _publish(self, anim: AnimData | None = None) -> dict:
         return publish_light_asset(_rig(anim or _anim()), self.project, fmt="usda",
-                                   dest_dir=self.dest, base_name="SEQ001_SHOT010_ANIM_DINGO",
-                                   user="adam")
+                                   dest_dir=self.dest, base_name=_SHOT_BASE, user="adam")
+
+    def test_the_shot_dest_is_the_shot_layout(self) -> None:
+        self.assertEqual(self.dest, self.project / "shots" / "010" / "0010" / "anim" / "dingo" / "main")
 
     def test_only_the_motion_is_published(self) -> None:
         res = self._publish()
         self.assertEqual(sorted(res["layers"]), ["anim", "root"])
         self.assertEqual(res["warnings"][0][:9], "geometrie")
         layer = Sdf.Layer.FindOrOpen(str(res["layers"]["anim"]))
-        self.assertEqual(layer.defaultPrim, "DINGO")
-        self.assertEqual(layer.GetPrimAtPath("/DINGO").specifier, Sdf.SpecifierOver)
-        self.assertIsNotNone(layer.GetPrimAtPath("/DINGO/skel/Anim"))
-        self.assertIsNone(layer.GetPrimAtPath("/DINGO/skel/Skeleton"))
-        self.assertIsNone(layer.GetPrimAtPath("/DINGO/geo"))
+        self.assertEqual(layer.defaultPrim, "dingo")
+        self.assertEqual(layer.GetPrimAtPath("/dingo").specifier, Sdf.SpecifierOver)
+        self.assertIsNotNone(layer.GetPrimAtPath("/dingo/skel/Anim"))
+        self.assertIsNone(layer.GetPrimAtPath("/dingo/skel/Skeleton"))
+        self.assertIsNone(layer.GetPrimAtPath("/dingo/geo"))
         root = Sdf.Layer.FindOrOpen(str(res["version_root"]))
         self.assertEqual((root.startTimeCode, root.endTimeCode, root.timeCodesPerSecond),
                          (1001.0, 1003.0, 25.0))
+        self.assertEqual(res["root"], self.dest / "last" / f"{_SHOT_BASE}_last.usda")
         # No proxy for a motion (no render mesh): no stub file either.
         self.assertEqual(list(res["folder"].glob("*.proxy.usda")), [])
 
+    def test_a_second_character_of_the_same_asset_is_numbered(self) -> None:
+        dest = self.dest.parent.parent / "dingo2" / "main"
+        res = publish_light_asset(_rig(_anim()), self.project, fmt="usda", dest_dir=dest,
+                                  base_name="proj_sq010_sh0010_anim_dingo2_main")
+        self.assertEqual(Sdf.Layer.FindOrOpen(str(res["layers"]["anim"])).defaultPrim, "dingo")
+
+    def test_a_task_that_is_no_asset_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            publish_light_asset(_rig(_anim()), self.project, fmt="usda", dest_dir=self.dest,
+                                base_name="proj_sq010_sh0010_anim_nobody_main")
+
     def test_referenced_on_the_asset_it_animates_it(self) -> None:
         res = self._publish()
-        asset = self.project / _REL / "usd" / "DINGO_LAST.usda"
         stage = Usd.Stage.CreateInMemory()
-        prim = stage.DefinePrim("/assets/DINGO")
-        prim.GetReferences().AddReference(str(asset))
+        prim = stage.DefinePrim("/assets/dingo")
+        prim.GetReferences().AddReference(str(component_last(self.project, "dingo")))
         prim.GetReferences().AddReference(str(res["root"]))
-        skel = UsdSkel.Skeleton(stage.GetPrimAtPath("/assets/DINGO/skel/Skeleton"))
+        skel = UsdSkel.Skeleton(stage.GetPrimAtPath("/assets/dingo/skel/Skeleton"))
         query = UsdSkel.Cache().GetSkelQuery(skel)
         self.assertTrue(query.GetAnimQuery())
         self.assertEqual(list(query.GetAnimQuery().GetJointOrder()), ["Root/Hip"])
 
     def test_the_rig_puts_its_weights_on_the_model_geometry(self) -> None:
-        # ADR 0034: the RIG layer overrides the model's mesh and its proxy with the skin.
-        self.assertFalse([w for w in self.rig_res["warnings"] if "GEO" in w], self.rig_res["warnings"])
-        stage = Usd.Stage.Open(str(self.project / _REL / "usd" / "DINGO_LAST.usda"))
-        self.assertEqual(stage.GetPrimAtPath("/DINGO").GetTypeName(), "SkelRoot")
-        for path in ("/DINGO/geo/render/body", "/DINGO/geo/proxy/body"):
+        # ADR 0034: the rig layer overrides the model's mesh and its proxy with the skin.
+        self.assertFalse([w for w in self.rig_res["warnings"] if "geo " in w], self.rig_res["warnings"])
+        stage = Usd.Stage.Open(str(component_last(self.project, "dingo")))
+        self.assertEqual(stage.GetPrimAtPath("/dingo").GetTypeName(), "SkelRoot")
+        for path in ("/dingo/geo/render/body", "/dingo/geo/proxy/body"):
             binding = UsdSkel.BindingAPI(stage.GetPrimAtPath(path))
             self.assertEqual(list(binding.GetJointIndicesPrimvar().Get()), [1, 1, 0], path)
-            self.assertEqual(binding.GetSkeletonRel().GetTargets(), [Sdf.Path("/DINGO/skel/Skeleton")])
+            self.assertEqual(binding.GetSkeletonRel().GetTargets(), [Sdf.Path("/dingo/skel/Skeleton")])
         # The rig file itself carries no geometry, only overrides.
         layer = Sdf.Layer.FindOrOpen(str(self.rig_res["layers"]["skel"]))
-        self.assertEqual(layer.GetPrimAtPath("/DINGO/geo/render/body").specifier, Sdf.SpecifierOver)
+        self.assertEqual(layer.GetPrimAtPath("/dingo/geo/render/body").specifier, Sdf.SpecifierOver)
         self.assertNotIn("model", self.rig_res["layers"])
 
     def test_the_rig_finds_the_geo_without_a_component(self) -> None:
-        # Live 2026-09-26 (MARIE): GEO published, no component created yet (ADR 0023):
-        # the RIG reads the GEO LAST itself, no warning, the proxy gets its weights.
-        tokens = tok.load_tokens(self.project)
-        tokens["NAME"]["MARIE"] = "assets/chara/MARIE"
-        tok.save_tokens(self.project, tokens)
-        publish_light_asset(_rig(), self.project, fmt="usda",
-                            dest_dir=self.project / "assets/chara/MARIE/model/null",
-                            base_name="CHAR_GEO_MARIE_null", user="adam")
-        res = publish_light_asset(_skinned_rig(), self.project, fmt="usda",
-                                  dest_dir=self.project / "assets/chara/MARIE/rig/null",
-                                  base_name="CHAR_RIG_MARIE_null", user="adam")
-        self.assertFalse([w for w in res["warnings"] if "GEO" in w], res["warnings"])
+        # Live 2026-09-26 (marie): geo published, no component created yet (ADR 0023):
+        # the rig reads the geo last/ itself, no warning, the proxy gets its weights.
+        self._publish_asset("marie", "geo", _rig())
+        res = self._publish_asset("marie", "rig", _skinned_rig())
+        self.assertFalse([w for w in res["warnings"] if "geo " in w], res["warnings"])
         layer = Sdf.Layer.FindOrOpen(str(res["layers"]["skel"]))
-        self.assertIsNotNone(layer.GetPrimAtPath("/MARIE/geo/proxy/body"))
+        self.assertIsNotNone(layer.GetPrimAtPath("/marie/geo/proxy/body"))
 
     def test_a_new_geo_asks_for_the_rig_again(self) -> None:
-        # The RIG's weights sit on the previous geometry and proxy (ADR 0034).
-        res = publish_light_asset(_rig(), self.project, fmt="usda",
-                                  dest_dir=self.project / _REL / "model" / "null",
-                                  base_name="CHAR_GEO_DINGO_null", user="adam")
-        self.assertTrue(any("republie le RIG" in w for w in res["warnings"]), res["warnings"])
+        # The rig's weights sit on the previous geometry and proxy (ADR 0034).
+        res = self._publish_asset("dingo", "geo", _rig())
+        self.assertTrue(any("republie le rig" in w for w in res["warnings"]), res["warnings"])
 
     def test_the_production_usd_task_lists_the_component(self) -> None:
         # 2026-09-26: the asset's "USD assemble" task in the Production tab.
         from features.usd_assembler.library import asset_usd
 
-        info = asset_usd(self.project, "DINGO")
+        info = asset_usd(self.project, "dingo")
         comp = info["component"]
-        self.assertEqual(info["class"], "CHAR")
-        self.assertEqual(sorted({f["department"] for f in comp["files"]}), ["GEO", "RIG"])
+        self.assertEqual(info["type"], "char")
+        self.assertEqual(sorted({f["step"] for f in comp["files"]}), ["geo", "rig"])
         self.assertEqual(comp["version"], comp["versions"][-1])
         self.assertIsNone(info["assembly"])
-        self.assertIsNone(asset_usd(self.project, "NOBODY")["component"])
+        self.assertIsNone(asset_usd(self.project, "nobody")["component"])
 
     def test_an_asset_clip_checks_the_rig_without_a_component(self) -> None:
-        # Live 2026-09-26: CHAR_ANIM_MARIE_SMOOTH warned "squelette non verifie" while the
-        # RIG was published: the check read the component only.
-        tokens = tok.load_tokens(self.project)
-        tokens["NAME"]["MARIE"] = "assets/chara/MARIE"
-        tok.save_tokens(self.project, tokens)
-        publish_light_asset(_skinned_rig(), self.project, fmt="usda",
-                            dest_dir=self.project / "assets/chara/MARIE/rig/null",
-                            base_name="CHAR_RIG_MARIE_null", user="adam")
-        res = publish_light_asset(_rig(_anim(joints=("Root/Tail",))), self.project, fmt="usda",
-                                  dest_dir=self.project / "assets/chara/MARIE/anim/smooth",
-                                  base_name="CHAR_ANIM_MARIE_SMOOTH", user="adam")
+        # Live 2026-09-26: an anim clip of marie warned "squelette non verifie" while the
+        # rig was published: the check read the component only.
+        self._publish_asset("marie", "rig", _skinned_rig())
+        res = self._publish_asset("marie", "anim", _rig(_anim(joints=("Root/Tail",))), variant="smooth")
         self.assertFalse([w for w in res["warnings"] if "non verifie" in w], res["warnings"])
         self.assertTrue(any("Root/Tail" in w for w in res["warnings"]), res["warnings"])
 
@@ -196,25 +184,22 @@ class ShotAnimPublish(unittest.TestCase):
         # mayaUsd adds a root joint named after the Skeleton prim: Skeleton/Root/Hip.
         res = self._publish(_anim(joints=("Skeleton/Root/Hip",)))
         layer = Sdf.Layer.FindOrOpen(str(res["layers"]["anim"]))
-        joints = layer.GetAttributeAtPath("/DINGO/skel/Anim.joints").default
+        joints = layer.GetAttributeAtPath("/dingo/skel/Anim.joints").default
         self.assertEqual(list(joints), ["Root/Hip"])
         self.assertTrue(any("Skeleton" in w for w in res["warnings"]))
 
     def test_the_anim_node_lists_it_by_tokens(self) -> None:
         from features.importer.shot_anim import list_shot_anims
 
-        tokens = tok.load_tokens(self.project)
-        tokens.setdefault("SEQ", {})["SEQ001"] = "shot/SEQ001"
-        tok.save_tokens(self.project, tokens)
         self._publish()
         self._publish()
         items = list_shot_anims(self.project)
         self.assertEqual(len(items), 1)
         item = items[0]
-        self.assertEqual((item["seq"], item["shot"], item["task"], item["character"], item["name"]),
-                         ("SEQ001", "SHOT010", "ANIM", "DINGO", "DINGO"))
+        self.assertEqual((item["seq"], item["shot"], item["step"], item["character"], item["name"],
+                          item["variant"]), ("010", "0010", "anim", "dingo", "dingo", "main"))
         self.assertEqual(list(item["versions"]), ["v001", "v002"])
-        self.assertTrue(item["last"].endswith("SEQ001_SHOT010_ANIM_DINGO_LAST.usda"))
+        self.assertEqual(Path(item["last"]), self.dest / "last" / f"{_SHOT_BASE}_last.usda")
 
     def test_the_houdini_anim_node_scripts_are_valid_python(self) -> None:
         from dcc.houdini.hda import flux_anim_hda
@@ -226,7 +211,7 @@ class ShotAnimPublish(unittest.TestCase):
     def test_no_motion_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             publish_light_asset(_rig(None), self.project, fmt="usda", dest_dir=self.dest,
-                                base_name="SEQ001_SHOT010_ANIM_DINGO")
+                                base_name=_SHOT_BASE)
 
 
 if __name__ == "__main__":

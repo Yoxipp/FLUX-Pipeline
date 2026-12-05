@@ -5,7 +5,7 @@
 import { useMemo } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import type { ProductionAsset as Asset, ProductionAssetGroup, ProductionState } from '../../types'
-import { CATEGORY_ORDER } from './util'
+import { TYPE_ORDER } from './util'
 import { useProfile } from '../../hooks/useProfile'
 import { useProject } from '../../ProjectContext'
 import { CategoryTile, ProdBtn } from './ProdButtons'
@@ -30,9 +30,9 @@ export function ProductionAsset({
   // Bucket assets by class + counts for the root tiles.
   const countByClass = useMemo(() => {
     const m: Record<string, number> = {}
-    for (const cls of CATEGORY_ORDER) m[cls] = 0
+    for (const cls of TYPE_ORDER) m[cls] = 0
     for (const a of state.assets) {
-      const c = a.class.toUpperCase()
+      const c = a.type
       m[c] = (m[c] ?? 0) + 1
     }
     return m
@@ -52,12 +52,12 @@ export function ProductionAsset({
         <div style={{
           display: 'flex', flexWrap: 'wrap', gap: 14,
         }}>
-          {CATEGORY_ORDER.map(cls => (
+          {TYPE_ORDER.map(cls => (
             <CategoryTile
               key={cls}
-              label={profile.plural('class', cls)}
+              label={profile.plural('type', cls)}
               count={countByClass[cls] ?? 0}
-              color={profile.color('class', cls)}
+              color={profile.color('type', cls)}
               onClick={() => { setActiveCategory(cls); setSelection({ kind: 'none' }) }}
             />
           ))}
@@ -86,9 +86,9 @@ export function ProductionAsset({
         }}>
           <span style={{
             width: 9, height: 9, borderRadius: '50%',
-            background: profile.color('class', activeCategory), boxShadow: `0 0 6px ${profile.color('class', activeCategory)}`,
+            background: profile.color('type', activeCategory), boxShadow: `0 0 6px ${profile.color('type', activeCategory)}`,
           }} />
-          {profile.plural('class', activeCategory)}
+          {profile.plural('type', activeCategory)}
         </div>
       </div>
 
@@ -114,14 +114,14 @@ function CategoryContent({ cls, state, setState, selection, setSelection, onAsse
   onAssetClicked?: () => void
 }) {
   const profile = useProfile(useProject().project)
-  const color = profile.color('class', cls)
+  const color = profile.color('type', cls)
 
   const groups = useMemo(
-    () => state.asset_groups.filter(g => g.class.toUpperCase() === cls).sort((a, b) => a.order - b.order),
+    () => state.asset_groups.filter(g => g.type === cls).sort((a, b) => a.order - b.order),
     [state.asset_groups, cls],
   )
   const assets = useMemo(
-    () => state.assets.filter(a => a.class.toUpperCase() === cls).sort((a, b) => a.order - b.order),
+    () => state.assets.filter(a => a.type === cls).sort((a, b) => a.order - b.order),
     [state.assets, cls],
   )
   const loose = assets.filter(a => !a.group_id)
@@ -133,10 +133,10 @@ function CategoryContent({ cls, state, setState, selection, setSelection, onAsse
       const list = prev.assets.map(a => ({ ...a }))
       const src = list.find(a => a.id === draggedId)
       if (!src) return prev
-      src.class    = cls
+      src.type    = cls
       src.group_id = groupId
       const bucket = list
-        .filter(a => a.class.toUpperCase() === cls && a.group_id === groupId && a.id !== draggedId)
+        .filter(a => a.type === cls && a.group_id === groupId && a.id !== draggedId)
         .sort((x, y) => x.order - y.order)
       bucket.splice(Math.max(0, Math.min(targetIdx, bucket.length)), 0, src)
       const orderMap = new Map(bucket.map((a, i) => [a.id, i]))

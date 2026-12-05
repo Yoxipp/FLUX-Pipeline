@@ -307,11 +307,10 @@ export const ExplorerPane = forwardRef<PaneHandle, Props>(function ExplorerPane(
     setResultLabel(`«${query}»`)
     const results: FindResult[] = []
     const q = query.toLowerCase()
-    const tokens = await api.getTokens(proj).then(d => d.tokens).catch(() => ({} as Record<string, Record<string, string>>))
-    const classBasePaths = Object.values(tokens.CLASS ?? {})
-      .filter(p => !p.includes('{seq}'))
-      .map(p => p.split('/'))
-    const pathsToSearch: string[][] = [[], ['assets'], ['shot'], ['comp'], ['lighting'], ...classBasePaths]
+    const tokens = await api.getTokens(proj).then(d => d.tokens).catch(() => null)
+    // ADR 0097 layout: assets/{type}/{name}/..., shots/[{ep}/]{seq}/{shot}/...
+    const typePaths = (tokens?.type ?? []).map(t => ['assets', t])
+    const pathsToSearch: string[][] = [[], ['assets'], ['shots'], ...typePaths]
     const pushIfUnique = (r: FindResult) => {
       if (!results.some(x => x.subpath.join('/') === r.subpath.join('/'))) results.push(r)
     }
@@ -864,7 +863,7 @@ export const ExplorerPane = forwardRef<PaneHandle, Props>(function ExplorerPane(
           onCopyRelativePath={ctxMenu.items.length === 1 ? () => void handleCopyRelativePath(ctxMenu.items[0]) : undefined}
           openInTargets={nav.kind === 'inside'
             ? buildOpenInTargets({ project: nav.project, subpath: nav.subpath, items: ctxMenu.items,
-                                   dccStatus: fm.dccStatus, loadTargets, onChanged: fm.bumpFs })
+                                   dccStatus: fm.dccStatus, loadTargets })
             : []}
           onClose={() => setCtxMenu(null)}
         />

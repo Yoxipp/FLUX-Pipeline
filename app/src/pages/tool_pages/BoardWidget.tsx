@@ -419,7 +419,7 @@ export function BoardWidget({ page, widget: w, project, preview }: DataWidgetPro
   const sendRetake = useCallback(async (seq: string, shot: string, task: string, text: string) => {
     if (!project) return false
     try {
-      await api.addShotRetake(project, { seq, shot, task, text })
+      await api.addShotRetake(project, { seq, shot, step: task, text })
       toast.success(tr(`Retake ajoutee a ${seq} ${shot} (${task}) dans Production.`, `Retake added to ${seq} ${shot} (${task}) in Production.`))
       return true
     } catch (err) { fail(err); return false }
@@ -441,8 +441,8 @@ export function BoardWidget({ page, widget: w, project, preview }: DataWidgetPro
   const workspace = settings?.workspace
   const fluxCtx = useMemo<FluxBoardData>(() => ({
     project, payload: production,
-    resolve: ref => resolveRef(production?.production, production?.publishes_by_task ?? {}, ref),
-    open: t => navigate('/production', { state: { openFavorite: { project, class: t.group, name: t.name, task: 'ENTITY' } } }),
+    resolve: ref => resolveRef(production?.production, production?.publishes_by_step ?? {}, ref),
+    open: t => navigate('/production', { state: { openFavorite: { project, type: t.group, name: t.name, step: 'ENTITY' } } }),
     reveal: t => { if (t.publish?.dest_folder) navigate('/projects', { state: { openPath: expandFluxPath(t.publish.dest_folder, workspace) } }) },
   }), [project, production, navigate, workspace])
   const addFlux = (ref: string) => { setFluxPicker(false); addAtMiddle('flux', { ref, text: null }) }

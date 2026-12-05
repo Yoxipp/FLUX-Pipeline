@@ -162,13 +162,13 @@ def handle(project: str, discord_id: str, custom_id: str, values: list | None = 
 
 
 def _entity(production: dict, ent_id: str) -> tuple[dict, str]:
-    seqs = {s.get("id"): str(s.get("name", "")).upper() for s in production.get("sequences") or []}
+    seqs = {s.get("id"): str(s.get("name", "")) for s in production.get("sequences") or []}
     for shot in production.get("shots") or []:
         if shot.get("id") == ent_id:
-            return shot, f"{seqs.get(shot.get('seq_id'), '')}/{str(shot.get('name', '')).upper()}"
+            return shot, f"{seqs.get(shot.get('seq_id'), '')}/{shot.get('name', '')}"
     for asset in production.get("assets") or []:
         if asset.get("id") == ent_id:
-            return asset, f"{str(asset.get('class', '')).upper()}/{str(asset.get('name', '')).upper()}"
+            return asset, f"{asset.get('type', '')}/{asset.get('name', '')}"
     raise ValueError("element introuvable dans Production (supprime ou renomme ?)")
 
 
@@ -185,18 +185,18 @@ def _task(project: str, user: str, op: str, ent_id: str, key: str, value: str) -
     production = production_store.load_production(project)
     previous = copy.deepcopy(production)
     entity, label = _entity(production, ent_id)
-    details = entity.get("task_details") or {}
-    stored = next((k for k in details if k.upper() == key.upper()), None)
+    details = entity.get("step_details") or {}
+    stored = next((k for k in details if k.lower() == key.lower()), None)
     if stored is None:
-        raise ValueError(f"tache {key} introuvable sur {label}")
+        raise ValueError(f"step {key} introuvable sur {label}")
     if op == "give":
         artist = next((u for u in list_users() if u.upper() == value.upper()), None)
         if not artist:
             raise ValueError(f"artiste inconnu : {value}")
-        production_store.update_task_detail(entity, stored, {"assignee": artist})
+        production_store.update_step_detail(entity, stored, {"assignee": artist})
         answer = f"Donne a {artist} par {user} : {label} {key}"
     else:
-        production_store.update_task_detail(entity, stored, {"status": TASK_STATUS[op]})
+        production_store.update_step_detail(entity, stored, {"status": TASK_STATUS[op]})
         answer = f"{'Valide' if op == 'ok' else 'Refuse (retake)'} par {user} : {label} {key}"
     if not production_store.save_production(project, production):
         raise ValueError("ecriture de production.json impossible, reessaie")

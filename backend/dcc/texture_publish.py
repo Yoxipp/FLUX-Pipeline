@@ -2,9 +2,12 @@
 #
 # The app writes one file per map, or one file per UDIM tile of a map
 # ("Body_BaseColor_ACES - ACEScg.1001.exr"). Tiles of one map are ONE publish: a
-# version folder <base>_vNNN/ holding every tile, LAST pointing at the <UDIM>
-# pattern (like a Nuke / Houdini frame sequence, ADR 0017). Publishing tile by tile
-# gave one version per tile and a LAST with only the last tile.
+# version folder vNNN/ holding every tile, last/ pointing at the <UDIM> pattern (like
+# a Nuke / Houdini frame sequence, ADR 0017, 0097). Publishing tile by tile gave one
+# version per tile and a last/ with only the last tile.
+#
+# The map is the task slot of the publish name (ADR 0097: the old INSTANCE):
+# {project}_{type}_{name}_{step}_{map}_{variant}, map values lowercase (bcol, rough...).
 
 from __future__ import annotations
 
@@ -21,13 +24,13 @@ _TILE = re.compile(r"^(?P<core>.+?)[._](?P<tile>1\d{3})$")
 
 
 def split_map_name(filename: str, whole_name: bool = False) -> tuple[str, int | None]:
-    """(MAP token, UDIM tile or None) of an exported map file name.
+    """(map token, UDIM tile or None) of an exported map file name.
 
-    ``HeroBody_BaseColor.png`` -> ("BASECOLOR", None);
-    ``Utah_Skin_BaseColor_ACES - ACEScg.1001.exr`` -> ("BASECOLOR", 1001).
+    ``HeroBody_BaseColor.png`` -> ("basecolor", None);
+    ``Utah_Skin_BaseColor_ACES - ACEScg.1001.exr`` -> ("basecolor", 1001).
     Trailing "X - Y" parts are colorspace labels added by the app ("ACES - ACEScg",
     "sRGB - Texture") and are skipped. *whole_name*: the file is named after the map
-    only (Mari bridge: one file per channel), keep all of it ("B_COL" -> "BCOL").
+    only (Mari bridge: one file per channel), keep all of it ("B_COL" -> "bcol").
     """
     stem = Path(filename).stem
     tile = None
@@ -40,40 +43,40 @@ def split_map_name(filename: str, whole_name: bool = False) -> tuple[str, int | 
         parts.pop()
     kept = "".join(parts) if whole_name else (parts[-1] if parts else "")
     token = re.sub(r"[^A-Za-z0-9]", "", kept)
-    return (token.upper() or "MAP"), tile
+    return (token.lower() or "map"), tile
 
 
-# One canonical MAP token per map, whatever the app calls it (2026-09-25: COL and
-# BCOL, BASECOLOR and BCOL side by side). Same table as the Publisher's local-file
-# autogroup (app/src/pages/Publisher.tsx MAP_ALIASES): keep both in sync.
+# One canonical map token per map, whatever the app calls it (2026-09-25: COL and
+# BCOL, BASECOLOR and BCOL side by side). Keys are task token values (lowercase).
+# Same table as the Publisher's local-file autogroup (app/src/pages/Publisher.tsx MAP_ALIASES): keep both in sync.
 MAP_ALIASES: dict[str, tuple[str, ...]] = {
-    "BCOL":    ("bcol", "basecolor", "albedo", "diffuse", "diff", "color", "col"),
-    "ROUGH":   ("rough", "roughness", "rgh"),
-    "METAL":   ("metal", "metallic", "metalness", "mtl"),
-    "SPEC":    ("spec", "specular"),
-    "NORM":    ("norm", "normal", "nrm", "nml", "nor"),
-    "BUMP":    ("bump",),
-    "DISP":    ("disp", "displacement", "displace", "height"),
-    "ZDISP":   ("zdisp",),
-    "AO":      ("ao", "occlusion", "ambientocclusion"),
-    "OPACITY": ("opacity", "alpha", "mask"),
-    "EMISS":   ("emiss", "emissive", "emission", "emit"),
-    "SSS":     ("sss", "subsurface", "scatter"),
-    "GLOSS":   ("gloss", "glossiness"),
-    "TRANS":   ("trans", "translucency"),
-    "CAVITY":  ("cavity",),
-    "CURV":    ("curv", "curvature"),
-    "ISO":     ("iso",),
+    "bcol":    ("bcol", "basecolor", "albedo", "diffuse", "diff", "color", "col"),
+    "rough":   ("rough", "roughness", "rgh"),
+    "metal":   ("metal", "metallic", "metalness", "mtl"),
+    "spec":    ("spec", "specular"),
+    "norm":    ("norm", "normal", "nrm", "nml", "nor"),
+    "bump":    ("bump",),
+    "disp":    ("disp", "displacement", "displace", "height"),
+    "zdisp":   ("zdisp",),
+    "ao":      ("ao", "occlusion", "ambientocclusion"),
+    "opacity": ("opacity", "alpha", "mask"),
+    "emiss":   ("emiss", "emissive", "emission", "emit"),
+    "sss":     ("sss", "subsurface", "scatter"),
+    "gloss":   ("gloss", "glossiness"),
+    "trans":   ("trans", "translucency"),
+    "cavity":  ("cavity",),
+    "curv":    ("curv", "curvature"),
+    "iso":     ("iso",),
 }
 _ALIAS_TO_TOKEN = {alias: token for token, aliases in MAP_ALIASES.items() for alias in aliases}
 
 
 def canonical_map_token(filename: str, whole_name: bool = False) -> str | None:
-    """Canonical MAP token of an exported map, None when no alias matches.
+    """Canonical map token of an exported map, None when no alias matches.
 
-    The whole map name first ("B_COL" -> "bcol" -> BCOL, "Ambient Occlusion" -> AO),
-    then its parts from the last one ("Body_BaseColor" -> BCOL, "Mesh_Normal_OpenGL" ->
-    NORM). ZDISP stays ZDISP (exact match, never read as DISP)."""
+    The whole map name first ("B_COL" -> bcol, "Ambient Occlusion" -> ao), then its
+    parts from the last one ("Body_BaseColor" -> bcol, "Mesh_Normal_OpenGL" -> norm).
+    zdisp stays zdisp (exact match, never read as disp)."""
     stem = Path(filename).stem
     m = _TILE.match(stem)
     if m:
@@ -84,7 +87,7 @@ def canonical_map_token(filename: str, whole_name: bool = False) -> str | None:
         parts.pop()
     if not whole_name and parts:
         # An app file name: <set / mesh>_<map>; only the map part (the end) counts, a
-        # set called "Metal_Armor" must not make its maps METAL. "Normal_OpenGL": the
+        # set called "Metal_Armor" must not make its maps metal. "Normal_OpenGL": the
         # API suffix is skipped.
         while len(parts) > 1 and parts[-1].lower() in ("opengl", "directx", "ogl", "dx"):
             parts.pop()
@@ -104,9 +107,9 @@ def canonical_map_token(filename: str, whole_name: bool = False) -> str | None:
 
 def group_maps(files: list[Path], whole_name: bool = False,
                warnings: list[str] | None = None) -> dict[str, list[tuple[int | None, Path]]]:
-    """{MAP token: [(tile, file), ...]} sorted by tile.
+    """{map token: [(tile, file), ...]} sorted by tile.
 
-    Each map gets its canonical token (BCOL, DISP, NORM...). Two different maps landing
+    Each map gets its canonical token (bcol, disp, norm...). Two different maps landing
     on the same one (a "DISP" and a "Displacement" channel): the map already named like
     the token keeps it, the other keeps its own name, and a warning says so."""
     raw_groups: dict[str, list[tuple[int | None, Path]]] = {}
@@ -177,7 +180,7 @@ def convert_to_tx(files: list[Path], label: str = "") -> tuple[list[Path], list[
     """"Only .tx" publish: conform each exported map to a .tx in a temp folder.
 
     The .tx files are then published IN PLACE of the source images, so the publish
-    folder holds only <base>_vNNN.tx + LAST.tx. Publishing the image then deleting it
+    folder holds only vNNN/<base>_vNNN.tx + last/<base>_last.tx. Publishing the image then deleting it
     would break versioning (versions are counted per extension: the next .png publish
     would restart at v001 and overwrite the v001.tx). A map whose conform fails keeps
     its source image (warning), never lost. Non-image files pass through unchanged.
@@ -208,10 +211,21 @@ def convert_to_tx(files: list[Path], label: str = "") -> tuple[list[Path], list[
     return result, warnings
 
 
-def publish_maps(files: list[Path], project_path: Path, project: str, prefix: list[str],
-                 variante: str, description: str, user: str,
+def texture_target(project: str, asset: dict, task: str, variant: str) -> str:
+    """Publish name (no version, no extension) of one texture output of *asset*
+    ({type, name, step}): the map, or "sbsar" / "sbs", is the task slot."""
+    from flux_naming.constants import DEFAULT_VARIANT
+    from flux_naming.naming import build_asset_filename, get_base_name
+
+    return get_base_name(build_asset_filename(project, asset["type"], asset["name"], asset["step"],
+                                              task, variant or DEFAULT_VARIANT))
+
+
+def publish_maps(files: list[Path], project_path: Path, project: str, asset: dict,
+                 variant: str, description: str, user: str,
                  whole_name: bool = False, soft: str = "") -> tuple[list[str], list[str]]:
-    """Publish exported maps under ``<prefix>_<MAP>[_<VARIANTE>]``, one publish per map.
+    """Publish exported maps of *asset* ({type, name, step}) under
+    ``{project}_{type}_{name}_{step}_{map}_{variant}``, one publish per map.
 
     Returns (published paths, warnings). A plain map goes through publish_file; the
     tiles of a UDIM map become one version folder.
@@ -221,7 +235,7 @@ def publish_maps(files: list[Path], project_path: Path, project: str, prefix: li
     published: list[str] = []
     warnings: list[str] = []
     for token, items in group_maps(files, whole_name, warnings).items():
-        target = "_".join([*prefix, token, *([variante] if variante else [])]).upper()
+        target = texture_target(project, asset, token, variant)
         tiles = [(t, f) for t, f in items if t is not None]
         plain = [f for t, f in items if t is None]
         if tiles:
@@ -234,7 +248,7 @@ def publish_maps(files: list[Path], project_path: Path, project: str, prefix: li
                 published.append(str(dest))
         if plain:
             if len(plain) > 1:
-                warnings.append(f"{token} : {len(plain)} fichiers pour la meme map, seul le dernier reste LAST")
+                warnings.append(f"{token} : {len(plain)} fichiers pour la meme map, seul le dernier reste last")
             for f in plain:
                 dest = publish_file(f, project_path, description, user, project, target, soft=soft)
                 if dest is None:

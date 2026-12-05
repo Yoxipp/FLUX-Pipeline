@@ -31,7 +31,7 @@ class BackupCleanerTest(unittest.TestCase):
         base = Path(self._tmp.name)
         self.project = base / "PROJ"
         self.root = base / "autosave"
-        self.task = self.project / "shot" / "SEQ010" / "SH010" / "fx" / "work" / "houdini" / "FX"
+        self.task = self.project / "shot" / "seq010" / "sh010" / "fx" / "work" / "houdini" / "fx"
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
@@ -152,7 +152,7 @@ class BackupCleanerTest(unittest.TestCase):
         self.assertTrue((later / "backup" / "w003_bak2.hip").exists())
 
     def test_index_cannot_point_outside_the_project(self) -> None:
-        self._old_pair(self.project.parent / "OTHER" / "work" / "houdini" / "FX")
+        self._old_pair(self.project.parent / "OTHER" / "work" / "houdini" / "fx")
         self.project.mkdir()
         index = pipeline_index.build(self.project, "adam")
         index["dirs"] = ["../OTHER/work/houdini/FX"]

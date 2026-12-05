@@ -29,7 +29,7 @@ export function ProductionContracts({ project, pipe }: { project: string; pipe: 
   const sequences = useEntities(mode === 'shot' ? project : null, 'sequence')
   const shots = useEntities(mode === 'shot' ? project : null, 'shot')
 
-  const assetGroups = useMemo(() => groupAssets(assets.data ?? [], profile.compare('class')), [assets.data, profile])
+  const assetGroups = useMemo(() => groupAssets(assets.data ?? [], profile.compare('type')), [assets.data, profile])
   const shotGroups = useMemo(() => groupShots(sequences.data ?? [], shots.data ?? []), [sequences.data, shots.data])
   const loading = mode === 'asset' ? assets.loading : sequences.loading || shots.loading
   const error = mode === 'asset' ? assets.error : sequences.error ?? shots.error
@@ -55,8 +55,8 @@ export function ProductionContracts({ project, pipe }: { project: string; pipe: 
         {error && <ErrorLine error={error} />}
         {!error && !loading && (mode === 'asset' ? assetGroups.length === 0 : shotGroups.length === 0) &&
           <div style={{ padding: '8px 12px', fontSize: 12, color: 'var(--ink-3)' }}>{tr('Rien dans ce projet.', 'Nothing in this project.')}</div>}
-        {mode === 'asset' && assetGroups.map(g => <Group key={g.type || '_'} title={g.type ? profile.plural('class', g.type) : tr('Sans classe', 'No class')}
-          color={g.type ? profile.color('class', g.type) : undefined}>
+        {mode === 'asset' && assetGroups.map(g => <Group key={g.type || '_'} title={g.type ? profile.plural('type', g.type) : tr('Sans classe', 'No class')}
+          color={g.type ? profile.color('type', g.type) : undefined}>
           {g.entities.map(e => <Row key={refId(e.ref)} entity={e} selected={sameRef(e.ref, selected)} onClick={() => setSelected(e.ref)} />)}
         </Group>)}
         {mode === 'shot' && shotGroups.map(g => <Group key={g.key || '_'} title={g.label || tr('Sans séquence', 'No sequence')}
@@ -124,7 +124,7 @@ function EntityDetail({ entity, project }: { entity: Entity; project: string }) 
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 900 }}>
     <div>
       <div style={{ fontSize: 11, color: 'var(--ink-3)', textTransform: 'uppercase' }}>
-        {profile.label('entity', kind)}{chain ? ` · ${chain}` : ''}{entity.type ? ` · ${profile.label('class', entity.type.split(':')[1] ?? '')}` : ''}
+        {profile.label('entity', kind)}{chain ? ` · ${chain}` : ''}{entity.type ? ` · ${profile.label('type', entity.type.split(':')[1] ?? '')}` : ''}
       </div>
       <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>{entity.ref.name}</div>
       {desc && <div style={{ fontSize: 12, color: 'var(--ink-2)', marginTop: 4, whiteSpace: 'pre-wrap' }}>{desc}</div>}

@@ -160,7 +160,7 @@ export function PublishDestination({ project, base, ext, sequence, ready }: {
           <Row name={`${base}_${ver}/`} kind="new" note={`.$F4${ext}`} />
         ) : (<>
           <Row name={`${base}_${ver}${ext}`} kind="new" />
-          <Row name={`${base}_LAST${ext}`} kind={dest?.last_exists === false ? 'new' : 'upd'} link note={ver} />
+          <Row name={`${base}_last${ext}`} kind={dest?.last_exists === false ? 'new' : 'upd'} link note={ver} />
         </>)}
 
         {dest && (dest.first ? (
@@ -169,8 +169,8 @@ export function PublishDestination({ project, base, ext, sequence, ready }: {
           {(dest.existing.length > 0 || dest.more > 0) && (
             <div style={{ height: 1, background: 'var(--rule)', margin: '4px 6px' }} />
           )}
-          {dest.existing.map(n => <Row key={n} name={n} kind="old" link={n.includes('_LAST')} note={dest.existing_versions?.[n] ?? undefined} loadLog={loadLog} />)}
-          {showAll && (dest.others ?? []).map(n => <Row key={n} name={n} kind="old" link={n.includes('_LAST')} loadLog={loadLog} />)}
+          {dest.existing.map(n => <Row key={n} name={n} kind="old" link={n.includes('_last')} note={dest.existing_versions?.[n] ?? undefined} loadLog={loadLog} />)}
+          {showAll && (dest.others ?? []).map(n => <Row key={n} name={n} kind="old" link={n.includes('_last')} loadLog={loadLog} />)}
           {dest.more > 0 && (
             <button
               onClick={() => setShowAll(v => !v)}

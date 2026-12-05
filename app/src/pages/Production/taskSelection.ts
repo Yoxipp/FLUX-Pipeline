@@ -1,11 +1,11 @@
-import type { ProductionDepartment, ProductionState, ProductionTask } from '../../types'
+import type { ProductionDepartment, ProductionState, ProductionStep } from '../../types'
 import { patchTaskPriority, type Priority } from './taskPriority'
 import { clearTaskBadge, patchTaskArtist, setTaskStatus, type TaskEntity } from './taskActions'
 import { assigneeList, departmentTasks, taskAssignedTo, type TrackingEntity } from './tracking'
 
 export interface TaskActionTarget {
   entity: TaskEntity
-  task: ProductionTask
+  task: ProductionStep
   subtask?: string
   departmentId?: string
   columnOrder?: number
@@ -16,15 +16,15 @@ export interface TaskActionTarget {
 export interface TaskSelection { keys: string[]; anchor: string | null }
 export const emptyTaskSelection = (): TaskSelection => ({ keys: [], anchor: null })
 export const taskSelectionKey = (target: TaskActionTarget) => JSON.stringify([
-  target.entity.id, target.task.name.toUpperCase(), (target.subtask ?? '').toUpperCase(),
+  target.entity.id, target.task.name, (target.subtask ?? ''),
 ])
 
 /** Same candidates for rendering and selection, including optional empty cells. */
-export function trackingCellTasks(state: ProductionState, entity: TrackingEntity, department: ProductionDepartment, mine: boolean, username: string): ProductionTask[] {
+export function trackingCellTasks(state: ProductionState, entity: TrackingEntity, department: ProductionDepartment, mine: boolean, username: string): ProductionStep[] {
   const tasks = departmentTasks(state, entity, department)
   const candidates = tasks.length ? tasks : [{
-    id: `t_${entity.id}_${department.id}`, name: department.task_tokens[0] ?? department.name.toUpperCase(),
-    order: entity.tasks.length, type_tokens: department.task_tokens.slice(0, 1), known_subtasks: [], origin: 'user' as const,
+    id: `t_${entity.id}_${department.id}`, name: department.step_tokens[0] ?? department.name,
+    order: entity.steps.length, step_tokens: department.step_tokens.slice(0, 1), known_tasks: [], origin: 'user' as const,
   }]
   return mine ? candidates.filter(task => taskAssignedTo(entity, task, username)) : candidates
 }
@@ -73,7 +73,7 @@ export function applyTaskSelection(state: ProductionState, targets: TaskActionTa
     if (!entity) return next
     if (action.kind === 'artist') return patchTaskArtist(next, entity.id, target.task, target.subtask ?? '', action.value)
     if (action.kind === 'artist_add' || action.kind === 'artist_remove') {
-      const own = assigneeList(entity.task_details?.[`${target.task.name.toUpperCase()}${target.subtask ? `|${target.subtask.toUpperCase()}` : ''}`]?.assignee)
+      const own = assigneeList(entity.step_details?.[`${target.task.name}${target.subtask ? `|${target.subtask}` : ''}`]?.assignee)
       const rest = own.filter(name => name.toUpperCase() !== action.value.trim().toUpperCase())
       return patchTaskArtist(next, entity.id, target.task, target.subtask ?? '', (action.kind === 'artist_add' ? [...rest, action.value.trim()] : rest).join(', '))
     }

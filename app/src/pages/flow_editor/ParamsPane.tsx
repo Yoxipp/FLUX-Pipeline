@@ -413,7 +413,7 @@ function NodeParams({ node, params, editable, edits, flowName, iface }: { node: 
         : ports.map(p => (
             <ParamRow key={p.name} p={p} editable={canEdit} raw={params[p.name]}
                       choices={p.choices ?? pageChoices(p.name) ?? ifaceChoices(p.name) ?? FALLBACK_CHOICES[node.type]?.[p.name]}
-                      tokens={tokens} tokenOptions={p.tokens ? tokenKeys(tokens, p.tokens, valueOf('class')) : []}
+                      tokens={tokens} tokenOptions={p.tokens ? tokenKeys(tokens, p.tokens, p.tokens === 'shot' ? valueOf('seq') : valueOf('type')) : []}
                       muted={!portVisible(node, p)}
                       onChange={v => edits.onParam(node.id, p.name, v)} />
           ))}

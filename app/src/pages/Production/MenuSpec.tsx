@@ -31,7 +31,7 @@ import { useI18n } from '../../i18n'
 import { assetUsdVersions } from './MenuEdit'
 import type {
   ProductionAsset as Asset, ProductionPublish, ProductionSequence,
-  ProductionShot, ProductionState, ProductionTask, ProductionTaskDetail,
+  ProductionShot, ProductionState, ProductionStep, ProductionStepDetail,
 } from '../../types'
 import { TaskDetail } from './TaskDetail'
 import { TaskStatusBadge } from './TaskStatusBadge'
@@ -50,7 +50,7 @@ interface Props {
   settingsPane?:      React.ReactNode
   entityView?:        (entityId: string) => React.ReactNode | null
   loading?:           boolean
-  initialOpen?:       { task: string; subtask?: string; version?: string } | null
+  initialOpen?:       { step: string; task?: string; version?: string } | null
   onInitialOpenApplied?: () => void
 }
 
@@ -82,22 +82,10 @@ interface TaskPanelRef {
 const ROOT_TAB:   Tab = { key: 'root',   kind: 'root' }
 const ASSETS_TAB: Tab = { key: 'assets', kind: 'assets' }
 
-// Last path segment of a publish's dest_folder (the on-disk instance directory),
-// e.g. "$FLUX/…/shading/mari_b_col" -> "MARI_B_COL". This is the source of truth
-// for which subtask a publish belongs to: the parsed filename INSTANCE token is
-// only a single token and drifts on multi-word or nested instances, whereas the
-// folder is exactly the subtask the artist published into.
-function publishFolderLeaf(p: ProductionPublish): string {
-  const dest = (p.dest_folder || '').replace(/\\/g, '/').replace(/\/+$/, '')
-  const leaf = dest.split('/').pop() || ''
-  return leaf.toUpperCase()
-}
-
-// A publish belongs to *subtask* when its parsed instance matches OR its on-disk
-// folder leaf matches — the latter catches instances the filename parser mangles.
-function publishMatchesSubtask(p: ProductionPublish, subtask: string): boolean {
-  const sub = subtask.toUpperCase()
-  return (p.instance || '').toUpperCase() === sub || publishFolderLeaf(p) === sub
+// A publish belongs to *task* when its parsed task slot matches (reconcile parses the
+// ADR 0097 name: a value has no '_', so the slot never drifts).
+function publishMatchesSubtask(p: ProductionPublish, task: string): boolean {
+  return (p.task || '') === task
 }
 const entityRootKey = (entityId: string) => `entityRoot:${entityId}`
 
@@ -145,25 +133,25 @@ function toAssetShim(res: ResolvedEntity): Asset {
     const s = res.entity
     return {
       id: s.id,
-      class: res.seq?.name ?? '',
+      type: res.seq?.name ?? '',
       name:  s.name,
       group_id: null,
       order: s.order,
       origin: s.origin,
-      tasks: s.tasks,
-      task_details: s.task_details ?? {},
+      steps: s.steps,
+      step_details: s.step_details ?? {},
     }
   }
   const s = res.entity
   return {
     id: s.id,
-    class: 'SEQ',
+    type: 'SEQ',
     name:  s.name,
     group_id: null,
     order: s.order,
     origin: s.origin,
-    tasks: s.tasks,
-    task_details: s.task_details ?? {},
+    steps: s.steps,
+    step_details: s.step_details ?? {},
   }
 }
 
@@ -282,27 +270,27 @@ export function MenuSpec({ state, setState, selection, publishesByTask, loading,
   // Consume external deep-link (fav row click) — asset-only for now.
   useEffect(() => {
     if (!initialOpen) return
-    if (initialOpen.task === 'SETTINGS') {
+    if (initialOpen.step === 'SETTINGS') {
       setTabs(prev => prev.some(t => t.kind === 'settings') ? prev : [...prev, { key: 'settings', kind: 'settings' }])
       setActiveKey('settings'); onInitialOpenApplied?.(); return
     }
     if (!selectedRes) return
-    if (initialOpen.task.toUpperCase() === 'ENTITY') {
+    if (initialOpen.step === 'ENTITY') {
       openEntityRootTab(selectedRes.entity.id)
       onInitialOpenApplied?.()
       return
     }
     // "USD": the asset's tasks landing with its "USD assemble" task open (USD page link).
-    if (initialOpen.task.toUpperCase() === 'USD') {
+    if (initialOpen.step === 'USD') {
       try { sessionStorage.setItem(USD_OPEN_KEY, selectedRes.entity.name) } catch { /* blocked */ }
       if (main) openEntityRootTab(selectedRes.entity.id)
       else setActiveKey('root')
       onInitialOpenApplied?.()
       return
     }
-    const target = selectedRes.entity.tasks.find(x => x.name.toUpperCase() === initialOpen.task.toUpperCase())
+    const target = selectedRes.entity.steps.find(x => x.name === initialOpen.step)
     if (!target) return
-    setTaskPanel({ entityId: selectedRes.entity.id, taskId: target.id, subtask: initialOpen.subtask?.toUpperCase() ?? null, version: initialOpen.version })
+    setTaskPanel({ entityId: selectedRes.entity.id, taskId: target.id, subtask: initialOpen.task ?? null, version: initialOpen.version })
     onInitialOpenApplied?.()
   }, [initialOpen, selectedRes])   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -433,13 +421,13 @@ export function MenuSpec({ state, setState, selection, publishesByTask, loading,
       {taskPanel && (() => {
         // An entity or a task removed meanwhile simply closes the panel.
         const res = resolveEntity(state, taskPanel.entityId)
-        const task = res?.entity.tasks.find(x => x.id === taskPanel.taskId)
+        const task = res?.entity.steps.find(x => x.id === taskPanel.taskId)
         if (!res || !task) return null
         const shim = toAssetShim(res)
         const bucket = publishesByTask[`${res.entity.id}|${task.id}`] || []
         const department = trackingDepartments(state, res.kind === 'asset' ? 'asset' : 'shot').find(d => taskMatchesDepartment(task, d))
         const subtask = taskPanel.subtask ?? ''
-        const subdetail = shim.task_details?.[`${task.name.toUpperCase()}|${subtask.toUpperCase()}`]
+        const subdetail = shim.step_details?.[`${task.name}|${subtask}`]
         const status = department ? subtask
           ? subdetail?.status === '' ? '' : department.fixed || subdetail?.status || (subdetail?.completion ?? 0) > 0 ? detailStatus(subdetail) : ''
           : trackingTaskStatus(shim, task, department) : undefined
@@ -498,7 +486,7 @@ function TabChip({ tab, state, selectedRes, active, pinned, onSelect, onClose, o
       if (!selectedRes) return { label: 'Tasks', color: 'var(--accent)', sub: '' }
       const shim = toAssetShim(selectedRes)
       return {
-        label: `${shim.class}${shim.class ? ' · ' : ''}${shim.name}`,
+        label: `${shim.type}${shim.type ? ' · ' : ''}${shim.name}`,
         color: 'var(--accent)', sub: '',
       }
     }
@@ -511,7 +499,7 @@ function TabChip({ tab, state, selectedRes, active, pinned, onSelect, onClose, o
       const res = resolveEntity(state, tab.entityId)
       const shim = res ? toAssetShim(res) : null
       return {
-        label: shim ? `${shim.class}${shim.class ? ' · ' : ''}${shim.name}` : '—',
+        label: shim ? `${shim.type}${shim.type ? ' · ' : ''}${shim.name}` : '—',
         color: 'var(--accent)', sub: entityTable && res && res.kind !== 'seq' ? res.kind : 'tasks',
       }
     }
@@ -643,7 +631,7 @@ function AssetsLanding({ state, entity, entityKind, seqOfShot, onOpenAsset }: {
     const push = (id: string, inh: boolean) => {
       const a = state.assets.find(x => x.id === id)
       if (!a) return
-      const cls = a.class.toUpperCase()
+      const cls = a.type
       const arr = m.get(cls) ?? []
       arr.push({ asset: a, inherited: inh })
       m.set(cls, arr)
@@ -692,7 +680,7 @@ function AssetsLanding({ state, entity, entityKind, seqOfShot, onOpenAsset }: {
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px' }}>
       {[...buckets.entries()].map(([cls, arr]) => {
-        const color = profile.color('class', cls)
+        const color = profile.color('type', cls)
         return (
           <div key={cls} style={{ marginBottom: 14 }}>
             <div style={{
@@ -710,7 +698,7 @@ function AssetsLanding({ state, entity, entityKind, seqOfShot, onOpenAsset }: {
                 <button
                   key={asset.id}
                   onClick={() => onOpenAsset(asset.id)}
-                  title={inh ? `${asset.class}/${asset.name} (hérité de ${seqOfShot?.name ?? 'seq'})` : `${asset.class}/${asset.name}`}
+                  title={inh ? `${asset.type}/${asset.name} (hérité de ${seqOfShot?.name ?? 'seq'})` : `${asset.type}/${asset.name}`}
                   style={{
                     display: 'inline-flex', alignItems: 'center', gap: 6,
                     padding: '7px 14px', borderRadius: 10,
@@ -744,7 +732,7 @@ function AssetsLanding({ state, entity, entityKind, seqOfShot, onOpenAsset }: {
                               background: pin ? 'var(--paper)' : 'rgba(0,0,0,0.25)',
                               color: pin ? 'var(--ink)' : 'var(--paper)',
                             }}>
-                        {pin ? t('prod.versionPinned').replace('{v}', pin) : 'LAST'}
+                        {pin ? t('prod.versionPinned').replace('{v}', pin) : 'last'}
                         {newer && <span style={{ marginLeft: 4, fontWeight: 700 }}>↑ {last}</span>}
                       </span>
                     )
@@ -768,33 +756,33 @@ function TasksLanding({ res, setState, publishesByTask, onOpenTask, onOpenSubtas
   onOpenTask:      (taskId: string) => void
   onOpenSubtask:   (taskId: string, subtask: string) => void
 }) {
-  // For a shot with inherit_tasks, mirror the seq's tasks into shot.tasks as
+  // For a shot with inherit_steps, mirror the seq's tasks into shot.tasks as
   // fresh independent copies (idempotent — only adds missing ones by name).
   // Once copied, each task lives on the shot and behaves like any other task.
   useEffect(() => {
-    if (res.kind !== 'shot' || !res.entity.inherit_tasks || !res.seq) return
+    if (res.kind !== 'shot' || !res.entity.inherit_steps || !res.seq) return
     const shot = res.entity; const seq = res.seq
-    const ownNames = new Set(shot.tasks.map(t => t.name.toUpperCase()))
-    const missing = seq.tasks.filter(t => !ownNames.has(t.name.toUpperCase()))
+    const ownNames = new Set(shot.steps.map(t => t.name))
+    const missing = seq.steps.filter(t => !ownNames.has(t.name))
     if (missing.length === 0) return
     setState(prev => ({
       ...prev,
       shots: prev.shots.map(s => s.id !== shot.id ? s : {
         ...s,
-        tasks: [
-          ...s.tasks,
+        steps: [
+          ...s.steps,
           ...missing.map((t, i) => ({
             id: `t_${Math.random().toString(36).slice(2, 12)}`,
             name: t.name,
-            order: s.tasks.length + i,
-            type_tokens: [...(t.type_tokens || [])],
-            known_subtasks: [...(t.known_subtasks || [])],
+            order: s.steps.length + i,
+            step_tokens: [...(t.step_tokens || [])],
+            known_tasks: [...(t.known_tasks || [])],
             origin: 'auto' as const,
           })),
         ],
       }),
     }))
-  }, [res.kind === 'shot' ? res.entity.id : null, res.kind === 'shot' ? res.entity.inherit_tasks : null, res.kind === 'shot' ? res.seq?.tasks.length : null])   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [res.kind === 'shot' ? res.entity.id : null, res.kind === 'shot' ? res.entity.inherit_steps : null, res.kind === 'shot' ? res.seq?.steps.length : null])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const shim = toAssetShim(res)
   // Shot / sequence tasks a FLUX Work opens in Houdini (ADR 0090).
@@ -803,11 +791,11 @@ function TasksLanding({ res, setState, publishesByTask, onOpenTask, onOpenSubtas
 
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px' }}>
-      {res.entity.tasks.length === 0 && (
+      {res.entity.steps.length === 0 && (
         <div style={{ fontSize: 11, color: 'var(--ink-4)' }}>—</div>
       )}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' }}>
-        {[...res.entity.tasks].sort((a, b) => a.order - b.order).map(task => (
+        {[...res.entity.steps].sort((a, b) => a.order - b.order).map(task => (
           <TaskNode
             key={task.id}
             task={task}
@@ -815,12 +803,12 @@ function TasksLanding({ res, setState, publishesByTask, onOpenTask, onOpenSubtas
             publishCount={(publishesByTask[`${res.entity.id}|${task.id}`] || []).length}
             onOpenHeader={() => onOpenTask(task.id)}
             onOpenSubtask={(sub) => onOpenSubtask(task.id, sub)}
-            completion={shim.task_details?.[task.name]?.completion ?? 0}
+            completion={shim.step_details?.[task.name]?.completion ?? 0}
             subtaskCompletions={Object.fromEntries(
-              task.known_subtasks.map(s => [s, shim.task_details?.[`${task.name}|${s}`]?.completion ?? 0])
+              task.known_tasks.map(s => [s, shim.step_details?.[`${task.name}|${s}`]?.completion ?? 0])
             )}
             inherited={false}
-            houdiniWork={workRef && workRef.seq && HOUDINI_WORK_TASKS.has(task.name.toUpperCase()) ? workRef : null}
+            houdiniWork={workRef && workRef.seq && HOUDINI_WORK_TASKS.has(task.name) ? workRef : null}
           />
         ))}
         {/* The assembled USD of the asset (component / assembly), 2026-09-26. */}
@@ -922,7 +910,7 @@ function UsdAssembledNode({ name }: { name: string }) {
               {comp.files.length === 0 && <div style={{ ...line, ...dim }}>aucun département lié</div>}
               {comp.files.map(f => (
                 <div key={f.id} style={{ ...line, paddingLeft: 10 }} title={f.base}>
-                  <span style={{ width: 52, flexShrink: 0, color: 'var(--accent-hi)' }}>{f.department}</span>
+                  <span style={{ width: 52, flexShrink: 0, color: 'var(--accent-hi)' }}>{f.step}</span>
                   <span style={cut}>{f.label || f.base}</span>
                   <span style={{ ...dim, color: f.found ? 'var(--ink-4)' : 'var(--err)' }}>
                     {!f.found ? 'introuvable'
@@ -933,7 +921,7 @@ function UsdAssembledNode({ name }: { name: string }) {
               ))}
               {comp.proposed.length > 0 && (
                 <div style={{ ...line, paddingLeft: 10, color: 'var(--warn, var(--ink-3))' }}>
-                  <span style={cut}>{comp.proposed.length} publish(s) pas encore dans le component : {comp.proposed.map(p => p.department).join(', ')}</span>
+                  <span style={cut}>{comp.proposed.length} publish(s) pas encore dans le component : {comp.proposed.map(p => p.step).join(', ')}</span>
                 </div>
               )}
             </div>
@@ -981,7 +969,7 @@ function SeqRenderSceneNode({ seq }: { seq: string }) {
     if (!project || !seq) return
     try {
       const pr = await api.listPresets(project, true)
-      const p = pr.presets.find(x => x.id === RENDER_PRESET + seq.toUpperCase())
+      const p = pr.presets.find(x => x.id === RENDER_PRESET + seq)
       setFile(p?.file ?? null)
       setExists(!!p?.exists)
     } catch { setFile(null) }
@@ -998,7 +986,7 @@ function SeqRenderSceneNode({ seq }: { seq: string }) {
     setBusy(true)
     const id = toast.loading(exists ? `Ouverture de ${file} dans Houdini…` : `Création de la scène de rendu ${seq}…`)
     try {
-      const r = await api.launchPreset(project, RENDER_PRESET + seq.toUpperCase(), 'houdini')
+      const r = await api.launchPreset(project, RENDER_PRESET + seq, 'houdini')
       if (r.launched) toast.success(`Houdini lancé · ${r.scene.split(/[\/]/).pop()}`, { id, duration: 4000 })
       else toast.error('Houdini introuvable', { id, duration: 6000 })
     } catch (e) {
@@ -1037,7 +1025,7 @@ function SeqRenderSceneNode({ seq }: { seq: string }) {
 }
 
 // ── FLUX Work: the task's Houdini scene (ADR 0090) ─────────────────────────────
-const HOUDINI_WORK_TASKS = new Set(['CFX', 'FX', 'LIGHT', 'RENDER'])
+const HOUDINI_WORK_TASKS = new Set(['cfx', 'fx', 'light', 'render'])   // backend houdini_work.WORK_TASKS
 
 async function openHoudiniWork(project: string, ref: { seq: string; shot: string }, task: string) {
   const label = [ref.seq, ref.shot, task].filter(Boolean).join(' ')
@@ -1060,7 +1048,7 @@ const _miniBtn: React.CSSProperties = {
 
 // ── one task node ────────────────────────────────────────────────────────────
 function TaskNode({ task, asset, publishCount, onOpenHeader, onOpenSubtask, completion, subtaskCompletions, inherited, houdiniWork }: {
-  task:               ProductionTask
+  task:               ProductionStep
   asset:              Asset
   publishCount:       number
   onOpenHeader:       () => void
@@ -1081,7 +1069,7 @@ function TaskNode({ task, asset, publishCount, onOpenHeader, onOpenSubtask, comp
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const fav = useFavoriteBinding(asset, task, null)
   const color = taskColorFromName(task.name)
-  const hasSubs = task.known_subtasks.length > 0
+  const hasSubs = task.known_tasks.length > 0
   const floating = expanded && !!slot
   const isOpen = expanded
 
@@ -1142,7 +1130,7 @@ function TaskNode({ task, asset, publishCount, onOpenHeader, onOpenSubtask, comp
           </button>
         )}
         {houdiniWork && project && (
-          <button style={_menuItem} onClick={() => { setMenu(null); void openHoudiniWork(project, houdiniWork, task.name.toUpperCase()) }}>
+          <button style={_menuItem} onClick={() => { setMenu(null); void openHoudiniWork(project, houdiniWork, task.name) }}>
             <FolderOpen size={12} strokeWidth={1.75} color="var(--ink-3)" />
             Ouvrir le travail Houdini
           </button>
@@ -1217,7 +1205,7 @@ function TaskNode({ task, asset, publishCount, onOpenHeader, onOpenSubtask, comp
           gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
           gap: 8,
         }}>
-          {task.known_subtasks.map(sub => {
+          {task.known_tasks.map(sub => {
             const subDone = subtaskCompletions[sub] ?? 0
             const isHovered = hoveredSub === sub
             return (
@@ -1266,7 +1254,7 @@ function TaskNode({ task, asset, publishCount, onOpenHeader, onOpenSubtask, comp
 
 // ── task strip: thin bar on top of a task tab ───────────────────────────────
 function TaskStrip({ task, activeSub, publishCount, onOpenTask, onOpenSubtask, actions }: {
-  task:          ProductionTask
+  task:          ProductionStep
   asset:         Asset
   actions:       React.ReactNode
   activeSub:     string | null
@@ -1296,14 +1284,14 @@ function TaskStrip({ task, activeSub, publishCount, onOpenTask, onOpenSubtask, a
       {publishCount > 0 && (
         <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-3)', flexShrink: 0 }}>{publishCount}</span>
       )}
-      {task.known_subtasks.length > 0 && (
+      {task.known_tasks.length > 0 && (
         <>
           <span style={{ width: 1, alignSelf: 'stretch', background: 'var(--rule-2)', flexShrink: 0 }} />
           <div
             onWheel={e => { if (e.deltaY && !e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}
             className="chip-row" style={{ gap: 5, flex: 1 }}>
             {chip('Tout', activeSub === null, onOpenTask, 'La tâche entière')}
-            {task.known_subtasks.map(sub => chip(sub, sub === activeSub, () => onOpenSubtask(sub)))}
+            {task.known_tasks.map(sub => chip(sub, sub === activeSub, () => onOpenSubtask(sub)))}
           </div>
         </>
       )}
@@ -1326,36 +1314,36 @@ function refToKey(p: PinnedRef): string {
 
 function patchEntityTask(
   setState: (patch: (prev: ProductionState) => ProductionState) => void,
-  res: ResolvedEntity, taskId: string, patch: Partial<ProductionTask>,
+  res: ResolvedEntity, taskId: string, patch: Partial<ProductionStep>,
 ) {
   setState(prev => {
-    const mapTasks = (tasks: ProductionTask[]) => tasks.map(x => x.id === taskId ? { ...x, ...patch } : x)
+    const mapTasks = (tasks: ProductionStep[]) => tasks.map(x => x.id === taskId ? { ...x, ...patch } : x)
     if (res.kind === 'asset') {
-      return { ...prev, assets: prev.assets.map(a => a.id === res.entity.id ? { ...a, tasks: mapTasks(a.tasks) } : a) }
+      return { ...prev, assets: prev.assets.map(a => a.id === res.entity.id ? { ...a, steps: mapTasks(a.steps) } : a) }
     }
     if (res.kind === 'shot') {
-      return { ...prev, shots: prev.shots.map(s => s.id === res.entity.id ? { ...s, tasks: mapTasks(s.tasks) } : s) }
+      return { ...prev, shots: prev.shots.map(s => s.id === res.entity.id ? { ...s, steps: mapTasks(s.steps) } : s) }
     }
-    return { ...prev, sequences: prev.sequences.map(s => s.id === res.entity.id ? { ...s, tasks: mapTasks(s.tasks) } : s) }
+    return { ...prev, sequences: prev.sequences.map(s => s.id === res.entity.id ? { ...s, steps: mapTasks(s.steps) } : s) }
   })
 }
 
 function patchEntityDetail(
   setState: (patch: (prev: ProductionState) => ProductionState) => void,
-  res: ResolvedEntity, key: string, patch: Partial<ProductionTaskDetail>,
+  res: ResolvedEntity, key: string, patch: Partial<ProductionStepDetail>,
 ) {
   setState(prev => {
-    const merge = (details: Record<string, ProductionTaskDetail> | undefined) => ({
+    const merge = (details: Record<string, ProductionStepDetail> | undefined) => ({
       ...(details || {}),
       [key]: { ...(details?.[key] || {}), ...patch },
     })
     if (res.kind === 'asset') {
-      return { ...prev, assets: prev.assets.map(a => a.id === res.entity.id ? { ...a, task_details: merge(a.task_details) } : a) }
+      return { ...prev, assets: prev.assets.map(a => a.id === res.entity.id ? { ...a, step_details: merge(a.step_details) } : a) }
     }
     if (res.kind === 'shot') {
-      return { ...prev, shots: prev.shots.map(s => s.id === res.entity.id ? { ...s, task_details: merge(s.task_details) } : s) }
+      return { ...prev, shots: prev.shots.map(s => s.id === res.entity.id ? { ...s, step_details: merge(s.step_details) } : s) }
     }
-    return { ...prev, sequences: prev.sequences.map(s => s.id === res.entity.id ? { ...s, task_details: merge(s.task_details) } : s) }
+    return { ...prev, sequences: prev.sequences.map(s => s.id === res.entity.id ? { ...s, step_details: merge(s.step_details) } : s) }
   })
 }
 

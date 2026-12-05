@@ -1,4 +1,8 @@
-# asset_creator.py — create asset folder trees and register NAME tokens.
+# asset_creator.py — create asset folders (ADR 0097) and register name tokens.
+#
+#   assets/{type}/{name}/        asset root
+#   assets/{type}/{name}/usd/    the asset's USD (component, ADR 0018)
+# {step} / {task} / ... folders come from a declared task or a publish.
 
 from __future__ import annotations
 
@@ -6,131 +10,104 @@ from pathlib import Path
 
 from core.logger import get_logger
 from core.paths import ensure_dir
-from flux_naming.naming import format_token, validate_token
 from core.tokens_store import add_token, load_tokens, save_tokens
-from flux_naming.tokens import get_path_for_token
+from flux_naming import layout
+from flux_naming.constants import ASSETS_DIR, SHOTS_DIR
+from flux_naming.naming import format_token, validate_token
+from flux_naming.tokens import names_of_type, shot_key, type_of_name
 
 log = get_logger(__name__)
 
 
-# ── public API ────────────────────────────────────────────────────────────────
+def create_asset(project_path: Path, type_: str, asset_name: str) -> Path:
+    """Create assets/{type}/{name}/ (+ usd/) and register the name token.
 
-def create_asset(project_path: Path, class_token: str, asset_name: str) -> Path:
-    """Create an asset folder under the project and register its NAME token.
-
-    *class_token* : e.g. "CHAR", "PROPS", "ENV" — must exist in tokens.json CLASS section
-    *asset_name*  : raw name, formatted automatically (uppercase, clean chars)
-
-    Returns the asset root Path.
-    Raises ValueError for invalid tokens or missing class.
-    Raises FileExistsError if the asset already exists.
+    *type_* must be a type token of the project; *asset_name* is formatted (camelCase).
+    Returns the asset root. Raises ValueError (bad token, unknown type, name of another
+    type) or FileExistsError (asset already there).
     """
-    class_token = format_token(class_token)
-    err = validate_token(class_token)
-    if err:
-        raise ValueError(f"Invalid class token: {err}")
-
-    safe_name = format_token(asset_name)
-    err = validate_token(safe_name)
-    if err:
-        raise ValueError(f"Invalid asset name {asset_name!r}: {err}")
+    type_ = format_token(type_)
+    name = format_token(asset_name)
+    for label, value in (("type", type_), ("asset name", name)):
+        err = validate_token(value)
+        if err:
+            raise ValueError(f"Invalid {label} {value!r}: {err}")
 
     tokens = load_tokens(project_path)
-    class_rel = get_path_for_token(tokens, "CLASS", class_token)
-    if class_rel is None:
-        raise ValueError(f"Class token '{class_token}' not defined in tokens.json")
+    if type_ not in tokens.get("type", []):
+        raise ValueError(f"Type '{type_}' is not a type token of the project")
+    known = type_of_name(tokens, name)
+    if known is not None and known != type_:
+        raise ValueError(f"Asset '{name}' already exists with type '{known}'")
+    # Windows disks are case-insensitive: 'oldTree' and 'oldtree' would be one folder.
+    clash = next((n for n in tokens.get("name", {}) if n.lower() == name.lower() and n != name), None)
+    if clash:
+        raise ValueError(f"Asset '{name}' clashes with existing asset '{clash}' (case only)")
 
-    asset_rel = f"{class_rel}/{safe_name}"
-    asset_path = project_path / asset_rel
-
+    asset_path = layout.asset_root(project_path, type_, name)
     if asset_path.exists():
-        raise FileExistsError(f"Asset '{safe_name}' already exists at {asset_path}")
-
-    # Minimal structure only: create the asset root and register the NAME token.
-    # No work sub-folders (model/rig/groom/…) are pre-invented — the artist (or a
-    # publish/materialize) creates the ones actually needed, when needed.
-    ensure_dir(asset_path)
-
-    add_token(project_path, "NAME", safe_name, asset_rel)
+        raise FileExistsError(f"Asset '{name}' already exists at {asset_path}")
+    ensure_dir(layout.asset_usd_dir(project_path, type_, name))
+    add_token(project_path, "name", name, type_)
     log.info("Asset created: %s", asset_path)
     return asset_path
+
+
+def _subdirs(folder: Path) -> list[Path]:
+    try:
+        return [d for d in folder.iterdir() if d.is_dir() and not d.name.startswith(".")]
+    except OSError:
+        return []
 
 
 def heal_tokens_from_disk(project_path: Path) -> int:
     """Register on-disk assets / sequences / shots that have no token yet.
 
-    An asset folder can exist on disk (scaffolded by hand, or from before the token
-    store was populated) with no entry in tokens.json. Token-driven pickers — the
-    Publisher NAME composer, the importer dropdowns — read tokens.json, so those assets
-    never appear even though their folders are right there. This scans the static CLASS
-    folders and the shot tree and adds the missing NAME / SEQ / SHOT tokens, using the
-    exact value formats the creators write (NAME → "<class_rel>/<name>", SEQ →
-    "shot/<SEQ###>", SHOT → "shot/<SEQ###>/<SHOT###>").
-
-    Idempotent and non-destructive: only absent keys are added, existing tokens (a
-    user's real entries) are never overwritten. Returns the number of tokens added.
+    Scans assets/{type}/{name} and shots/[{ep}/]{seq}/{shot} (the episode level is read when
+    the project has ep tokens). Only folders whose names are valid token values are taken.
+    Idempotent and non-destructive: existing entries are never overwritten. Returns the
+    number of tokens added.
     """
     tokens = load_tokens(project_path)
-    name_map = tokens.setdefault("NAME", {})
-    seq_map = tokens.setdefault("SEQ", {})
-    shot_map = tokens.setdefault("SHOT", {})
+    names = tokens.setdefault("name", {})
+    seqs = tokens.setdefault("seq", {})
+    shots = tokens.setdefault("shot", {})
     added = 0
 
-    # NAME: each static CLASS folder holds one subfolder per asset.
-    for _cls, rel in tokens.get("CLASS", {}).items():
-        if not rel or "{" in rel:
+    for type_dir in _subdirs(project_path / ASSETS_DIR):
+        if type_dir.name not in tokens.get("type", []):
             continue
-        class_dir = project_path / rel
-        try:
-            subdirs = [d for d in class_dir.iterdir() if d.is_dir() and not d.name.startswith(".")]
-        except OSError:
-            continue
-        for d in subdirs:
-            if d.name not in name_map:
-                name_map[d.name] = f"{rel}/{d.name}".replace("\\", "/")
+        for d in _subdirs(type_dir):
+            if d.name not in names and validate_token(d.name) is None:
+                names[d.name] = type_dir.name
                 added += 1
 
-    # SEQ / SHOT: the shot tree convention is shot/<SEQ###>/<SHOT###> (seq_shot_creator).
-    shot_root = project_path / "shot"
-    try:
-        seq_dirs = [d for d in shot_root.iterdir() if d.is_dir() and d.name.upper().startswith("SEQ")]
-    except OSError:
-        seq_dirs = []
-    for sd in seq_dirs:
-        if sd.name not in seq_map:
-            seq_map[sd.name] = f"shot/{sd.name}"
+    shots_root = project_path / SHOTS_DIR
+    if tokens.get("ep"):
+        seq_dirs = [(ep_dir.name, s) for ep_dir in _subdirs(shots_root) for s in _subdirs(ep_dir)]
+    else:
+        seq_dirs = [(None, s) for s in _subdirs(shots_root)]
+    for ep, sd in seq_dirs:
+        if not sd.name.isdigit():
+            continue
+        if sd.name not in seqs:
+            seqs[sd.name] = ep
             added += 1
-        try:
-            shot_dirs = [d for d in sd.iterdir() if d.is_dir() and d.name.upper().startswith("SHOT")]
-        except OSError:
-            shot_dirs = []
-        for shd in shot_dirs:
-            key = f"{sd.name}/{shd.name}"
-            if key not in shot_map:
-                shot_map[key] = f"shot/{sd.name}/{shd.name}"
+        for shd in _subdirs(sd):
+            key = shot_key(sd.name, shd.name)
+            if shd.name.isdigit() and key not in shots:
+                shots[key] = {}
                 added += 1
 
     if added:
         save_tokens(project_path, tokens)
-        log.info("Token auto-heal: added %d missing NAME/SEQ/SHOT token(s) for %s", added, project_path)
+        log.info("Token auto-heal: added %d name/seq/shot token(s) for %s", added, project_path)
     return added
 
 
-def list_assets(project_path: Path, class_token: str | None = None) -> list[str]:
-    """Return sorted asset names.
-
-    If *class_token* is given, filter to that class only; otherwise list all NAME tokens.
-    """
+def list_assets(project_path: Path, type_: str | None = None) -> list[str]:
+    """Sorted asset names, of one type when *type_* is given."""
     tokens = load_tokens(project_path)
-    if class_token:
-        class_token = format_token(class_token)
-        class_rel = get_path_for_token(tokens, "CLASS", class_token)
-        if not class_rel:
-            return []
-        class_dir = project_path / class_rel
-        try:
-            return sorted(p.name for p in class_dir.iterdir() if p.is_dir())
-        except OSError:
-            return []
-    return sorted(tokens.get("NAME", {}).keys())
-
+    if type_:
+        return names_of_type(tokens, format_token(type_))
+    return sorted(tokens.get("name", {}))

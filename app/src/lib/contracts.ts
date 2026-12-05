@@ -22,14 +22,14 @@ export interface EntityRef {
 export interface Entity {
   ref: EntityRef
   id: string              // provider's own id, opaque
-  type: string | null     // "class:CHAR" for an asset, else null
+  type: string | null     // "type:char" for an asset, else null
   attributes: Record<string, unknown>
 }
 
 export interface Task {
   entity: EntityRef
   name: string
-  steps: string[]         // "step:GEO" ...
+  steps: string[]         // "step:geo" ...
   id: string
   order: number
   status: string | null   // "status:WIP" ...
@@ -44,7 +44,7 @@ export interface Version {
 
 export interface Location {
   ref: EntityRef
-  traits: Record<string, string>   // step, instance, format
+  traits: Record<string, string>   // step, task, variant, format
   path: string
   version: Version
 }
@@ -60,7 +60,7 @@ export interface PersonList { project: string; persons: Person[] }
 export interface VersionList { ref: EntityRef; traits: Record<string, string>; versions: Version[] }
 
 /** Traits of a location query. ``step`` is required by the routes. */
-export interface TraitsQuery { step: string; instance?: string; format?: string }
+export interface TraitsQuery { step: string; task?: string; variant?: string; format?: string }
 
 /** "domain:value" -> [domain, value]; a bare value gives ["", value]. */
 export function splitKey(key: string): [string, string] {

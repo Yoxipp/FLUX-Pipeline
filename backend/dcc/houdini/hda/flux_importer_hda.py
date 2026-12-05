@@ -58,8 +58,9 @@ except Exception as _offline_err:
             return False
     def _dead_menu(*a, **kw): return ["", "FLUX offline"]
     def _noop(*a, **kw): pass
-    for _n in ("menu_project","menu_class","menu_type","menu_name","menu_instance","menu_iter",
-               "menu_lib_item","menu_lib_version","menu_lib_class","menu_lib_seq"):
+    for _n in ("menu_project","menu_type","menu_name","menu_ep","menu_seq","menu_shot",
+               "menu_step","menu_task","menu_variant","menu_version",
+               "menu_lib_item","menu_lib_version","menu_lib_type","menu_lib_seq"):
         globals()[_n] = _dead_menu
     def resolve_path(node):
         if _try_reconnect():
@@ -67,7 +68,7 @@ except Exception as _offline_err:
             return
         node.parm("status_msg").set("FLUX offline : démarre le backend puis clique ↺ Resolve")
     move_to_local = use_hub = on_created = on_loaded = on_lib_filter = on_component_toggle = _noop
-    on_dept_change = _noop
+    on_dept_change = on_kind_change = _noop
 '''
 
 
@@ -115,7 +116,7 @@ def _get(path, _timeout=1.5, **params):
 
 # Resolve opens the USD in the backend (skeleton probe, component): the first pxr import
 # of the sidecar alone can exceed the menus' 1.5 s, and a timeout emptied the path
-# (live 2026-09-26: tokens CHAR / GEO / MARIE / null / LAST resolved to nothing).
+# (live 2026-09-26: a token import resolved to nothing).
 _RESOLVE_TIMEOUT = 20.0
 
 def _post(path, payload, _timeout=_RESOLVE_TIMEOUT):
@@ -177,59 +178,83 @@ def menu_project(node):
     projects = _cached("projects", lambda: _get("/dcc/houdini/importer/tokens").get("projects", []))
     return _flat(projects) if projects else ["", "no projects"]
 
-def menu_class(node):
-    keys = list(_tokens(node).get("CLASS", {}).keys())
-    return _flat(keys) if keys else ["", "no project"]
+# ADR 0097 entity: kind asset (type + name) or shot ([ep] + seq + shot), then
+# step / task / variant (folders on disk) / version (last or vNNN on disk).
+ENTITY_PARMS = ("type", "name", "ep", "seq", "shot", "step", "task", "variant")
+
+def _is_shot(node):
+    p = node.parm("flux_kind")
+    return p is not None and p.evalAsString() == "shot"
+
+def _entity(node):
+    """flux_<key> values of the kind shown; the other kind's slots are sent empty."""
+    hidden = ("type", "name") if _is_shot(node) else ("ep", "seq", "shot")
+    return {k: ("" if k in hidden else _pval(node, "flux_" + k)) for k in ENTITY_PARMS}
+
+def _entity_key(node):
+    return ":".join([_pval(node, "project")] + list(_entity(node).values()))
+
+def _or_empty(keys, empty="no project"):
+    return _flat(keys) if keys else ["", empty]
 
 def menu_type(node):
-    # Only the project's TYPE tokens (the legacy hardcoded list offered types the
-    # pipeline no longer has, e.g. SCULPT, FUR, WGHT).
-    keys = list(_tokens(node).get("TYPE", {}).keys())
-    return _flat(keys) if keys else ["", "no project"]
+    return _or_empty(list(_tokens(node).get("type") or []))
 
 def menu_name(node):
-    toks  = _tokens(node)
-    names = toks.get("NAME", {})
-    cls   = _pval(node, "flux_class").upper()
-    if cls and cls in toks.get("CLASS", {}):
-        prefix = toks["CLASS"][cls].rstrip("/")
-        filtered = sorted(k for k, v in names.items() if v.startswith(prefix))
-        if filtered: return _flat(filtered)
-    keys = sorted(names.keys())
-    return _flat(keys) if keys else ["", "no project"]
+    names = _tokens(node).get("name") or {}
+    typ = _pval(node, "flux_type")
+    return _or_empty(sorted(n for n, t in names.items() if not typ or t == typ))
 
-def menu_instance(node):
-    # Real instance folders on disk (e.g. "allbody") — the INSTANCE token map
-    # usually only holds "null", so ask the backend which instances exist.
+def menu_ep(node):
+    return ["", "(aucun)"] + _flat(list(_tokens(node).get("ep") or []))
+
+def menu_seq(node):
+    seqs = _tokens(node).get("seq") or {}
+    ep = _pval(node, "flux_ep")
+    return _or_empty(sorted(s for s, e in seqs.items() if not ep or (e or "") == ep))
+
+def menu_shot(node):
+    seq = _pval(node, "flux_seq")
+    keys = (_tokens(node).get("shot") or {}).keys()
+    return _or_empty(sorted(k.split("/", 1)[1] for k in keys if "/" in k and k.split("/", 1)[0] == seq))
+
+def menu_step(node):
+    return _or_empty(list(_tokens(node).get("step_shot" if _is_shot(node) else "step") or []))
+
+def menu_task(node):
+    tasks = (_tokens(node).get("tasks") or {}).get("shot" if _is_shot(node) else "asset") or {}
+    return _or_empty(tasks.get(_pval(node, "flux_step")) or [], "choisis un step")
+
+def menu_variant(node):
     project = _pval(node, "project")
     if not project:
-        return _flat(["null"])
-    cls  = _pval(node, "flux_class")
-    typ  = _pval(node, "flux_type")
-    name = _pval(node, "flux_name")
-    key  = f"instances:{project}:{cls}:{typ}:{name}"
-    r = _cached(key, lambda: _get(
-        "/dcc/houdini/importer/instances",
-        project=project, **{"class": cls}, type=typ, name=name,
-    ))
-    instances = r.get("instances") or ["null"]
-    return _flat(instances)
+        return _flat(["main"])
+    r = _cached("variants:" + _entity_key(node), lambda: _get(
+        "/dcc/houdini/importer/variants", project=project, **_entity(node)))
+    return _flat(r.get("variants") or ["main"])
 
-def menu_iter(node):
+def menu_version(node):
     project = _pval(node, "project")
-    if not project: return _flat(["LAST"])
-    cls  = _pval(node, "flux_class")
-    typ  = _pval(node, "flux_type")
-    name = _pval(node, "flux_name")
-    inst = _pval(node, "flux_instance")
-    key  = f"iters:{project}:{cls}:{typ}:{name}:{inst}"
-    r = _cached(key, lambda: _get(
-        "/dcc/houdini/importer/iters",
-        project=project,
-        **{"class": cls},
-        type=typ, name=name, instance=inst,
-    ))
-    return _flat(r.get("iters", ["LAST"]))
+    if not project:
+        return _flat(["last"])
+    r = _cached("versions:" + _entity_key(node), lambda: _get(
+        "/dcc/houdini/importer/versions", project=project, **_entity(node)))
+    return _flat(r.get("versions") or ["last"])
+
+def _sync_kind(node):
+    """A node created with a seq (Open in, path_to_tokens) shows the shot fields."""
+    p = node.parm("flux_kind")
+    if p is not None and _pval(node, "flux_seq") and p.evalAsString() != "shot":
+        p.set("shot")
+
+def on_kind_change(node):
+    """Asset <-> shot: steps differ, so step / task fall back to the first offered."""
+    for name, menu in (("flux_step", menu_step), ("flux_task", menu_task)):
+        p = node.parm(name)
+        offered = menu(node)[::2]
+        if p is not None and p.eval() not in offered:
+            p.set(offered[0] if offered else "")
+    resolve_path(node)
 
 
 def _library(node):
@@ -254,15 +279,15 @@ def _lib_filtered(node):
     if not kind:
         return items
     items = [i for i in items if i.get("kind") == kind]
-    if kind == "asset" and _pval(node, "lib_class"):
-        items = [i for i in items if i.get("class") == _pval(node, "lib_class")]
+    if kind == "asset" and _pval(node, "lib_type"):
+        items = [i for i in items if i.get("type") == _pval(node, "lib_type")]
     if kind == "shot" and _pval(node, "lib_seq"):
         items = [i for i in items if i.get("seq") == _pval(node, "lib_seq")]
     return items
 
-def menu_lib_class(node):
-    classes = sorted({i.get("class") for i in _library(node) if i.get("kind") == "asset" and i.get("class")})
-    return ["", "Toutes"] + _flat(classes)
+def menu_lib_type(node):
+    types = sorted({i.get("type") for i in _library(node) if i.get("kind") == "asset" and i.get("type")})
+    return ["", "Tous"] + _flat(types)
 
 def menu_lib_seq(node):
     seqs = sorted({i.get("seq") for i in _library(node) if i.get("kind") == "shot" and i.get("seq")})
@@ -290,11 +315,11 @@ def on_lib_filter(node):
 def menu_lib_version(node):
     key = _pval(node, "lib_item")
     it = next((i for i in _library(node) if i["key"] == key), None)
-    return _flat(it["versions"] if it else ["LAST"])
+    return _flat(it["versions"] if it else ["last"])
 
 def _sync_lib_filters(node):
-    """Type / Classe / Sequence follow the element (set by "Open in" or an old node).
-    An empty Classe / Sequence ("Toutes") already shows the element: left as is."""
+    """Kind / Type / Sequence follow the element (set by "Open in" or an old node).
+    An empty Type / Sequence ("Tous") already shows the element: left as is."""
     key = _pval(node, "lib_item")
     it = next((i for i in _library(node) if i["key"] == key), None)
     if it is None:
@@ -302,7 +327,7 @@ def _sync_lib_filters(node):
     p = node.parm("lib_kind")
     if p is not None and it.get("kind") and p.evalAsString() != it["kind"]:
         p.set(it["kind"])
-    for name, field in (("lib_class", "class"), ("lib_seq", "seq")):
+    for name, field in (("lib_type", "type"), ("lib_seq", "seq")):
         p = node.parm(name)
         if p is not None and p.eval() and p.eval() != it.get(field, ""):
             p.set(it.get(field, ""))
@@ -399,7 +424,7 @@ def _check(node, key, active, previous=None):
     # rig (one shader per geometry, one animation per rig), the backend decides.
     return _post("/usd/component/check", {
         "project": _pval(node, "project"), "name": key.split(":", 1)[1],
-        "version": _pval(node, "lib_version") or "LAST", "active": active,
+        "version": _pval(node, "lib_version") or "last", "active": active,
         "previous": previous})
 
 def _write_toggles(node, active):
@@ -679,18 +704,12 @@ def resolve_path(node):
         _sync_lib_filters(node)
         _apply(node, _get("/dcc/houdini/importer/library_resolve", _timeout=_RESOLVE_TIMEOUT,
                           project=project,
-                          key=_pval(node, "lib_item"), version=_pval(node, "lib_version") or "LAST"))
+                          key=_pval(node, "lib_item"), version=_pval(node, "lib_version") or "last"))
         return
-    r = _get(
+    _sync_kind(node)
+    _apply(node, _get(
         "/dcc/houdini/importer/resolve", _timeout=_RESOLVE_TIMEOUT,
-        project=project,
-        **{"class": _pval(node, "flux_class")},
-        type=_pval(node, "flux_type"),
-        name=_pval(node, "flux_name"),
-        instance=_pval(node, "flux_instance"),
-        iter=_pval(node, "flux_iter"),
-    )
-    _apply(node, r)
+        project=project, version=_pval(node, "flux_version") or "last", **_entity(node)))
 
 
 # ── move to local ─────────────────────────────────────────────────────────────
@@ -879,11 +898,26 @@ _src = hou.MenuParmTemplate(
 )
 _ptg.append(_src)
 
-_ptg.append(_only(_menu_str("flux_class",   "Class",     "CHAR", "menu_class",    "CLASS token (CHAR, PROPS, ENV…)"), "tokens"))
-_ptg.append(_only(_menu_str("flux_type",    "Type",      "GEO",  "menu_type",     "TYPE token of the project"), "tokens"))
-_ptg.append(_only(_menu_str("flux_name",    "Name",      "",     "menu_name",     "Asset NAME token (e.g. HERO_A)"), "tokens"))
-_ptg.append(_only(_menu_str("flux_instance","Instance",  "null", "menu_instance", "Instance variant (null, A, B…)"), "tokens"))
-_ptg.append(_only(_menu_str("flux_iter",    "Iteration", "LAST", "menu_iter",     "Version: LAST, v001, v002…"), "tokens"))
+_fk = hou.MenuParmTemplate(
+    "flux_kind", "Entite", ("asset", "shot"), menu_labels=("Asset", "Shot"), default_value=0,
+    script_callback="hou.phm().on_kind_change(kwargs[\\'node\\'])",
+    script_callback_language=_PY, help="Asset (type + name) or shot ([ep] + seq + shot)",
+)
+_ptg.append(_only(_fk, "tokens"))
+
+def _kind_only(t, kind):
+    t.setConditional(hou.parmCondType.HideWhen, "{{ source_mode != tokens }} {{ flux_kind != " + kind + " }}")
+    return t
+
+_ptg.append(_kind_only(_menu_str("flux_type", "Type", "", "menu_type", "Asset type (char, prop, set...)"), "asset"))
+_ptg.append(_kind_only(_menu_str("flux_name", "Name", "", "menu_name", "Asset name of that type"), "asset"))
+_ptg.append(_kind_only(_menu_str("flux_ep",   "Episode",  "", "menu_ep",   "Episode (empty when the project has none)"), "shot"))
+_ptg.append(_kind_only(_menu_str("flux_seq",  "Sequence", "", "menu_seq",  "Sequence number (010)"), "shot"))
+_ptg.append(_kind_only(_menu_str("flux_shot", "Shot",     "", "menu_shot", "Shot number of the sequence (0010)"), "shot"))
+_ptg.append(_only(_menu_str("flux_step",    "Step",    "",     "menu_step",    "Step of the entity (modeling, anim...)"), "tokens"))
+_ptg.append(_only(_menu_str("flux_task",    "Task",    "",     "menu_task",    "Task of the step"), "tokens"))
+_ptg.append(_only(_menu_str("flux_variant", "Variant", "main", "menu_variant", "Variant folder on disk (main first)"), "tokens"))
+_ptg.append(_only(_menu_str("flux_version", "Version", "last", "menu_version", "last follows new publishes, vNNN is frozen"), "tokens"))
 
 _lib_cb = "hou.phm().on_lib_filter(kwargs[\'node\'])"
 _kind = hou.MenuParmTemplate(
@@ -893,7 +927,7 @@ _kind = hou.MenuParmTemplate(
     help="What to import from the USD library",
 )
 _ptg.append(_only(_kind, "library"))
-_cls = _menu_str("lib_class", "Classe", "", "menu_lib_class", "CLASS token of the asset (empty = all)")
+_cls = _menu_str("lib_type", "Type", "", "menu_lib_type", "Asset type (empty = all)")
 _cls.setScriptCallback(_lib_cb)
 _cls.setConditional(hou.parmCondType.HideWhen, "{{ source_mode != library }} {{ lib_kind != asset }}")
 _ptg.append(_cls)
@@ -902,7 +936,7 @@ _seq.setScriptCallback(_lib_cb)
 _seq.setConditional(hou.parmCondType.HideWhen, "{{ source_mode != library }} {{ lib_kind != shot }}")
 _ptg.append(_seq)
 _ptg.append(_only(_menu_str("lib_item",    "Element",   "",     "menu_lib_item",    "Asset, decor or shot of the USD library"), "library"))
-_ptg.append(_only(_menu_str("lib_version", "Version",   "LAST", "menu_lib_version", "LAST follows new publishes, vNNN is frozen"), "library"))
+_ptg.append(_only(_menu_str("lib_version", "Version",   "last", "menu_lib_version", "last follows new publishes, vNNN is frozen"), "library"))
 
 _fp = hou.StringParmTemplate(
     "free_path", "Fichier", 1, default_value=("",),

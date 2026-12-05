@@ -160,7 +160,7 @@ suggestion?}` (apercu dans l'editeur, ne lance aucun node) ; `GET /nodes/templat
   fichier : tous les `!` sont "ajoutes".
 * W_SHIPPED_CHANGED : l'unlock garde `shipped_hash` dans `state.json`, compare au flow livre courant.
 * **Params du catalogue** (2026-10-23) : `port(..., choices=(..), wirable=True, tokens=None)`, serialises
-  `"choices": [..] | null`, `"wirable": bool`, `"tokens": "CLASS" | null` (section de tokens du projet proposee en menu par
+  `"choices": [..] | null`, `"wirable": bool`, `"tokens": "type" | null` (section de tokens du projet proposee en menu par
   l'editeur). Un lien vers un param `wirable=False` (constante, ex. `data.path.value`) = E_LINK_INVALID ; une valeur saisie
   hors de `choices` (texte non templatise, comparaison exacte) = E_PARAM_INVALID (remplace le controle propre a Value.type).
 * **Dispatcher (ADR 0067)** : famille `dispatcher` (`nodes/dispatcher.py` : Submit, JobStatus, WaitJob, CancelJob,
@@ -174,7 +174,7 @@ suggestion?}` (apercu dans l'editeur, ne lance aucun node) ; `GET /nodes/templat
   meme nom de son core. Tout port FLUX doit avoir `doc_fr` et `doc_en` (`test_nodes_doc.PortsDoc`) : c'est le tooltip.
   Un param promu (relie) arrive dans `inputs`, pas dans `params` : les nodes recents lisent `{**params, **inputs}`
   (`action._values`). `data.token_path` reproduit la resolution de dossier de `resolve_publish_path` sans toucher
-  publish_core (layout plat : `level: last` = fichier `<base>_LAST.<ext>`, pas de dossier LAST).
+  publish_core (ADR 0097 : `level: last` = fichier `last/<base>_last.<ext>`).
 
 ## Evenements et flows actifs (P5, 01 §9)
 

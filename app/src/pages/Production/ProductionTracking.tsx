@@ -7,7 +7,7 @@ import { CalendarClock, Check, ChevronDown, ChevronRight, ImagePlus, Search, Set
 import { toast } from 'sonner'
 import { api } from '../../api/client'
 import { useSettings } from '../../hooks/useSettings'
-import type { ProductionDependency, ProductionPublish, ProductionState, ProductionTask, ProductionThumbnail } from '../../types'
+import type { ProductionDependency, ProductionPublish, ProductionState, ProductionStep, ProductionThumbnail } from '../../types'
 import type { Selection } from './Production'
 import { blockers, dependencyLabel, effectiveCasting, effectiveTasks, ensureTrackingTask, assigneeIncludes, taskAssignedTo, trackingTaskStatus, trackingDepartments, trackingLocked } from './tracking'
 import type { TrackingEntity } from './tracking'
@@ -36,7 +36,7 @@ interface Props {
   setState: (patch: (prev: ProductionState) => ProductionState) => void
   selection: Selection
   setSelection: (s: Selection) => void
-  onOpenDetail: (selection: Selection, task: ProductionTask, subtask?: string, version?: string) => void
+  onOpenDetail: (selection: Selection, task: ProductionStep, subtask?: string, version?: string) => void
   publishesByTask: Record<string, ProductionPublish[]>
   onEdit: () => void
   onNew: (kind?: CreateKind) => void
@@ -106,7 +106,7 @@ export function ProductionTracking({ project, mode, state, setState, selection, 
       if (filter.kind === 'seq') {
         if ('seq_id' in e ? e.seq_id !== filter.id : !state.shots.some(sh => sh.seq_id === filter.id && effectiveCasting(state, sh).some(l => l.id === e.id))) return false
       }
-      const parent = 'seq_id' in e ? state.sequences.find(s => s.id === e.seq_id)?.name ?? '' : e.class
+      const parent = 'seq_id' in e ? state.sequences.find(s => s.id === e.seq_id)?.name ?? '' : e.type
       const related = 'seq_id' in e ? effectiveCasting(state, e).map(l => state.assets.find(a => a.id === l.id)?.name ?? l.ref).join(' ') : ''
       return `${parent} ${e.name} ${'label' in e ? e.label ?? '' : ''} ${related}`.toLowerCase().includes(search)
     }).sort((a, b) => {
@@ -118,9 +118,9 @@ export function ProductionTracking({ project, mode, state, setState, selection, 
     mine: e => effectiveTasks(state, e).some(task => taskAssignedTo(e, task, username)),
     deadline: e => entityDeadline('seq_id' in e ? state.sequences.find(s => s.id === e.seq_id)?.name ?? '' : '', e.name, calendar.items),
   } : null
-  const groups = productionRowGroups(state, entities, mode, departments, sort, mode === 'shot' && filter.kind === 'all' && !query && !onlyEntityId ? state.sequences : [], personal, profile.compare('class'))
+  const groups = productionRowGroups(state, entities, mode, departments, sort, mode === 'shot' && filter.kind === 'all' && !query && !onlyEntityId ? state.sequences : [], personal, profile.compare('type'))
   const toggleGroup = (id: string) => setCollapsed(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })
-  const assetGroupLabel = (cls: string) => profile.plural('class', cls)
+  const assetGroupLabel = (cls: string) => profile.plural('type', cls)
   const visibleTargets: TaskActionTarget[] = groups.filter(group => !collapsed.has(group.id)).flatMap(group => group.entities.flatMap(entity =>
     departments.flatMap((dep, columnOrder) => trackingCellTasks(state, entity, dep, filter.kind === 'mine', username).map(task => ({
       entity, task, departmentId: dep.id, columnOrder, statuses: dep.statuses, status: trackingTaskStatus(entity, task, dep),
@@ -149,7 +149,7 @@ export function ProductionTracking({ project, mode, state, setState, selection, 
   const selectedTargets = [...new Map(visibleTargets.filter(target => selectedKeys.has(taskSelectionKey(target))).map(target => [taskSelectionKey(target), target])).values()]
   const columnCount = departments.length + (mode === 'shot' ? 3 : 2)
   const selectEntity = (entity: TrackingEntity): Selection => ({ kind: 'seq_id' in entity ? 'shot' : 'asset', id: entity.id })
-  const openCell = (entity: TrackingEntity, task: ProductionTask) => {
+  const openCell = (entity: TrackingEntity, task: ProductionStep) => {
     setState(prev => ensureTrackingTask(prev, entity.id, task))
     onOpenDetail(selectEntity(entity), task)
   }
@@ -186,8 +186,8 @@ export function ProductionTracking({ project, mode, state, setState, selection, 
           {mode === 'asset' && <>
             <tr className="tracking-sequence-gap" aria-hidden><td colSpan={columnCount} /></tr>
             <tr className="tracking-sequence-heading"><td colSpan={columnCount}><div className="tracking-sequence-bar">
-              <button aria-label={`${collapsed.has(group.id) ? t('prod.table.expand') : t('prod.table.collapse')} ${assetGroupLabel(group.assetClass ?? '')}`} aria-expanded={!collapsed.has(group.id)} onClick={() => toggleGroup(group.id)}>{collapsed.has(group.id) ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
-              <strong className="tracking-asset-class">{assetGroupLabel(group.assetClass ?? '')}</strong>
+              <button aria-label={`${collapsed.has(group.id) ? t('prod.table.expand') : t('prod.table.collapse')} ${assetGroupLabel(group.assetType ?? '')}`} aria-expanded={!collapsed.has(group.id)} onClick={() => toggleGroup(group.id)}>{collapsed.has(group.id) ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
+              <strong className="tracking-asset-class">{assetGroupLabel(group.assetType ?? '')}</strong>
               <span className="tracking-sequence-count">{group.entities.length} {t('prod.assetGroup.count')}</span>
             </div></td></tr>
           </>}
@@ -217,7 +217,7 @@ export function ProductionTracking({ project, mode, state, setState, selection, 
               <Thumbnail key={`${project}:${entity.id}`} project={project} entity={entity} locked={trackingLocked(state, entity)} onChange={thumbnail => patchThumbnail(entity.id, thumbnail)}
                 previewMenu={isShot ? { sources: previewSources(previewCandidates(state, entity)), current: previewSource, onPick: setPreviewSource, title: t('prod.preview.source'), hint: t('prod.preview.sourceHint') } : undefined} />
               <div className="tracking-name">
-                {!isShot && <span className="tracking-parent">{entity.class}</span>}
+                {!isShot && <span className="tracking-parent">{entity.type}</span>}
                 <EntityContextMenu project={project} state={state} entity={entity} setState={setState} setSelection={setSelection} onEdit={onEdit} publishesByTask={publishesByTask} onOpenVersion={(task, version) => onOpenDetail(selectEntity(entity), task, undefined, version)} />
                 {isShot && <div className="tracking-label-row">{entity.label && <span className="tracking-label" title={entity.label}>{entity.label}</span>}<ShotDeadlineBadge state={state} shot={entity} calendar={calendar} /></div>}
               </div>
@@ -234,7 +234,7 @@ export function ProductionTracking({ project, mode, state, setState, selection, 
                 else if (visible.length === 1) setTaskSelection(prev => selectProductionTask(prev, visibleTargets, taskSelectionKey({ entity, task: visible[0] }), additive, event.shiftKey))
               }}><div className="tracking-task-badges">{visible.map(task => {
                 const status = trackingTaskStatus(entity, task, dep)
-                const editable = !trackingLocked(state, entity) || entity.tasks.some(own => own.name.toUpperCase() === task.name.toUpperCase())
+                const editable = !trackingLocked(state, entity) || entity.steps.some(own => own.name === task.name)
                 const taskKey = taskSelectionKey({ entity, task })
                 const taskSelected = selectedKeys.has(taskKey)
                 return <div key={task.name} className="tracking-task-slot" data-task-selected={taskSelected || undefined}
@@ -260,7 +260,7 @@ export function ProductionTracking({ project, mode, state, setState, selection, 
             })}
           </tr>
           {expanded && subRows.map(row => {
-            const editable = !trackingLocked(state, entity) || entity.tasks.some(own => own.name.toUpperCase() === row.task.name.toUpperCase())
+            const editable = !trackingLocked(state, entity) || entity.steps.some(own => own.name === row.task.name)
             return <tr key={`${entity.id}|${row.task.name}|${row.subtask}`} className="tracking-subtask-row">
               <td className="tracking-identity"><div className="tracking-subtask-name"><span className="tracking-muted">{row.task.name}</span><span>{row.subtask}</span></div></td>
               <td className="tracking-relations" />
@@ -269,7 +269,7 @@ export function ProductionTracking({ project, mode, state, setState, selection, 
                   <TaskStatusBadge project={project} state={state} setState={setState} entity={entity} task={row.task} subtask={row.subtask}
                     statuses={dep.statuses} tooltipScale={0.9 * zoom}
                     onClick={editable ? () => { setState(prev => ensureTrackingTask(prev, entity.id, row.task)); onOpenDetail(selectEntity(entity), row.task, row.subtask) } : undefined} />
-                  <div className="tracking-task-artist">{assigneeIncludes(entity.task_details?.[`${row.task.name.toUpperCase()}|${row.subtask.toUpperCase()}`]?.assignee, username) && <UserRound size={12} className="tracking-assigned-user" aria-label="Cette sous-tâche vous est assignée" />}</div>
+                  <div className="tracking-task-artist">{assigneeIncludes(entity.step_details?.[`${row.task.name}|${row.subtask}`]?.assignee, username) && <UserRound size={12} className="tracking-assigned-user" aria-label="Cette sous-tâche vous est assignée" />}</div>
                 </div></div>}</td>)}
             </tr>
           })}
@@ -284,14 +284,14 @@ export function ProductionTracking({ project, mode, state, setState, selection, 
 
 /** Retake B3: one row per subtask (known subtasks + reviewed ones), under the column of its task. */
 function subtaskRows(state: ProductionState, entity: TrackingEntity, departments: ReturnType<typeof trackingDepartments>, mine: boolean, username: string) {
-  const rows: Array<{ task: ProductionTask; subtask: string; departmentId: string }> = []
+  const rows: Array<{ task: ProductionStep; subtask: string; departmentId: string }> = []
   for (const dep of departments) for (const task of trackingCellTasks(state, entity, dep, mine, username)) {
-    const prefix = `${task.name.toUpperCase()}|`
-    const fromDetails = Object.keys(entity.task_details ?? {}).filter(k => k.toUpperCase().startsWith(prefix)).map(k => k.slice(prefix.length))
+    const prefix = `${task.name}|`
+    const fromDetails = Object.keys(entity.step_details ?? {}).filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length))
     const seen = new Set<string>()
-    for (const sub of [...task.known_subtasks, ...fromDetails]) {
-      if (!sub || seen.has(sub.toUpperCase())) continue
-      seen.add(sub.toUpperCase())
+    for (const sub of [...task.known_tasks, ...fromDetails]) {
+      if (!sub || seen.has(sub)) continue
+      seen.add(sub)
       rows.push({ task, subtask: sub, departmentId: dep.id })
     }
   }
@@ -349,9 +349,9 @@ export function DependencySettings({ state, entity, onChange }: { state: Product
   const targetEntity = targets.find(e => e.id === target)
   return <fieldset disabled={trackingLocked(state, entity)} className="tracking-dependency-editor" aria-label="Relations de production">
     <strong>Dépendances de {entity.name}</strong>
-    {(entity.dependencies ?? []).map((d, i) => <span key={`${d.entity_id}:${d.task}:${i}`}>{dependencyLabel(state, d)}<button aria-label={`Retirer ${dependencyLabel(state, d)}`} onClick={() => onChange((entity.dependencies ?? []).filter((_, n) => n !== i))}><X size={12} /></button></span>)}
+    {(entity.dependencies ?? []).map((d, i) => <span key={`${d.entity_id}:${d.step}:${i}`}>{dependencyLabel(state, d)}<button aria-label={`Retirer ${dependencyLabel(state, d)}`} onClick={() => onChange((entity.dependencies ?? []).filter((_, n) => n !== i))}><X size={12} /></button></span>)}
     <select aria-label="Entité requise" value={target} onChange={e => { setTarget(e.target.value); setTask('') }}><option value="">Choisir un asset ou shot</option>{targets.map(e => <option key={e.id} value={e.id}>{dependencyLabel(state, { entity_id: e.id })}</option>)}</select>
     <select aria-label="Tâche requise" value={task} onChange={e => setTask(e.target.value)}><option value="">Toutes les tâches</option>{targetEntity && effectiveTasks(state, targetEntity).map(t => <option key={t.id}>{t.name}</option>)}</select>
-    <button disabled={!target} onClick={() => { if (!(entity.dependencies ?? []).some(d => d.entity_id === target && (d.task ?? '') === task)) onChange([...(entity.dependencies ?? []), { entity_id: target, ...(task ? { task } : {}) }]); setTarget(''); setTask('') }}>Ajouter</button>
+    <button disabled={!target} onClick={() => { if (!(entity.dependencies ?? []).some(d => d.entity_id === target && (d.step ?? '') === task)) onChange([...(entity.dependencies ?? []), { entity_id: target, ...(task ? { task } : {}) }]); setTarget(''); setTask('') }}>Ajouter</button>
   </fieldset>
 }

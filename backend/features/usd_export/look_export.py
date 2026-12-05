@@ -2,9 +2,9 @@
 #
 # The DCC exports its materials to a throwaway USD (mayaUSDExport, Houdini USD ROP);
 # this module reads that file with pxr and rewrites it into the FLUX shape:
-#   /<NAME>                      over (the model layer gives the type)
-#   /<NAME>/mtl/<Material>       the UsdShade materials, copied as-is
-#   /<NAME>/geo/render/<mesh>    over + MaterialBindingAPI -> ../../mtl/<Material>
+#   /<name>                      over (the model layer gives the type)
+#   /<name>/mtl/<Material>       the UsdShade materials, copied as-is
+#   /<name>/geo/render/<mesh>    over + MaterialBindingAPI -> ../../mtl/<Material>
 # No geometry is ever defined in a look layer: it composes over the model layer of the
 # same asset (component_auto sublayers rig > look > model).
 #
@@ -142,7 +142,7 @@ def _retarget_textures(layer: Sdf.Layer, source_dir: Path, dest_dir: Path,
 # One Solaris export holds every material plus a variantSet whose variants only change
 # the material assignments (variant block of Assign Material LOPs). FLUX splits it in
 # the same publish: <base>_mtl (all the materials, no binding) and <base>_assign
-# (over /<NAME> + variantSet "assign", one variant per assignment, bindings only).
+# (over /<name> + variantSet "assign", one variant per assignment, bindings only).
 
 # Children of a FLUX asset root (ADR 0019 layout): a path under one keeps its tail.
 _ASSET_SCOPES = frozenset({"geo", "groom", "skel", "anims", "mtl"})
@@ -166,12 +166,12 @@ def _direct_material(prim: Usd.Prim) -> Sdf.Path | None:
 def _binding_map(stage: Usd.Stage, token: str | None = None,
                  asset_prims: list[str] | None = None,
                  notes: list[str] | None = None) -> dict[str, Sdf.Path]:
-    """{prim path relative to /<NAME>: bound material} of an export.
+    """{prim path relative to /<name>: bound material} of an export.
 
     * Every prim that binds a material itself counts, typeless "over" prims included:
       a Solaris look exported after a Layer Break holds no geometry, only the Assign
       Material opinions on the paths of the scene (2026-09-26, UTAH feathers).
-    * Where it lands under /<NAME>:
+    * Where it lands under /<name>:
       1. an asset root, whatever its name (named like the asset, or holding geo / groom /
          mtl like FLUX Import puts it), keeps the rest of its path (geo/render/transform1,
          groom/..., a group stays a group);
@@ -210,7 +210,7 @@ def _collect_bindings(stage: Usd.Stage) -> tuple[dict[Sdf.Path, Sdf.Path], set[S
 def _place_bindings(found: dict[Sdf.Path, Sdf.Path], gprims: set[Sdf.Path],
                     token: str | None, asset_prims: list[str] | None,
                     notes: list[str] | None) -> dict[str, Sdf.Path]:
-    """{path under /<NAME>: material} for the bindings *found* (rules: _binding_map)."""
+    """{path under /<name>: material} for the bindings *found* (rules: _binding_map)."""
 
     def _asset_root(path: Sdf.Path) -> bool:
         # The asset root under any name: named like the asset (/UTAH, /Utah), or laid out
@@ -285,18 +285,17 @@ def _place_bindings(found: dict[Sdf.Path, Sdf.Path], gprims: set[Sdf.Path],
 
 
 def asset_prim_paths(project_path: str | Path, name: str) -> list[str] | None:
-    """Prim paths below the root of the asset's published USD (component LAST), or None
+    """Prim paths below the root of the asset's published USD (component last/), or None
     when the asset has no component yet (then the look keeps the naming rule).
 
     Defined prims only: an older look's binding on a missing mesh is a typeless "over"
     in the component, and listing it fed the dead path back into every later look
     (live UTAH 2026-09-26: skin bound on geo/render/Mesh, the mesh is transform1)."""
     try:
-        from features.usd_assembler.component_auto import COMPONENT_EXT, component_dir
+        from features.usd_assembler.component_auto import component_last
 
-        parent = component_dir(project_path, name)
-        last = parent / f"{name}_LAST{COMPONENT_EXT}" if parent is not None else None
-        if last is None or not last.is_file():
+        last = component_last(project_path, name)
+        if last is None:
             return None
         stage = Usd.Stage.Open(str(last).replace("\\", "/"), Usd.Stage.LoadAll)
         root = stage.GetDefaultPrim() if stage else None
@@ -586,7 +585,7 @@ def _author_assign_look(flats: list, selection: str, dest: Path, base: str, toke
 
 def assign_info(path: str | Path, _depth: int = 0) -> dict:
     """{"variants": [...], "default": v} of a look publish with assign variants (its root
-    layer, or a LAST pointer / layer that sublayers it); {} otherwise."""
+    layer, or a last/ pointer layer that sublayers it); {} otherwise."""
     try:
         layer = Sdf.Layer.FindOrOpen(str(path).replace("\\", "/"))
     except Exception:                                  # unreadable file: no variants
@@ -624,7 +623,7 @@ def author_look_layer(source: str | Path, dest_dir: str | Path, base: str, *,
 
     Writes ``<base>_look.<fmt>`` (materials + bindings, no geometry) and the root
     ``<base>.<fmt>`` that sublayers it, exactly like the light export does for
-    model / skel. *root_name* is the NAME token (the prim root, ADR 0019).
+    model / skel. *root_name* is the name token (the prim root, ADR 0019).
 
     Returns {"look": Path, "root": Path, "materials": int, "bindings": int,
     "textures": int, "warnings": [...]}. Raises ValueError when the export carries no
@@ -668,11 +667,11 @@ def author_look_layer(source: str | Path, dest_dir: str | Path, base: str, *,
     look_layer = _new_layer(look_p, fmt)
     look_stage = Usd.Stage.Open(look_layer)
     _define_scopes(look_stage, mtl_root)
-    # Defining /<NAME>/mtl also defines its ancestors: keep the root an "over", the
+    # Defining /<name>/mtl also defines its ancestors: keep the root an "over", the
     # model layer owns its type (SkelRoot / Xform).
     look_layer.GetPrimAtPath(root_path).specifier = Sdf.SpecifierOver
 
-    # 1. materials, copied whole (shaders, node graphs, connections) under /<NAME>/mtl.
+    # 1. materials, copied whole (shaders, node graphs, connections) under /<name>/mtl.
     moved: dict[Sdf.Path, Sdf.Path] = {}
     for mat in materials:
         leaf = sanitize_token(mat.GetName())
@@ -685,7 +684,7 @@ def author_look_layer(source: str | Path, dest_dir: str | Path, base: str, *,
             continue
         moved[mat.GetPath()] = target
     # Sdf.CopySpec keeps connection targets verbatim: a shader connection still names
-    # the pre-copy path (/Looks/x/shader), so move them by prefix to /<NAME>/mtl/x/...
+    # the pre-copy path (/Looks/x/shader), so move them by prefix to /<name>/mtl/x/...
     for old, new in moved.items():
         _relink_connections(look_layer, old, new)
     look_layer.Save()
@@ -777,15 +776,15 @@ def publish_look_asset(source: str | Path, project_path: str | Path, *,
                        variant_prim: str | None = None) -> dict:
     """Publish the look department of an asset from a DCC export (ADR 0019 A1b).
 
-    Same layout as ``publish_light_asset``: an immutable ``<base>_vNNN/`` folder holding
-    the root + look layer, a ``<base>_LAST.<fmt>`` pointer beside it, then the asset
-    (component) is regenerated from its departments.
+    Same layout as ``publish_light_asset``: *dest_dir* is the {variant} folder, an
+    immutable ``vNNN/`` folder holds the root + look layers, ``last/<base>_last.<fmt>``
+    points at it, then the asset (component) is regenerated from its departments.
     """
     from flux_naming.naming import format_version
     from features.publisher import last_pointer as lp
     from features.publisher.publish_core import ensure_dir
     from features.publisher.publish_layout import (
-        discard_rendered_version, reserve_version, sequence_folder,
+        discard_rendered_version, reserve_layered_version, sequence_folder,
     )
 
     from .departments import contribution
@@ -794,12 +793,12 @@ def publish_look_asset(source: str | Path, project_path: str | Path, *,
     if contrib is None or contrib["kind"] != "asset" or contrib["department"] != "look":
         raise ValueError(
             f"{base_name} n'est pas un publish de look : le departement look se publie "
-            "avec la task SHADING d'un asset")
+            "avec le step shading d'un asset")
 
     parent = Path(dest_dir)
     ensure_dir(parent)
     ext = f".{fmt.lstrip('.')}"
-    ver = reserve_version(parent, base_name, ext)
+    ver = reserve_layered_version(parent, base_name)
     folder = sequence_folder(parent, base_name, ver)
     try:
         authored = author_look_layer(source, folder, base_name,

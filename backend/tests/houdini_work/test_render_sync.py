@@ -20,7 +20,7 @@ from routers import houdini_work
 
 def _production(**ranges) -> dict:
     data = {"sequences": [], "shots": [], "assets": []}
-    seq = store.add_sequence(data, "SEQ010")
+    seq = store.add_sequence(data, "seq010")
     for name, rng in ranges.items():
         shot = store.add_shot(data, seq["id"], name)
         if rng:
@@ -29,61 +29,61 @@ def _production(**ranges) -> dict:
 
 
 def _blocks(**ranges) -> list[dict]:
-    return [{"block": "SHOT%03d" % (i + 1), "shot": name, "range": list(rng) if rng else None}
+    return [{"block": "shot%03d" % (i + 1), "shot": name, "range": list(rng) if rng else None}
             for i, (name, rng) in enumerate(ranges.items())]
 
 
 class Plan(unittest.TestCase):
     def test_houdini_edit_is_pushed_timeline_edit_is_pulled(self) -> None:
-        base = _blocks(SH010=(1001, 1040), SH020=(1001, 1050))
-        scene = _blocks(SH010=(1001, 1099), SH020=(1001, 1050))
-        prod = _production(SH010=(1001, 1040), SH020=(1001, 1077))
-        got = rsync.plan(scene, base, prod, "SEQ010")
-        self.assertEqual(got["push"], [{"block": "SHOT001", "shot": "SH010", "range": [1001, 1099]}])
-        self.assertEqual(got["pull"], [{"block": "SHOT002", "shot": "SH020", "range": [1001, 1077]}])
+        base = _blocks(sh010=(1001, 1040), sh020=(1001, 1050))
+        scene = _blocks(sh010=(1001, 1099), sh020=(1001, 1050))
+        prod = _production(sh010=(1001, 1040), sh020=(1001, 1077))
+        got = rsync.plan(scene, base, prod, "seq010")
+        self.assertEqual(got["push"], [{"block": "shot001", "shot": "sh010", "range": [1001, 1099]}])
+        self.assertEqual(got["pull"], [{"block": "shot002", "shot": "sh020", "range": [1001, 1077]}])
         self.assertEqual((got["conflicts"], got["create"], got["missing"]), ([], [], []))
 
     def test_both_sides_changed_is_a_conflict(self) -> None:
-        got = rsync.plan(_blocks(SH010=(1001, 1099)), _blocks(SH010=(1001, 1040)),
-                         _production(SH010=(1001, 1077)), "SEQ010")
-        self.assertEqual(got["conflicts"], [{"block": "SHOT001", "shot": "SH010",
+        got = rsync.plan(_blocks(sh010=(1001, 1099)), _blocks(sh010=(1001, 1040)),
+                         _production(sh010=(1001, 1077)), "seq010")
+        self.assertEqual(got["conflicts"], [{"block": "shot001", "shot": "sh010",
                                              "houdini": [1001, 1099], "flux": [1001, 1077]}])
-        same = rsync.plan(_blocks(SH010=(1001, 1077)), _blocks(SH010=(1001, 1040)),
-                          _production(SH010=(1001, 1077)), "SEQ010")
+        same = rsync.plan(_blocks(sh010=(1001, 1077)), _blocks(sh010=(1001, 1040)),
+                          _production(sh010=(1001, 1077)), "seq010")
         self.assertEqual(same["conflicts"] + same["push"] + same["pull"], [])
 
     def test_new_shots_both_ways(self) -> None:
-        got = rsync.plan(_blocks(SH010=(1001, 1040), SH060=(1001, 1012)), _blocks(SH010=(1001, 1040)),
-                         _production(SH010=(1001, 1040), SH050=(1001, 1033)), "SEQ010")
-        self.assertEqual(got["create"], [{"block": "SHOT002", "shot": "SH060", "range": [1001, 1012]}])
-        self.assertEqual(got["missing"], [{"shot": "SH050", "range": [1001, 1033]}])
+        got = rsync.plan(_blocks(sh010=(1001, 1040), sh060=(1001, 1012)), _blocks(sh010=(1001, 1040)),
+                         _production(sh010=(1001, 1040), sh050=(1001, 1033)), "seq010")
+        self.assertEqual(got["create"], [{"block": "shot002", "shot": "sh060", "range": [1001, 1012]}])
+        self.assertEqual(got["missing"], [{"shot": "sh050", "range": [1001, 1033]}])
 
     def test_unresolved_block_never_pushes_and_no_base_means_flux_wins(self) -> None:
-        unresolved = rsync.plan(_blocks(SH010=(1, 0)), _blocks(SH010=(1001, 1040)),
-                                _production(SH010=(1001, 1040)), "SEQ010")
+        unresolved = rsync.plan(_blocks(sh010=(1, 0)), _blocks(sh010=(1001, 1040)),
+                                _production(sh010=(1001, 1040)), "seq010")
         self.assertEqual(unresolved["push"] + unresolved["conflicts"], [])
-        old_version = rsync.plan(_blocks(SH010=(1001, 1099)), None, _production(SH010=(1001, 1040)), "SEQ010")
-        self.assertEqual(old_version["pull"], [{"block": "SHOT001", "shot": "SH010", "range": [1001, 1040]}])
+        old_version = rsync.plan(_blocks(sh010=(1001, 1099)), None, _production(sh010=(1001, 1040)), "seq010")
+        self.assertEqual(old_version["pull"], [{"block": "shot001", "shot": "sh010", "range": [1001, 1040]}])
         self.assertEqual(old_version["push"], [])
 
 
 class Apply(unittest.TestCase):
     def test_push_and_create_respect_locks(self) -> None:
-        prod = _production(SH010=(1001, 1040), SH020=(1001, 1050))
+        prod = _production(sh010=(1001, 1040), sh020=(1001, 1050))
         seq_id = prod["sequences"][0]["id"]
-        store.find_shot(prod, seq_id, "SH020")["locked"] = {"by": "tom", "at": "x"}
-        done = rsync.apply(prod, "SEQ010", [{"shot": "SH010", "range": [1001, 1099]},
-                                            {"shot": "SH020", "range": [1001, 1111]}],
-                           [{"shot": "sh060", "range": [1001, 1012]}, {"shot": "SH070", "range": [5, 1]}])
-        self.assertEqual(done, {"updated": ["SH010"], "created": ["SH060"], "locked": ["SH020"]})
-        self.assertEqual(store.find_shot(prod, seq_id, "SH020")["frame_end"], 1050)
-        created = store.find_shot(prod, seq_id, "SH060")
+        store.find_shot(prod, seq_id, "sh020")["locked"] = {"by": "tom", "at": "x"}
+        done = rsync.apply(prod, "seq010", [{"shot": "sh010", "range": [1001, 1099]},
+                                            {"shot": "sh020", "range": [1001, 1111]}],
+                           [{"shot": "sh060", "range": [1001, 1012]}, {"shot": "sh070", "range": [5, 1]}])
+        self.assertEqual(done, {"updated": ["sh010"], "created": ["sh060"], "locked": ["sh020"]})
+        self.assertEqual(store.find_shot(prod, seq_id, "sh020")["frame_end"], 1050)
+        created = store.find_shot(prod, seq_id, "sh060")
         self.assertEqual((created["frame_start"], created["frame_end"], created["origin"]), (1001, 1012, "houdini"))
-        self.assertIsNone(store.find_shot(prod, seq_id, "SH070"))
+        self.assertIsNone(store.find_shot(prod, seq_id, "sh070"))
 
     def test_unknown_sequence_is_refused(self) -> None:
         with self.assertRaises(ValueError):
-            rsync.apply(_production(), "SEQ999", [], [])
+            rsync.apply(_production(), "seq999", [], [])
 
 
 class Routes(unittest.TestCase):
@@ -93,39 +93,39 @@ class Routes(unittest.TestCase):
         self.project = Path(self._tmp.name) / "PROJ"
         self.project.mkdir()
         mock.patch("core.paths.get_project_path", return_value=self.project).start()
-        self.prod = _production(SH010=(1001, 1040), SH020=(1001, 1050))
+        self.prod = _production(sh010=(1001, 1040), sh020=(1001, 1050))
         mock.patch("features.production.production_store.load_production",
                    side_effect=lambda project: self.prod).start()
         self.addCleanup(mock.patch.stopall)
         app = FastAPI()
         app.include_router(houdini_work.router, prefix="/dcc/houdini/work")
         self.client = TestClient(app)
-        self.ref = {"project": "PROJ", "seq": "SEQ010", "shot": "", "task": "RENDER"}
+        self.ref = {"project": "PROJ", "seq": "seq010", "shot": "", "task": "render"}
 
     def test_plan_reads_the_blocks_of_the_base_version(self) -> None:
-        folder = ws.work_dir(self.project, "SEQ010", "", "RENDER")
+        folder = ws.work_dir(self.project, "seq010", "", "render")
         r = ws.reserve_version(folder, author="adam", host="PC1", template=True)
         Path(r["hip"]).write_bytes(b"x")
-        ws.commit_version(folder, "w000", render_blocks=_blocks(SH010=(1001, 1040), SH020=(1001, 1050)))
+        ws.commit_version(folder, "w000", render_blocks=_blocks(sh010=(1001, 1040), sh020=(1001, 1050)))
         got = self.client.post("/dcc/houdini/work/render-sync/plan",
                                json={**self.ref, "base_version": "w000",
-                                     "blocks": _blocks(SH010=(1001, 1090), SH020=(1001, 1050))}).json()
-        self.assertEqual([p["shot"] for p in got["push"]], ["SH010"])
+                                     "blocks": _blocks(sh010=(1001, 1090), sh020=(1001, 1050))}).json()
+        self.assertEqual([p["shot"] for p in got["push"]], ["sh010"])
 
     def test_apply_goes_through_the_production_save(self) -> None:
         saved = []
 
         async def fake_put(project, payload):
             saved.append(payload.production)
-            return {"success": True, "shot_stages": ["SEQ010_SH010 v002"]}
+            return {"success": True, "shot_stages": ["seq010_SH010 v002"]}
         with mock.patch("routers.production.put_production", side_effect=fake_put):
             got = self.client.post("/dcc/houdini/work/render-sync/apply",
-                                   json={**self.ref, "push": [{"shot": "SH010", "range": [1001, 1090]}],
-                                         "create": [{"shot": "SH030", "range": [1001, 1020]}]}).json()
-        self.assertEqual((got["updated"], got["created"]), (["SH010"], ["SH030"]))
-        self.assertEqual(got["shot_stages"], ["SEQ010_SH010 v002"])
+                                   json={**self.ref, "push": [{"shot": "sh010", "range": [1001, 1090]}],
+                                         "create": [{"shot": "sh030", "range": [1001, 1020]}]}).json()
+        self.assertEqual((got["updated"], got["created"]), (["sh010"], ["sh030"]))
+        self.assertEqual(got["shot_stages"], ["seq010_SH010 v002"])
         self.assertEqual(len(saved), 1)
-        self.assertEqual(rsync.production_ranges(saved[0], "SEQ010")["SH030"], (1001, 1020))
+        self.assertEqual(rsync.production_ranges(saved[0], "seq010")["sh030"], (1001, 1020))
 
 
 if __name__ == "__main__":

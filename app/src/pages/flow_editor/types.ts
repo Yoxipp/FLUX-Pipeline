@@ -33,7 +33,7 @@ export interface PortSpec {
   wiredFrom?: string      // "<node label>.<port>" when the input is linked
   choices?: unknown[]     // allowed values (menu, catalogue order)
   wirable?: boolean       // false = constant param: never a port, edited in Params only
-  tokens?:  string        // project token section offered in a menu (CLASS, NAME, SEQ...)
+  tokens?:  string        // project token section offered in a menu (type, name, seq...)
   choiceLabels?: Record<string, { fr: string; en: string }>   // readable menu entries (R1)
   reserved?: string[]     // choices listed but disabled (instance mode farm, V2)
   default?: unknown       // registry default (tooltip, R1)
@@ -250,7 +250,7 @@ export interface CatalogPort {
   default:  unknown
   choices?: unknown[] | null   // allowed values of a choice param, in menu order
   wirable?: boolean            // absent (old catalogue) = true; false = constant, no link
-  tokens?:  string | null      // project token section ("CLASS", "NAME", "SEQ"...) offered in a menu
+  tokens?:  string | null      // project token section ("type", "name", "seq"...) offered in a menu
   choice_labels?: Record<string, { fr: string; en: string }> | null   // R1: readable menu entries
   reserved?: string[] | null   // R1: choices shown disabled
   when?: { param: string; in: unknown[] } | null   // R1: shown only for these values of a param

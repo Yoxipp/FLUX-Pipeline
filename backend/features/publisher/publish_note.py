@@ -8,30 +8,50 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
-from flux_naming.naming import get_base_name
+from flux_naming.naming import get_base_name, is_version_label, parse_version, split_extension
 from features.publisher.modif_log import read_logs
 
-_VERSION_DIR = re.compile(r"^(?P<base>.+)_(?P<ver>v\d{3,})$")
-_VERSION_IN_NAME = re.compile(r"_(v\d{3,})(?=\.|$)")
+_SIDE_SUFFIXES = (".flux.json", ".link")
+
+
+def _is_version_dir(name: str) -> bool:
+    return parse_version(name) is not None
 
 
 def _base_and_version(target: Path) -> tuple[str, str | None]:
-    """(base, "vNNN" | None) of a published file or version folder. None = LAST."""
-    m = _VERSION_DIR.match(target.name) if target.is_dir() else None
-    if m:
-        return m.group("base"), m.group("ver")
-    parent = _VERSION_DIR.match(target.parent.name)
-    if parent and target.name.startswith(parent.group("base")):
-        return parent.group("base"), parent.group("ver")      # a file of a version folder
+    """(base, "vNNN" | None) of a published file or version folder. None = LAST (ADR 0097).
+
+    vNNN/ folder -> base of the files inside; last/<base>_last.ext[.link|.flux.json] -> (base, None);
+    vNNN/<base>_vNNN.ext or a frame of vNNN/ -> (base, "vNNN").
+    """
+    if target.is_dir():
+        if _is_version_dir(target.name):
+            for p in sorted(target.iterdir()):
+                if p.is_file():
+                    return _base_and_version(p)[0], target.name
+            return "", target.name
+        return "", None
     name = target.name
-    for suffix in (".flux.json", ".link"):
+    for suffix in _SIDE_SUFFIXES:
         if name.endswith(suffix):
             name = name[: -len(suffix)]
-    ver = _VERSION_IN_NAME.search(name)
-    return get_base_name(name.split(".", 1)[0] if "." in name else name), (ver.group(1) if ver else None)
+    stem, _ext = split_extension(name)
+    stem = stem.split(".", 1)[0]          # frame number of a sequence (x_v003.1001.exr)
+    last_slot = stem.rsplit("_", 1)[-1]
+    version = last_slot if is_version_label(last_slot) and parse_version(last_slot) else None
+    if version is None and _is_version_dir(target.parent.name):
+        version = target.parent.name
+    return get_base_name(stem), version
+
+
+def _log_folder(target: Path) -> Path:
+    """The {variant} folder holding modif_logs.json for a file / folder under it."""
+    folder = target if target.is_dir() else target.parent
+    if _is_version_dir(folder.name) or folder.name == "last":
+        return folder.parent
+    return folder
 
 
 def publish_notes(project_path: str | Path, rel_path: str) -> dict:
@@ -75,7 +95,7 @@ def file_log(project_path: str | Path, rel_path: str) -> dict:
     project = Path(project_path)
     target = project / str(rel_path).replace("\\", "/")
     base, version = _base_and_version(target)
-    own_folder = target if target.is_dir() else target.parent
+    own_folder = _log_folder(target)
 
     matched: list[dict] = []
     for folder in (own_folder, own_folder.parent, own_folder.parent.parent):

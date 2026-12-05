@@ -139,14 +139,9 @@ function hasRange(shot: Pick<Shot, 'frame_start' | 'frame_end'>): boolean {
   return typeof shot.frame_start === 'number' && typeof shot.frame_end === 'number' && shot.frame_end >= shot.frame_start
 }
 
-function parseNum(name: string, prefix: 'SEQ' | 'SHOT'): number {
-  const m = name.toUpperCase().match(new RegExp(`^${prefix}(\\d+)`))
-  return m ? Number(m[1]) : Number.NaN
-}
-
-// Digits as written in the name: SEQ001 (old projects) and SEQ0010 both keep their own width.
-function numDigits(name: string, prefix: 'SEQ' | 'SHOT'): string {
-  return name.toUpperCase().match(new RegExp(`^${prefix}(\\d+)`))?.[1] ?? name
+// Seq / shot names are bare numbers ("010", "0020", ADR 0097): NaN for anything else.
+function parseNum(name: string): number {
+  return /^\d+$/.test(name) ? Number(name) : Number.NaN
 }
 
 function useLocalNumber(key: string, def: number, clampMin: number, clampMax: number): [number, (n: number) => void] {
@@ -229,9 +224,9 @@ export function ProductionShot({ state, setState, selection, setSelection, onEnt
     id: shot.id,
     seq: state.sequences.find(s => s.id === shot.seq_id)?.name ?? '',
     shot: shot.name,
-    tasks: previewCandidates(state, shot).map(c => c.token),
+    steps: previewCandidates(state, shot).map(c => c.token),
   })).filter(q => q.seq), [state])
-  const previewKey = JSON.stringify(previewQuery.map(q => [q.id, q.seq, q.shot, q.tasks]))
+  const previewKey = JSON.stringify(previewQuery.map(q => [q.id, q.seq, q.shot, q.steps]))
   const [refreshTick, setRefreshTick] = useState(0)
   useEffect(() => {
     const h = () => setRefreshTick(t => t + 1)
@@ -243,7 +238,7 @@ export function ProductionShot({ state, setState, selection, setSelection, onEnt
     let alive = true
     if (!project || previewQuery.length === 0) { setPreviews({}); return }
     setPreviewsLoading(true)
-    api.getShotPreviews(project, previewQuery.map(({ seq, shot, tasks }) => ({ seq, shot, tasks })))
+    api.getShotPreviews(project, previewQuery.map(({ seq, shot, steps }) => ({ seq, shot, steps })))
       .then(r => {
         if (!alive) return
         const map: Record<string, PreviewMedia[]> = {}
@@ -266,13 +261,13 @@ export function ProductionShot({ state, setState, selection, setSelection, onEnt
     const m = pickShotMedia(state, shot, previews, source, origin)
     const label = `${seq?.name ?? ''} ${shot.name}`
     if (!m) { void openInKeyframe(project || '', []); return }
-    void openInKeyframe(project || '', [{ path: m.abs_path, label: `${label} · ${m.label} · ${m.version || 'LAST'}` }], { title: label, fallbackPath: m.abs_path })
+    void openInKeyframe(project || '', [{ path: m.abs_path, label: `${label} · ${m.label} · ${m.version || 'last'}` }], { title: label, fallbackPath: m.abs_path })
   }
   const keyframeSeq = (seqId: string) => {
     const seq = state.sequences.find(s => s.id === seqId)
     const clips = buildMontage(state, previews, source, fps, stableFrames, seqId, origin).filter(c => c.media)
     if (clips.length === 0) { void openInKeyframe(project || '', []); return }
-    void openInKeyframe(project || '', clips.map(c => ({ path: c.media!.abs_path, label: `${c.seq} ${c.shot} · ${c.media!.label} · ${c.media!.version || 'LAST'}` })),
+    void openInKeyframe(project || '', clips.map(c => ({ path: c.media!.abs_path, label: `${c.seq} ${c.shot} · ${c.media!.label} · ${c.media!.version || 'last'}` })),
       { title: seq?.name ?? 'Montage', siblings: false, fallbackPath: clips[0].media!.abs_path })
   }
   const widthOf = (frames: number) => Math.max(3, Math.round(frames * pxPerFrame))
@@ -628,8 +623,8 @@ export function ProductionShot({ state, setState, selection, setSelection, onEnt
                 }}>Timeline</div>
                 <div style={{ display: 'flex', padding: '0 10px' }}>
                   {sequences.map((seq, i) => {
-                    const num = parseNum(seq.name, 'SEQ')
-                    const label = Number.isNaN(num) ? seq.name : numDigits(seq.name, 'SEQ')
+                    const num = parseNum(seq.name)
+                    const label = Number.isNaN(num) ? seq.name : seq.name
                     // Frames of the edit before this sequence: the ruler runs over the whole edit.
                     const f0 = seqFrames.slice(0, i).reduce((acc, n) => acc + n, 0)
                     const shots = shotsBySeq.get(seq.id) ?? []
@@ -904,8 +899,8 @@ function SeqClip({ seq, width, height, active, onClick, onContextMenu, onDragSta
   onDrop:      React.DragEventHandler
   shotCount:   number
 }) {
-  const num = parseNum(seq.name, 'SEQ')
-  const numStr = Number.isNaN(num) ? seq.name : numDigits(seq.name, 'SEQ')
+  const num = parseNum(seq.name)
+  const numStr = Number.isNaN(num) ? seq.name : seq.name
   const seqColor = effectiveSeqColor(seq)
 
   return (
@@ -943,11 +938,11 @@ function ShotClip({ shot, frames, fps, onResizeDown, width, height, active, play
   onDrop:      React.DragEventHandler
   seqColor:    string
 }) {
-  const num = parseNum(shot.name, 'SHOT')
-  const numStr = Number.isNaN(num) ? shot.name : numDigits(shot.name, 'SHOT')
+  const num = parseNum(shot.name)
+  const numStr = Number.isNaN(num) ? shot.name : shot.name
   // Shots that override (don't inherit tasks or assets from the parent seq)
   // get a distinct fill — accent hue instead of the seq-derived color.
-  const override = !shot.inherit_tasks || !shot.inherit_assets
+  const override = !shot.inherit_steps || !shot.inherit_assets
   const base = shotColorFromSeqColor(seqColor)
   const range = hasRange(shot) ? `${shot.frame_start}-${shot.frame_end}` : 'sans plage, defaut'
   return (

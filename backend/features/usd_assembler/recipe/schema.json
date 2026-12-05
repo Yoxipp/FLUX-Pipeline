@@ -13,7 +13,7 @@
       "required": ["kind"],
       "properties": {
         "kind": {
-          "description": "What USD entity this recipe builds, and the USD Kind it is stamped with. USD model hierarchy: assembly > group > component > subcomponent. A model root (assembly/component) is referenceable and versioned as a whole; a group is pure organisation and is never referenced on its own.\n- component (USD kind=component): a single LEAF asset, whatever it is: a CHAR, a rock, a single car wheel, one prop, one env piece. Payload geometry + variant sets (lod/look/purpose). Cannot nest other models. v2 layered publishes stack per-asset slots over the geometry base (see $defs.layerKind).\n- assembly (USD kind=assembly): an AGGREGATE that references several components/sub-assemblies as ONE reusable, versioned unit: all the parts of a car (body + 4 wheels + doors), all the elements of a forest, or a crowd of many characters. Use only when the group is reused as a block; independent hero CHARs go straight into the shot as components, not wrapped in an assembly.\n- shot (USD kind=group): NOT a model. A container that REFERENCES (never copies) one assembly (the set) + components (the CHARs) and only authors their placement (xform) + per-dept overrides. The CHAR lives in the shot as a reference to its published CHAR_hero.usda, so on disk the shot stays a tiny file; USD composes shot + CHAR + set into ONE stage at open time, but they remain separate .usd files. Department layers stack strong->weak (lighting > fx > anim > layout); placement is authored in the weakest layer (layout).\n- sequence (USD kind=group): NOT a model. Groups shots and carries the shared base light rig every shot inherits and can override.",
+          "description": "What USD entity this recipe builds, and the USD Kind it is stamped with. USD model hierarchy: assembly > group > component > subcomponent. A model root (assembly/component) is referenceable and versioned as a whole; a group is pure organisation and is never referenced on its own.\n- component (USD kind=component): a single LEAF asset, whatever it is: a char, a rock, a single car wheel, one prop, one env piece. Payload geometry + variant sets (lod/look/purpose). Cannot nest other models. v2 layered publishes stack per-asset slots over the geometry base (see $defs.layerKind).\n- assembly (USD kind=assembly): an AGGREGATE that references several components/sub-assemblies as ONE reusable, versioned unit: all the parts of a car (body + 4 wheels + doors), all the elements of a forest, or a crowd of many characters. Use only when the group is reused as a block; independent hero chars go straight into the shot as components, not wrapped in an assembly.\n- shot (USD kind=group): NOT a model. A container that REFERENCES (never copies) one assembly (the set) + components (the chars) and only authors their placement (xform) + per-dept overrides. The char lives in the shot as a reference to its published demo_char_hero_component_last.usda, so on disk the shot stays a tiny file; USD composes shot + char + set into ONE stage at open time, but they remain separate .usd files. Department layers stack strong->weak (lighting > fx > anim > layout); placement is authored in the weakest layer (layout).\n- sequence (USD kind=group): NOT a model. Groups shots and carries the shared base light rig every shot inherits and can override.",
           "enum": ["component", "assembly", "shot", "sequence"]
         },
         "name": { "type": "string", "minLength": 1 },
@@ -28,13 +28,13 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["slot", "asset", "task"],
+            "required": ["slot", "asset", "step"],
             "properties": {
               "slot": { "$ref": "#/$defs/layerKind" },
               "asset": { "type": "string", "minLength": 1 },
+              "step": { "type": "string", "minLength": 1 },
               "task": { "type": "string", "minLength": 1 },
-              "instance": { "type": "string", "minLength": 1 },
-              "variante": { "type": "string", "minLength": 1 },
+              "variant": { "type": "string", "minLength": 1 },
               "layer": { "$ref": "#/$defs/layerKind" },
               "version": { "$ref": "#/$defs/layerVersion" },
               "follow_last": { "type": "boolean" }
@@ -61,7 +61,7 @@
       "uniqueItems": true
     },
     "components": {
-      "description": "Components (USD kind=component) REFERENCED and PLACED as instances inside a shot: a CHAR, a rock, a standalone prop, each with its own xform. The shot points at the published component USD (e.g. CHAR_hero.usda) and only authors placement + per-dept overrides, never a copy of the geometry. These go directly in the shot (not wrapped in an assembly) so every one can be animated/placed per shot.",
+      "description": "Components (USD kind=component) REFERENCED and PLACED as instances inside a shot: a char, a rock, a standalone prop, each with its own xform. The shot points at the published component USD (e.g. demo_char_hero_component_last.usda) and only authors placement + per-dept overrides, never a copy of the geometry. These go directly in the shot (not wrapped in an assembly) so every one can be animated/placed per shot.",
       "type": "array",
       "items": {
         "type": "object",

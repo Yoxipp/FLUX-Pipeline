@@ -37,10 +37,7 @@ async function openInHoudini(project: string, rel: string, name: string) {
   const id = toast.loading(`Import de ${name} dans Houdini…`)
   try {
     const tok = await api.getFluxTokensFromPath(project, rel)
-    const res = await api.createFluxImporterNode({
-      project, flux_class: tok.CLASS, flux_type: tok.TYPE, flux_name: tok.NAME,
-      flux_instance: tok.INSTANCE, flux_iter: 'LAST', rel_path: rel,
-    })
+    const res = await api.createFluxImporterNode({ project, ...tok, version: tok.version || 'last', rel_path: rel })
     if (res.result?.mode === 'replaced') toast.success(`${name} : path mis à jour sur le node sélectionné`, { id })
     else if (res.result?.resolved_path) toast.success(`${name} importé dans Houdini`, { id })
     else toast.warning(`Node créé mais fichier non résolu pour ${name} : clique Resolve dans le node`, { id })
@@ -125,7 +122,7 @@ export function OpenInMenu({ project, relPath, label = 'Ouvrir dans', compact = 
         label: `Houdini LOP : ${LOP_MODES[m]}`, run: () => void openInHoudiniLop(project, relPath, name, m),
       }))
     : []
-  if (USD_EXTS.has(ext) && lt && !lt.legacy) {
+  if (USD_EXTS.has(ext) && lt) {
     for (const t of lt.targets) {
       const what = t.primary ? t.label : 'couche seule'
       if (houdini) targets.push({ label: `Houdini : ${what}`, run: () => void openInHoudini(project, t.rel_path, name) })
@@ -162,7 +159,6 @@ export function OpenInMenu({ project, relPath, label = 'Ouvrir dans', compact = 
           padding: 4, borderRadius: 7, border: '1px solid var(--rule-2)', background: 'var(--paper)',
           boxShadow: 'var(--shadow-md)', fontFamily: 'var(--sans)',
         }}>
-          {lt?.message && <div style={{ padding: '4px 8px', fontSize: 10.5, color: 'var(--ink-4)' }}>{lt.message}</div>}
           {loading && <div style={{ padding: '6px 8px', fontSize: 11, color: 'var(--ink-4)' }}>Lecture…</div>}
           {!loading && targets.length === 0 && (
             <div style={{ padding: '6px 8px', fontSize: 11, color: 'var(--ink-4)', lineHeight: 1.45 }}>

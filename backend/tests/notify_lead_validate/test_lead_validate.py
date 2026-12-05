@@ -11,9 +11,9 @@ from features.notify import dm_actions, store
 
 
 def _production() -> dict:
-    return {"sequences": [{"id": "q_1", "name": "sq010"}],
-            "shots": [{"id": "s_1", "seq_id": "q_1", "name": "sh010",
-                       "task_details": {"ANIM": {"assignee": "LEA", "status": "WFA"}}}],
+    return {"sequences": [{"id": "q_1", "name": "010"}],
+            "shots": [{"id": "s_1", "seq_id": "q_1", "name": "0010",
+                       "step_details": {"anim": {"assignee": "LEA", "status": "WFA"}}}],
             "assets": []}
 
 
@@ -37,7 +37,7 @@ class LeadValidateTests(unittest.TestCase):
         return dm_actions.handle("PROJ", "111", dm_actions.make_id(op, "PROJ", "s_1", "ANIM"), values)
 
     def _saved(self) -> dict:
-        return copy.deepcopy(self.save.call_args.args[1]["shots"][0]["task_details"]["ANIM"])
+        return copy.deepcopy(self.save.call_args.args[1]["shots"][0]["step_details"]["anim"])
 
     def test_junior_and_artist_cannot_validate_nor_refuse(self):
         for role in ("junior", "artist", None):

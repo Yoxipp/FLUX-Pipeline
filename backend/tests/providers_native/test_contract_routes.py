@@ -1,7 +1,7 @@
 # Bricks milestone 1, step 6: GET /entities and /locations serve the injected providers.
 #
-# Data: the bricks_baseline temp project (asset UTAH with a light USD GEO publish, SQ010 /
-# SH010). One test swaps the provider through dependency_overrides, as the registry promises.
+# Data: the bricks_baseline temp project (asset char/utah with a geo .usda publish,
+# 010 / 0010). One test swaps the provider through dependency_overrides, as the registry promises.
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def _app() -> FastAPI:
 
 class _Routes(unittest.TestCase):
     def setUp(self) -> None:
-        self.env = BaselineProject()
+        self.env = BaselineProject(usd=False)
         self.env.start()
         self.addCleanup(self.env.stop)
         self.app = _app()
@@ -40,37 +40,37 @@ class EntitiesRoutes(_Routes):
     def test_list_assets(self) -> None:
         body = self.get(f"/entities/{PROJECT}", kind="asset")
         self.assertEqual(body["kind"], "entity:asset")
-        self.assertEqual([(e["ref"]["name"], e["type"]) for e in body["entities"]], [("UTAH", "class:CHAR")])
+        self.assertEqual([(e["ref"]["name"], e["type"]) for e in body["entities"]], [("utah", "type:char")])
 
     def test_list_all_and_by_parent(self) -> None:
         kinds = {e["ref"]["kind"] for e in self.get(f"/entities/{PROJECT}")["entities"]}
         self.assertEqual(kinds, {"entity:asset", "entity:sequence", "entity:shot"})
-        shots = self.get(f"/entities/{PROJECT}", kind="shot", parent="SQ010")["entities"]
-        self.assertEqual([s["ref"]["name"] for s in shots], ["SH010"])
-        self.assertEqual(shots[0]["ref"]["parent"]["name"], "SQ010")
+        shots = self.get(f"/entities/{PROJECT}", kind="shot", parent="010")["entities"]
+        self.assertEqual([s["ref"]["name"] for s in shots], ["0010"])
+        self.assertEqual(shots[0]["ref"]["parent"]["name"], "010")
 
     def test_get_entity(self) -> None:
-        body = self.get(f"/entities/{PROJECT}/asset/UTAH")
-        self.assertEqual(body["ref"], {"project": PROJECT, "kind": "entity:asset", "name": "UTAH",
+        body = self.get(f"/entities/{PROJECT}/asset/utah")
+        self.assertEqual(body["ref"], {"project": PROJECT, "kind": "entity:asset", "name": "utah",
                                        "parent": None})
-        self.get(f"/entities/{PROJECT}/asset/NOBODY", status=404)
+        self.get(f"/entities/{PROJECT}/asset/nobody", status=404)
 
     def test_shot_needs_parent(self) -> None:
-        self.get(f"/entities/{PROJECT}/shot/SH010", status=400)
-        self.assertEqual(self.get(f"/entities/{PROJECT}/shot/SH010", parent="SQ010")["ref"]["name"], "SH010")
+        self.get(f"/entities/{PROJECT}/shot/0010", status=400)
+        self.assertEqual(self.get(f"/entities/{PROJECT}/shot/0010", parent="010")["ref"]["name"], "0010")
 
     def test_tasks(self) -> None:
-        body = self.get(f"/entities/{PROJECT}/asset/UTAH/tasks")
+        body = self.get(f"/entities/{PROJECT}/asset/utah/tasks")
         self.assertEqual([(t["name"], t["steps"]) for t in body["tasks"]],
-                         [("MODEL", ["step:GEO"]), ("RIG", ["step:RIG"])])
-        self.get(f"/entities/{PROJECT}/asset/NOBODY/tasks", status=404)
+                         [("model", ["step:geo"]), ("rig", ["step:rig"])])
+        self.get(f"/entities/{PROJECT}/asset/nobody/tasks", status=404)
 
     def test_project_tasks(self) -> None:
         body = self.get(f"/entities/{PROJECT}/tasks", kind="asset")
         self.assertEqual(body["kind"], "entity:asset")
         self.assertEqual([(t["entity"]["name"], t["name"]) for t in body["tasks"]],
-                         [("UTAH", "MODEL"), ("UTAH", "RIG")])
-        self.assertEqual(self.get(f"/entities/{PROJECT}/tasks", assignee="NOBODY")["tasks"], [])
+                         [("utah", "model"), ("utah", "rig")])
+        self.assertEqual(self.get(f"/entities/{PROJECT}/tasks", assignee="nobody")["tasks"], [])
         self.get(f"/entities/{PROJECT}/tasks", status=400, kind="camera")
         self.get("/entities/NOPE/tasks", status=404)
 
@@ -102,35 +102,37 @@ class EntitiesRoutes(_Routes):
                 return [Project(PROJECT)]
 
             def list_entities(self, project, kind=None, parent=None):
-                return [Entity(EntityRef(project, "entity:asset", "FAKE"))]
+                return [Entity(EntityRef(project, "entity:asset", "fake"))]
 
         self.app.dependency_overrides[registry.entities] = lambda: _Fake()
         names = [e["ref"]["name"] for e in self.get(f"/entities/{PROJECT}")["entities"]]
-        self.assertEqual(names, ["FAKE"])
+        self.assertEqual(names, ["fake"])
 
 
 class LocationsRoutes(_Routes):
     def test_resolve_last(self) -> None:
-        body = self.get(f"/locations/{PROJECT}/asset/UTAH", step="GEO")
-        self.assertIn("CHAR_GEO_UTAH_null", body["path"])
-        versions = self.get(f"/locations/{PROJECT}/asset/UTAH/versions", step="GEO")["versions"]
+        body = self.get(f"/locations/{PROJECT}/asset/utah", step="geo")
+        self.assertIn("bricks_char_utah_geo_modeling_main_last.usda", body["path"])
+        versions = self.get(f"/locations/{PROJECT}/asset/utah/versions", step="geo")["versions"]
         self.assertTrue(versions)
         self.assertEqual(body["version"], versions[-1])
         self.assertEqual(versions[0]["label"], "v001")
 
     def test_resolve_version(self) -> None:
-        body = self.get(f"/locations/{PROJECT}/asset/UTAH", step="step:GEO", version="v001")
+        body = self.get(f"/locations/{PROJECT}/asset/utah", step="step:geo", version="v001")
         self.assertTrue(body["path"].replace("\\", "/").endswith(
-            "/CHAR_GEO_UTAH_null_v001/CHAR_GEO_UTAH_null.usd"), body["path"])
+            "/v001/bricks_char_utah_geo_modeling_main_v001.usda"), body["path"])
         self.assertEqual(body["version"], {"number": 1, "label": "v001"})
 
     def test_unpublished_and_errors(self) -> None:
-        self.get(f"/locations/{PROJECT}/asset/UTAH", status=404, step="RIG")
-        self.get(f"/locations/{PROJECT}/asset/UTAH", status=404, step="GEO", format="abc")
-        self.get(f"/locations/{PROJECT}/asset/UTAH", status=400)
-        self.get(f"/locations/{PROJECT}/asset/UTAH", status=400, step="GEO", version="nope")
-        self.get("/locations/NOPE/asset/UTAH", status=404, step="GEO")
-        self.assertEqual(self.get(f"/locations/{PROJECT}/asset/UTAH/versions", step="RIG")["versions"], [])
+        self.get(f"/locations/{PROJECT}/asset/utah", status=404, step="rig")
+        self.get(f"/locations/{PROJECT}/asset/utah", status=404, step="geo", format="abc")
+        self.get(f"/locations/{PROJECT}/asset/utah", status=404, step="geo", task="sculpt")
+        self.get(f"/locations/{PROJECT}/asset/utah", step="geo", task="modeling", variant="main")
+        self.get(f"/locations/{PROJECT}/asset/utah", status=400)
+        self.get(f"/locations/{PROJECT}/asset/utah", status=400, step="geo", version="nope")
+        self.get("/locations/NOPE/asset/utah", status=404, step="geo")
+        self.assertEqual(self.get(f"/locations/{PROJECT}/asset/utah/versions", step="rig")["versions"], [])
 
 
 if __name__ == "__main__":

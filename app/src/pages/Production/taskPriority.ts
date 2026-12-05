@@ -1,12 +1,12 @@
 // taskPriority.ts - the ONE task priority logic (retake 07), shared by Production (badge
 // marker + "Priorité" menu) and the home page "Mes tâches" panel, so they never diverge.
 //
-// Priority  : task_details[<TASK>|<SUBTASK>].priority = 'high' | 'low' ; absent = normal.
+// Priority  : step_details[<TASK>|<SUBTASK>].priority = 'high' | 'low' ; absent = normal.
 // Deadline  : nearest open Calendar entry linked to the shot (same matching as the
 //             Production deadline badge, shotCalendar.ts) or to the asset NAME.
 // Updated   : latest publish of the task or latest comment on it.
 
-import type { CalendarItem, ProductionAsset, ProductionPublish, ProductionShot, ProductionState, ProductionTask, ProductionTaskDetail } from '../../types'
+import type { CalendarItem, ProductionAsset, ProductionPublish, ProductionShot, ProductionState, ProductionStep, ProductionStepDetail } from '../../types'
 import { ensureTrackingTask, effectiveTasks, taskStatus, detailStatus, assigneeIncludes } from './tracking'
 import { calendarLinksShot } from './shotCalendar'
 import type { TaskEntity } from './taskActions'
@@ -19,22 +19,22 @@ const PRIORITY_RANK: Record<Priority, number> = { high: 0, normal: 1, low: 2 }
 // What needs the artist first: a retake, work in progress, not started, waiting, done.
 const STATUS_RANK: Record<string, number> = { RTK: 0, WIP: 1, TODO: 2, WFA: 3, APPROVED: 5 }
 
-export function priorityOf(detail: ProductionTaskDetail | undefined): Priority {
+export function priorityOf(detail: ProductionStepDetail | undefined): Priority {
   const p = detail?.priority
   return p === 'high' || p === 'low' ? p : 'normal'
 }
 
-const detailKey = (task: ProductionTask, subtask: string) =>
-  `${task.name.toUpperCase()}${subtask ? `|${subtask.toUpperCase()}` : ''}`
+const detailKey = (task: ProductionStep, subtask: string) =>
+  `${task.name}${subtask ? `|${subtask}` : ''}`
 
 /** Set the priority of a task / subtask ('normal' removes the field). */
-export function patchTaskPriority(state: ProductionState, entityId: string, task: ProductionTask, subtask: string, priority: Priority): ProductionState {
+export function patchTaskPriority(state: ProductionState, entityId: string, task: ProductionStep, subtask: string, priority: Priority): ProductionState {
   const next = ensureTrackingTask(state, entityId, task)
   const key = detailKey(task, subtask)
   const patch = <T extends TaskEntity>(entity: T): T => {
     if (entity.id !== entityId) return entity
-    const { priority: _old, ...rest } = entity.task_details?.[key] ?? {}
-    return { ...entity, task_details: { ...entity.task_details, [key]: priority === 'normal' ? rest : { ...rest, priority } } }
+    const { priority: _old, ...rest } = entity.step_details?.[key] ?? {}
+    return { ...entity, step_details: { ...entity.step_details, [key]: priority === 'normal' ? rest : { ...rest, priority } } }
   }
   return { ...next, assets: next.assets.map(patch), shots: next.shots.map(patch), sequences: next.sequences.map(patch) }
 }
@@ -45,9 +45,9 @@ export interface MyTask {
   kind: 'shot' | 'asset'
   label: string                     // "SEQ0010 SHOT0020" or "CHAR HERO"
   seq: string                       // sequence name for a shot, class for an asset
-  task: ProductionTask
+  task: ProductionStep
   subtask: string
-  assignee: string                  // task_details[KEY].assignee as stored
+  assignee: string                  // step_details[KEY].assignee as stored
   status: string
   priority: Priority
   deadline: string | null           // YYYY-MM-DD
@@ -63,21 +63,21 @@ export function myTasks(state: ProductionState, username: string, items: Calenda
   const entities: (ProductionShot | ProductionAsset)[] = [...state.shots, ...state.assets]
   for (const entity of entities) {
     const isShot = 'seq_id' in entity
-    const seq = isShot ? state.sequences.find(s => s.id === entity.seq_id)?.name ?? '' : entity.class
+    const seq = isShot ? state.sequences.find(s => s.id === entity.seq_id)?.name ?? '' : entity.type
     const deadline = entityDeadline(isShot ? seq : '', entity.name, items)
-    for (const [key, detail] of Object.entries(entity.task_details ?? {})) {
+    for (const [key, detail] of Object.entries(entity.step_details ?? {})) {
       if (!assigneeIncludes(detail.assignee, who)) continue
       const [taskName, subtask = ''] = key.split('|')
-      const task = effectiveTasks(state, entity).find(t => t.name.toUpperCase() === taskName.toUpperCase())
-        ?? { id: '', name: taskName, order: 0, type_tokens: [], known_subtasks: [] }
+      const task = effectiveTasks(state, entity).find(t => t.name === taskName)
+        ?? { id: '', name: taskName, order: 0, step_tokens: [], known_tasks: [] }
       const status = subtask ? detailStatus(detail) : taskStatus(entity, task)
       const pubs = publishesByTask[`${entity.id}|${task.id}`] ?? []
       const stamps = [
-        ...pubs.filter(p => !subtask || (p.instance ?? '').toUpperCase() === subtask.toUpperCase()).map(p => `${p.date} ${p.time.slice(0, 5)}`),
+        ...pubs.filter(p => !subtask || (p.task ?? '') === subtask).map(p => `${p.date} ${p.time.slice(0, 5)}`),
         ...(detail.comments ?? []).map(c => `${c.date} ${c.time.slice(0, 5)}`),
       ].sort()
       out.push({
-        id: `${entity.id}|${key.toUpperCase()}`, entity, kind: isShot ? 'shot' : 'asset',
+        id: `${entity.id}|${key}`, entity, kind: isShot ? 'shot' : 'asset',
         label: `${seq} ${entity.name}`.trim(), seq, task, subtask, assignee: detail.assignee ?? '', status,
         priority: priorityOf(detail), deadline, updated: stamps[stamps.length - 1] ?? '',
       })

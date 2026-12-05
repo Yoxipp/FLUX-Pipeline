@@ -5,11 +5,11 @@
 # folder manager. The registry is <project>/template/presets.json:
 #
 #   {"presets": [{"id": "preset_1", "name": "layout_base", "file": "layout_base.hip",
-#                 "task": "RIG", "soft": "maya"},
+#                 "task": "rig", "soft": "maya"},
 #                {"id": "preset_2", "name": "preset 2", "file": null,
 #                 "task": null, "soft": null}]}
 #
-# task = the TASK token (a TYPE token, or the sentinel DEFAULT / SEQ / SHOT / ENV / FX)
+# task = a step token (or the sentinel default / seq / shot / env / fx)
 # the preset is assigned to; soft = the target software key (maya, houdini…). Both may
 # be null, and several presets may share the same (task, soft).
 #

@@ -7,9 +7,10 @@ from pathlib import Path
 from core.logger import get_logger
 from core.paths import ensure_dir
 from features.activity.activity_writer import log_publish
-from flux_naming.naming import format_version, get_base_name, parse_filename
+from flux_naming.naming import format_version, get_base_name, parse_filename, project_token
+from flux_naming import layout
 from core.tokens_store import load_tokens
-from flux_naming.tokens import get_path_for_token
+from flux_naming.tokens import type_of_name
 from features.publisher.modif_log import append_log
 from features.publisher.last_pointer import full_ext
 from features.publisher.publish_layout import publish_into_layout
@@ -19,52 +20,42 @@ log = get_logger(__name__)
 
 # ── path resolution ────────────────────────────────────────────────────────────
 
-def resolve_publish_path(project_path: Path, filename: str) -> Path | None:
-    """Return the destination folder for *filename* inside *project_path*.
+def _check_tokens(project_path: Path, parsed: dict) -> str | None:
+    """French reason (shown in the UI) why *parsed* does not belong to the project, else None."""
+    if parsed["project"] != project_token(project_path):
+        return f"Projet du nom de fichier ({parsed['project']}) different du projet {project_path.name}"
+    tokens = load_tokens(project_path)
+    if parsed["is_shot"]:
+        if parsed["step"] not in tokens.get("step_shot", []):
+            return f"Step de plan inconnu : {parsed['step']}. Ajoute-le aux tokens step_shot du projet."
+        return None
+    if parsed["type"] not in tokens.get("type", []):
+        return f"Type inconnu : {parsed['type']}"
+    if parsed["step"] not in tokens.get("step", []):
+        return f"Step inconnu : {parsed['step']}"
+    known = type_of_name(tokens, parsed["name"])
+    if known is not None and known != parsed["type"]:
+        return f"L'asset {parsed['name']} est de type {known}, pas {parsed['type']}"
+    return None
 
-    Asset:  project/<NAME_path>/<type_sub>/<instance>/
-            type_sub comes from tokens["TYPE"] (defaults + project custom entries),
-            falls back to TYPE.lower() for unknown types.
-    Shot:   project/<CLASS_template{seq=SEQ, shot=SHOT}>/<instance>/
-    Returns None if *filename* is unparseable or required tokens are missing.
+
+def resolve_publish_path(project_path: Path, filename: str) -> Path | None:
+    """Return the destination folder for *filename* inside *project_path* (ADR 0097).
+
+    The {variant} folder of the template, which holds vNNN/ and last/:
+      asset: <project>/assets/{type}/{name}/{step}/{task}/{variant}
+      shot:  <project>/shots/[{ep}/]{seq}/{shot}/{step}/{task}/{variant}
+    None when *filename* is unparseable or its tokens do not belong to the project.
     """
     parsed = parse_filename(filename)
     if parsed is None:
         log.warning("Cannot parse filename: %s", filename)
         return None
-
-    tokens = load_tokens(project_path)
-
-    instance = parsed["INSTANCE"].lower() if parsed["INSTANCE"] else "null"
-
-    if parsed["is_shot"]:
-        # ADR 0019: the department of a shot is its TYPE (TYPE_SHOT tokens); projects
-        # written before that carry it in their CLASS tokens.
-        dept = parsed.get("TYPE") or parsed["CLASS"]
-        class_rel = (get_path_for_token(tokens, "TYPE_SHOT", dept)
-                     or get_path_for_token(tokens, "CLASS", dept))
-        if class_rel is None:
-            log.warning("Shot department token not found: %s", dept)
-            return None
-        try:
-            rel = class_rel.format(seq=parsed["SEQ"], shot=parsed["SHOT"])
-        except KeyError as e:
-            log.warning("Template substitution failed for %r: %s", class_rel, e)
-            return None
-        return project_path / rel / instance
-
-    # asset: NAME token gives asset root, TYPE maps to subfolder, then instance
-    name_rel = get_path_for_token(tokens, "NAME", parsed["NAME"])
-    if name_rel is None:
-        # fallback: CLASS_path/NAME
-        class_rel = get_path_for_token(tokens, "CLASS", parsed["CLASS"])
-        if class_rel is None:
-            log.warning("Neither NAME nor CLASS token found for: %s", filename)
-            return None
-        name_rel = f"{class_rel}/{parsed['NAME']}"
-
-    type_sub = tokens.get("TYPE", {}).get(parsed["TYPE"]) or parsed["TYPE"].lower()
-    return project_path / name_rel / type_sub / instance
+    reason = _check_tokens(project_path, parsed)
+    if reason:
+        log.warning("Publish path refused for %s: %s", filename, reason)
+        return None
+    return layout.variant_dir(project_path, parsed)
 
 
 def explain_unresolved_publish(project_path: Path, filename: str) -> str:
@@ -73,19 +64,7 @@ def explain_unresolved_publish(project_path: Path, filename: str) -> str:
     parsed = parse_filename(filename)
     if parsed is None:
         return f"Nom de fichier non conforme aux tokens FLUX : {filename}"
-    tokens = load_tokens(project_path)
-    if parsed["is_shot"]:
-        dept = parsed.get("TYPE") or parsed["CLASS"]
-        if not dept:
-            return f"Task du plan manquante dans {filename}"
-        if (get_path_for_token(tokens, "TYPE_SHOT", dept) is None
-                and get_path_for_token(tokens, "CLASS", dept) is None):
-            return f"Task de plan inconnue : {dept}. Ajoute-la aux tokens TYPE_SHOT du projet."
-        return f"Dossier de la task {dept} invalide pour {parsed['SEQ']} / {parsed['SHOT']}"
-    if (get_path_for_token(tokens, "NAME", parsed["NAME"]) is None
-            and get_path_for_token(tokens, "CLASS", parsed["CLASS"]) is None):
-        return f"Catégorie inconnue : {parsed['CLASS']} (ni NAME {parsed['NAME']} ni CLASS dans les tokens)"
-    return f"Chemin de publication introuvable pour {filename}"
+    return _check_tokens(project_path, parsed) or f"Chemin de publication introuvable pour {filename}"
 
 
 # ── logical filename ─────────────────────────────────────────────────────────
@@ -95,7 +74,7 @@ def resolve_publish_filename(source_path: Path, target_name: str | None = None) 
 
     *target_name* : when the source file is NOT named with FLUX tokens (e.g. a
     local image ``Capture.png``), the caller passes the composed token name
-    (``CHAR_REF_HERO_null``). The source then only provides the bytes and its
+    (``proj_char_hero_ref_reference_main``). The source then only provides the bytes and its
     extension; the destination is named from *target_name*. When omitted, the
     source filename itself must be a valid FLUX name (DCC exports already are).
     """
@@ -122,7 +101,7 @@ def copy_publish(
     / ``build_output_path``) instead of recomputing the path itself.
 
     Steps:
-      1. Write the immutable <base>_vNNN.ext, then derive LAST (ADR 0017)
+      1. Write the immutable vNNN/<base>_vNNN.ext, then derive last/ (ADR 0017, 0097)
       2. Append entry to modif_logs.json
       3. Append event to activite.json
 
@@ -144,7 +123,7 @@ def copy_publish(
 
     # modif log stays at the shared publish folder (spans all versions/formats)
     append_log(dest_folder, base_name, format_version(new_ver), description, user)
-    # Log the VERSIONED name (not the _LAST alias) so the publish history shows each
+    # Log the VERSIONED name (not the last alias) so the publish history shows each
     # distinct version; dest_path.parent is the publish folder for the "open folder" UX.
     versioned_name = f"{base_name}_{format_version(new_ver)}{full_ext(source_path.name)}"
     log_publish(user, versioned_name, project_name, dest_folder=dest_path.parent, soft=soft)

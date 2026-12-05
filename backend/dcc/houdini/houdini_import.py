@@ -205,11 +205,8 @@ def _fallback_node_type(resolved_path: str) -> str:
 
 def create_flux_importer_node(
     project: str = "",
-    flux_class: str = "",
-    flux_type: str = "",
-    flux_name: str = "",
-    flux_instance: str = "",
-    flux_iter: str = "LAST",
+    entity: dict | None = None,
+    version: str = "last",
     resolved_path: str = "",
     *,
     client=None,
@@ -223,9 +220,17 @@ def create_flux_importer_node(
     — so "Open in Houdini" works even without the HDA. *resolved_path* is the
     backend-resolved absolute file (see importer_resolve.resolve_import_path).
 
+    *entity* holds the ADR 0097 keys (type/name or [ep/]seq/shot + step/task/variant),
+    set on the HDA as ``flux_<key>`` parms with ``flux_version`` (same parms as
+    library_import.importer_source_for_file).
+
     Uses the current NetworkEditor pwd(); an OBJ context is wrapped in a Geometry
     node. Returns {"ok": True, "node_path": "...", "resolved_path": "...", "mode": "hda"|"native"}.
     """
+    entity = entity or {}
+    parms = {f"flux_{k}": str(v) for k, v in entity.items() if v}
+    parms["flux_version"] = version or "last"
+    node_label = entity.get("name") or entity.get("shot") or "import"
     fb_type = _fallback_node_type(resolved_path)
     fb_file = str(resolved_path).replace("\\", "/") if resolved_path else ""
     code = textwrap.dedent(f"""\
@@ -239,7 +244,7 @@ def create_flux_importer_node(
         if _pwd is None:
             _pwd = hou.node("/obj")
         # Node name derived from the import (asset/name), sanitised for Houdini.
-        _nm = _re.sub(r"[^A-Za-z0-9_]", "_", ({flux_name!r} or "import").strip()) or "import"
+        _nm = _re.sub(r"[^A-Za-z0-9_]", "_", ({node_label!r}).strip()) or "import"
         _cat = _pwd.childTypeCategory()
         # Import into the CURRENT context: /obj → new geo, SOP network → in place.
         # Any other context (e.g. /stage LOP) is incompatible with the SOP importer:
@@ -260,12 +265,10 @@ def create_flux_importer_node(
         _mode = ""
         if _hda_type is not None:
             _node = _target.createNode("flux_importer", node_name="flux_import_" + _nm)
-            if {project!r}:       _node.parm("project").set({project!r})
-            if {flux_class!r}:    _node.parm("flux_class").set({flux_class!r})
-            if {flux_type!r}:     _node.parm("flux_type").set({flux_type!r})
-            if {flux_name!r}:     _node.parm("flux_name").set({flux_name!r})
-            if {flux_instance!r}: _node.parm("flux_instance").set({flux_instance!r})
-            _node.parm("flux_iter").set({flux_iter!r})
+            if {project!r}:
+                _node.parm("project").set({project!r})
+            for _pn, _pv in {parms!r}.items():
+                _node.parm(_pn).set(_pv)
             _node.setSelected(True, clear_all_selected=True)
             _mode = "hda"
             # Setting parms via .set() does NOT fire the HDA's resolve callback, and
@@ -287,7 +290,7 @@ def create_flux_importer_node(
             if not {fb_file!r}:
                 raise RuntimeError(
                     "Le node 'flux_importer' n'existe pas dans ce Houdini (HDA non installée) "
-                    "et aucun fichier n'a pu être résolu. Rebuild l'HDA (scripts/build_hdas.py) "
+                    "et aucun fichier n'a pu être résolu. Installe les HDA FLUX "
                     "ou réinstalle le shelf Houdini."
                 )
             if not {fb_type!r}:
@@ -589,6 +592,15 @@ def create_native_import_in_context(file_path: str | Path, *, client=None) -> di
 
 NEED_HDA = "FLUX_NEED_HDA"
 
+# flux_importer parms set on a created node, in this order (project and source first:
+# the menus below read them). Keys of library_import.importer_source_for_file.
+IMPORTER_PARM_ORDER = (
+    "project", "source_mode",
+    "flux_type", "flux_name", "flux_ep", "flux_seq", "flux_shot",
+    "flux_step", "flux_task", "flux_variant", "flux_version",
+    "lib_item", "lib_version", "free_path",
+)
+
 
 def create_usd_context_import(file_path: str, probe: dict, importer: dict | None = None,
                               allow_fallback: bool = False, *, client=None) -> dict:
@@ -646,8 +658,7 @@ def create_usd_context_import(file_path: str, probe: dict, importer: dict | None
                 _node = _pwd.createNode("flux_importer", node_name="flux_import_" + _name)
                 if _prev is not None:
                     _node.setInput(0, _prev)
-                for _pn in ("project", "source_mode", "flux_class", "flux_type", "flux_name",
-                            "flux_instance", "flux_iter", "lib_item", "lib_version", "free_path"):
+                for _pn in {IMPORTER_PARM_ORDER!r}:
                     if _pn in _importer and _node.parm(_pn) is not None:
                         _node.parm(_pn).set(_importer[_pn])
                 _node.parm("prim_path").set({prim_path!r})
@@ -669,8 +680,7 @@ def create_usd_context_import(file_path: str, probe: dict, importer: dict | None
             if _importer and hou.sopNodeTypeCategory().nodeType("flux_importer") is not None:
                 _node = _net.createNode("flux_importer", node_name="flux_import_" + _name)
                 # Order matters: project and source first, the menus below read them.
-                for _pn in ("project", "source_mode", "flux_class", "flux_type", "flux_name",
-                            "flux_instance", "flux_iter", "lib_item", "lib_version", "free_path"):
+                for _pn in {IMPORTER_PARM_ORDER!r}:
                     if _pn in _importer and _node.parm(_pn) is not None:
                         _node.parm(_pn).set(_importer[_pn])
                 # .set() does not fire callbacks: resolve explicitly with the node's module.

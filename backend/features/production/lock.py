@@ -16,10 +16,10 @@ from datetime import datetime, timezone
 
 LOCK_KEY = "locked"
 UNLOCK_PHRASE = "Understand"
-# Fields of a locked record that stay editable: task progress (status, assignee,
-# comments live in task_details), free notes and the display order (reordering the
+# Fields of a locked record that stay editable: step progress (status, assignee,
+# comments live in step_details), free notes and the display order (reordering the
 # neighbours shifts it). Everything else is frozen.
-EDITABLE_WHEN_LOCKED = ("task_details", "notes", "order")
+EDITABLE_WHEN_LOCKED = ("step_details", "notes", "order")
 
 
 class LockedError(Exception):

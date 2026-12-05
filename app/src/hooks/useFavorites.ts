@@ -1,4 +1,4 @@
-// useFavorites — user-wide favorite tasks/subtasks.
+// useFavorites — user-wide favorite steps / tasks.
 //
 // LOCAL-FIRST (see server-load optimisation): the working copy lives in
 // localStorage, so reads and toggles are instant and never touch the network on
@@ -10,11 +10,12 @@
 // fire-and-forget write-behind. Favorites therefore follow the artist across
 // machines while the UI stays offline-tolerant and chatter-free.
 //
-// A favorite is a stable string key of the form:
-//     "<project>|<class>/<name>|<task>"                — task favorite
-//     "<project>|<class>/<name>|<task>|<subtask>"      — subtask favorite
+// A favorite is a stable string key (same format as backend features/activity/notifications.py):
+//     "<project>|<type>/<name>|<step>"           — step favorite (asset; a shot uses <seq>/<shot>)
+//     "<project>|<type>/<name>|<step>|<task>"    — task favorite
+// Token values are written as they are (lowercase, camelCase for several words: ADR 0097 D61).
 //
-// We use asset class + name (not asset_id) so the key survives publish-driven
+// We use type + name (not asset_id) so the key survives publish-driven
 // re-adoption when the id changes on a fresh reconcile pass. Both flavours
 // share the same list; matchers below know how to compare with an activity
 // event's parsed tokens.
@@ -23,7 +24,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { api } from '../api/client'
 import { useProject } from '../ProjectContext'
 import type {
-  ProductionAsset, ProductionTask,
+  ProductionAsset, ProductionStep,
 } from '../types'
 
 const KEY = 'production'   // top-level bucket inside /settings/user-data
@@ -32,34 +33,27 @@ const FLUSH_DEBOUNCE_MS = 1_200          // coalesce rapid toggles into one serv
 const FLUSH_MAX_RETRIES = 3
 
 export function buildFavoriteKey(
-  project: string, cls: string, name: string, task: string, subtask?: string | null,
+  project: string, entity: string, name: string, step: string, task?: string | null,
 ): string {
-  const base = `${project}|${cls.toUpperCase()}/${name.toUpperCase()}|${task.toUpperCase()}`
-  return subtask ? `${base}|${subtask.toUpperCase()}` : base
+  const base = `${project}|${entity}/${name}|${step}`
+  return task ? `${base}|${task}` : base
 }
 
-// A followed shot (retake 04): every task of the shot notifies the artist. Same
-// list as task favorites; the backend (features/activity/notifications.py) reads it.
+// A followed shot (retake 04): every step of the shot notifies the artist. Same
+// list as step favorites; the backend (features/activity/notifications.py) reads it.
 export function shotFollowKey(project: string, seq: string, shot: string): string {
-  return `${project}|${seq.toUpperCase()}/${shot.toUpperCase()}|*`
+  return `${project}|${seq}/${shot}|*`
 }
 
-// Match a favorite key against a parsed publish/comment event.
+// Match a favorite key against a publish / comment event: entity = "type/name" or "seq/shot".
 export function eventMatchesFavorite(
   favKey: string,
-  parsed: { project: string; class: string; name: string; task: string; instance?: string | null },
+  event: { project: string; entity: string; step: string; task?: string | null },
 ): boolean {
-  const parts = favKey.split('|')
-  if (parts.length < 3) return false
-  const [prj, entity, taskTok, subTok] = parts
-  if (prj !== parsed.project) return false
-  if (entity !== `${parsed.class.toUpperCase()}/${parsed.name.toUpperCase()}`) return false
-  if (taskTok !== parsed.task.toUpperCase()) return false
-  if (subTok) {
-    const inst = (parsed.instance || '').toUpperCase()
-    if (subTok !== inst) return false
-  }
-  return true
+  const [prj, entity, stepTok, taskTok] = favKey.split('|')
+  if (stepTok === undefined || prj !== event.project || entity !== event.entity) return false
+  if (stepTok !== event.step) return false
+  return !taskTok || taskTok === (event.task || '')
 }
 
 // ── local-first shared list (source of truth = localStorage) ──────────────────
@@ -152,13 +146,13 @@ export function useFavorites(): {
   return { favorites, toggleKey, has, reload }
 }
 
-// Convenience binding for a TaskDetail header heart.
+// Convenience binding for a TaskDetail header heart (a shot passes seq name as type, shot as name).
 export function useFavoriteBinding(
-  asset: ProductionAsset, task: ProductionTask, subtask: string | null,
+  asset: ProductionAsset, step: ProductionStep, task: string | null,
 ): { isFavorite: boolean; toggle: () => Promise<void> } {
   const { project } = useProject()
   const { has, toggleKey } = useFavorites()
-  const key = buildFavoriteKey(project || '', asset.class, asset.name, task.name, subtask)
+  const key = buildFavoriteKey(project || '', asset.type, asset.name, step.name, task)
   return {
     isFavorite: has(key),
     toggle: () => toggleKey(key),

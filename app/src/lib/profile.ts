@@ -1,11 +1,11 @@
-// Display data of the FLUX keys (entity kinds, asset classes, steps, statuses), served by
+// Display data of the FLUX keys (entity kinds, asset types, steps, statuses), served by
 // GET /profile (bricks milestone 1, ADR 0096). Pure module, no React, no fetch: the hook
 // lives in hooks/useProfile.ts. A key the profile does not know shows its own value, a
 // neutral color and sorts after the known keys, by value.
 
 export interface ProfileEntry {
-  key: string      // "domain:value", e.g. "class:CHAR"
-  domain: string   // entity | class | step | status
+  key: string      // "domain:value", e.g. "type:char"
+  domain: string   // entity | type | step | status
   value: string
   label: string
   plural: string
@@ -34,9 +34,11 @@ export interface ProfileView {
 export const FALLBACK_COLOR = 'var(--ink-3)'
 export const UNKNOWN_ORDER = 1000
 
-// Entity kinds are lower case (entity:asset), the other domains are token keys (class:CHAR).
+// Each domain keeps its own norm (ADR 0097): statuses are upper-case codes (status:WIP),
+// entity kinds are lower case, token values (type:char, step:setDress) are used as
+// written (lowercase, camelCase when several words: never case-folded).
 const normalize = (domain: string, value: string): string =>
-  domain === 'entity' ? value.toLowerCase() : value.toUpperCase()
+  domain === 'status' ? value.toUpperCase() : domain === 'entity' ? value.toLowerCase() : value
 
 export function profileView(entries: ProfileEntry[] | null | undefined): ProfileView {
   const byKey = new Map<string, ProfileEntry>()

@@ -38,8 +38,8 @@ def number_instances(found: list[dict], name: str) -> list[dict]:
 def _is_import_of(node: str, name: str) -> bool:
     if not cmds.attributeQuery("flux_source", node=node, exists=True):
         return False
-    source = str(cmds.getAttr(node + ".flux_source") or "").upper()
-    return f"_{name.upper()}_" in source.replace("/", "_").replace(".", "_")
+    source = str(cmds.getAttr(node + ".flux_source") or "").lower()
+    return f"_{name.lower()}_" in source.replace("/", "_").replace(".", "_")
 
 
 def list_instances(name: str) -> list[dict]:
@@ -49,7 +49,7 @@ def list_instances(name: str) -> list[dict]:
         short = node.rsplit("|", 1)[-1]
         namespace = short.rsplit(":", 1)[0] if ":" in short else ""
         label = namespace or short
-        named = label.upper().startswith(name.upper())
+        named = label.lower().startswith(name.lower())
         if not named and not _is_import_of(node, name):
             continue
         meshes = cmds.listRelatives(node, allDescendents=True, type="mesh", fullPath=True) or []

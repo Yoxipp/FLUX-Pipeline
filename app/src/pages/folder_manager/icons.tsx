@@ -2,29 +2,24 @@
 
 // ── Icônes SVG ────────────────────────────────────────────────────────────────
 
-// Version badge colours: LAST is the active publish (green), a locked version is
+// Version badge colours: last is the active publish (green), a locked version is
 // a frozen snapshot (orange). Drawn on the file/folder icon itself.
 const VER_LAST_BG = '#1F9E6A'
 const VER_NUM_BG  = '#E8912A'
 
-// Parse the trailing "_<FORMAT>_<VERSION>" of a published name (file or folder),
-// e.g. CHAR_RIG_PATRICK_ALL_A_USD_LAST → { format: 'USD', version: 'LAST' } or
-// ..._USD_V003 → { format: 'USD', version: 'V003' }. Returns {} when the name is
-// not a versioned publish (plain assets/tasks/instances), so no badge is drawn.
+// Version badge of a published name (ADR 0097: ..._{variant}_{last|vNNN}.{ext}), format
+// badge from its extension: oldTree_rig_main_main_last.usd -> { version: 'LAST', format: 'USD' },
+// ..._v003.abc -> { version: 'V003', format: 'ABC' }. {} when the name is not a versioned
+// publish, so no badge is drawn. Multi-dot names keep their badge (X_last.bgeo.sc.link).
 export function parseVersionMeta(name: string): { version?: string; format?: string } {
-  // The version token is the last "_" segment up to its first dot, so multi-dot
-  // names keep their badge: X_LAST.bgeo.sc, X_LAST.bgeo.sc.link (ADR 0017).
   const us = name.lastIndexOf('_')
   if (us <= 0) return {}
-  const parts = name.slice(0, us).split('_')
-  const last = name.slice(us + 1).split('.')[0]
-  parts.push(last)
-  const m = /^(LAST|v\d+|V\d+)$/.exec(last)
-  if (!m) return {}
-  const version = last.toUpperCase()
-  const fmtTok = parts[parts.length - 2]
-  const format = /^[A-Za-z]{2,5}$/.test(fmtTok) ? fmtTok.toUpperCase() : undefined
-  return { version, format }
+  const tail = name.slice(us + 1)
+  const dot = tail.indexOf('.')
+  const ver = dot < 0 ? tail : tail.slice(0, dot)
+  if (!/^(last|v\d+)$/i.test(ver)) return {}
+  const ext = dot < 0 ? '' : tail.slice(dot + 1).split('.')[0]
+  return { version: ver.toUpperCase(), format: /^[A-Za-z]{2,5}$/.test(ext) ? ext.toUpperCase() : undefined }
 }
 
 // Small version/format chips drawn inside an icon's SVG viewBox. `w` is the
