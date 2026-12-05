@@ -13,10 +13,29 @@ _TOOLS = Path(__file__).resolve().parents[3] / "tools" / "publish"
 sys.path.insert(0, str(_TOOLS))
 
 import checks  # noqa: E402
+import pre_commit  # noqa: E402
 import pre_push  # noqa: E402
 
 GOOD = ("Alice", "alice@example.com")
 BAD = ("Mallory", "mallory@example.com")
+
+
+class _author:
+    """Sets the git author env vars (read by `git var GIT_AUTHOR_IDENT`) for the block."""
+
+    def __init__(self, who):
+        self.env = {"GIT_AUTHOR_NAME": who[0], "GIT_AUTHOR_EMAIL": who[1]}
+
+    def __enter__(self):
+        self.old = {k: os.environ.get(k) for k in self.env}
+        os.environ.update(self.env)
+
+    def __exit__(self, *exc):
+        for key, value in self.old.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def _git(repo: Path, *args: str, author=GOOD) -> str:
@@ -123,6 +142,43 @@ class PublishChecksTest(unittest.TestCase):
         tip = self._commit("lib/e.py", "E = 5\n")
         rev_args = checks.range_args(tip, _git(self.repo, "rev-parse", "origin/dev"), self.repo)
         self.assertEqual(checks.commits_in(rev_args, self.repo), [tip])
+
+    def _stage(self, name: str, text: str) -> None:
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+        _git(self.repo, "add", "-f", name)
+
+    def test_staged_clean_passes(self):
+        self._stage("lib/ok.py", "OK = 1\n")
+        with _author(GOOD):
+            self.assertEqual(checks.check_staged(self.repo, self.rules), [])
+
+    def test_staged_path_content_and_author_refused(self):
+        self._stage("secret_notes/a.md", "x\n")
+        self._stage("lib/conf.py", "name = 'codename_green'\n")
+        with _author(BAD):
+            findings = checks.check_staged(self.repo, self.rules)
+        self.assertEqual(sorted(f.kind for f in findings), ["author", "content", "path"])
+        self.assertNotIn("codename_green", " ".join(map(str, findings)))
+
+    def test_message_checked_without_comment_lines(self):
+        self.assertEqual(checks.check_message(b"feat: ok\n# codename_x in a git comment\n", self.rules), [])
+        self.assertEqual([f.kind for f in checks.check_message(b"feat: codename_x\n", self.rules)],
+                         ["message"])
+
+    def test_commit_hook_refuses_private_staged_line(self):
+        self._stage("lib/e.py", "E = 'codename_e'\n")
+        cwd = os.getcwd()
+        old_which = checks.shutil.which
+        try:
+            os.chdir(self.repo)
+            checks.shutil.which = lambda name: None  # no gitleaks: warned, string check still refuses
+            with _author(GOOD):
+                self.assertEqual(pre_commit.main([]), 1)
+        finally:
+            checks.shutil.which = old_which
+            os.chdir(cwd)
 
     def test_missing_rule_file_is_an_error(self):
         (self.repo / "PRIVATE" / "publish" / "allowed_authors.txt").unlink()

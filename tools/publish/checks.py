@@ -162,14 +162,10 @@ def check_paths(tip: str, repo: Path, rules: Rules) -> list[Finding]:
     findings = []
     names = git(["ls-tree", "-r", "-z", "--name-only", tip], repo).split(b"\0")
     for raw in names:
-        if not raw:
-            continue
-        name = raw.decode("utf-8", "replace")
-        low = name.lower()
-        for glob, source in rules.path_globs:
-            if fnmatch.fnmatchcase(low, glob.lower()):
-                findings.append(Finding("path", name, f"private path ({source})"))
-                break
+        if raw:
+            finding = _path_finding(raw.decode("utf-8", "replace"), rules)
+            if finding:
+                findings.append(finding)
     return findings
 
 
@@ -208,7 +204,14 @@ def check_commits(commits: list[str], repo: Path, rules: Rules) -> list[Finding]
     diff = git(["log", "--no-walk=unsorted", "--stdin", "--no-merges", "-p", "-U0",
                 "--no-color", "--no-ext-diff", "--no-textconv", "--format=\x1fCOMMIT %H"],
                repo, input_bytes=stdin)
-    sha = path = ""
+    findings += _added_line_findings(diff, rules)
+    return findings
+
+
+def _added_line_findings(diff: bytes, rules: Rules, sha: str = "") -> list[Finding]:
+    """Private strings in the '+' lines of a unified diff (one finding per commit, file and rule)."""
+    findings: list[Finding] = []
+    path = ""
     seen: set[tuple[str, str, str]] = set()
     for line in diff.split(b"\n"):
         if line.startswith(b"\x1fCOMMIT "):
@@ -223,6 +226,39 @@ def check_commits(commits: list[str], repo: Path, rules: Rules) -> list[Finding]
                 seen.add((sha, path, rule.source))
                 findings.append(Finding("content", f"{sha} {path}", f"private string ({rule.source})"))
     return findings
+
+
+def _path_finding(name: str, rules: Rules) -> Finding | None:
+    low = name.lower()
+    for glob, source in rules.path_globs:
+        if fnmatch.fnmatchcase(low, glob.lower()):
+            return Finding("path", name, f"private path ({source})")
+    return None
+
+
+def check_staged(repo: Path, rules: Rules) -> list[Finding]:
+    """Index before a commit: staged paths, added lines and the author identity (pre-commit hook)."""
+    findings: list[Finding] = []
+    names = git(["diff", "--cached", "--name-only", "-z", "--diff-filter=ACR"], repo).split(b"\0")
+    for raw in names:
+        if raw:
+            finding = _path_finding(raw.decode("utf-8", "replace"), rules)
+            if finding:
+                findings.append(finding)
+    diff = git(["diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--no-textconv"], repo)
+    findings += _added_line_findings(diff, rules, sha="staged")
+    ident = git_text(["var", "GIT_AUTHOR_IDENT"], repo)
+    author = ident[:ident.rfind(">") + 1] if ">" in ident else ident
+    if author not in rules.authors:
+        findings.append(Finding("author", "staged", "author not in allowed_authors.txt"))
+    return findings
+
+
+def check_message(message: bytes, rules: Rules) -> list[Finding]:
+    """Commit message before the commit exists (commit-msg hook); '#' comment lines are ignored."""
+    kept = b"\n".join(line for line in message.splitlines() if not line.startswith(b"#"))
+    rule = _first_rule(kept, rules)
+    return [Finding("message", "commit message", f"private string ({rule.source})")] if rule else []
 
 
 # --------------------------------------------------------------------------- gitleaks
@@ -257,9 +293,18 @@ def gitleaks_ignore_file(private_dir: Path | None) -> Path | None:
 
 def run_gitleaks(exe: Path, rev_args: list[str], repo: Path, ignore_file: Path | None = None) -> list[Finding]:
     """Scan the commits selected by rev_args. Exit 2 = leaks, other non-zero = error."""
+    return _gitleaks(exe, repo, ["--log-opts", " ".join(rev_args)], ignore_file)
+
+
+def run_gitleaks_staged(exe: Path, repo: Path, ignore_file: Path | None = None) -> list[Finding]:
+    """Scan the staged changes (pre-commit hook). A reviewed line can carry a `gitleaks:allow` comment."""
+    return _gitleaks(exe, repo, ["--pre-commit", "--staged"], ignore_file)
+
+
+def _gitleaks(exe: Path, repo: Path, mode_args: list[str], ignore_file: Path | None) -> list[Finding]:
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "report.json"
-        cmd = [str(exe), "git", str(repo), "--log-opts", " ".join(rev_args), "--redact",
+        cmd = [str(exe), "git", str(repo), *mode_args, "--redact",
                "--no-banner", "--exit-code", "2", "--report-format", "json",
                "--report-path", str(report)]
         if ignore_file:

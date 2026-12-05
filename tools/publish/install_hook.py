@@ -1,8 +1,9 @@
-"""Install the FLUX pre-push hook in this clone (shared by all its worktrees).
+"""Install the FLUX git hooks in this clone (shared by all its worktrees).
 
-The hook runs tools/publish/pre_push.py, then the workspace guard (`tools/ws.py guard pre-push`)
+pre-push runs tools/publish/pre_push.py, then the workspace guard (`tools/ws.py guard pre-push`)
 when a workspace holding the repo provides one, then Git LFS when the repo uses it.
-An existing hook that is not ours is kept as pre-push.bak.
+pre-commit and commit-msg run tools/publish/pre_commit.py (same rules, caught before the commit exists).
+An existing hook that is not ours is kept as <name>.bak.
 
 Usage: python tools/publish/install_hook.py [--ws-py <path to ws.py>]
 """
@@ -44,6 +45,33 @@ fi
 exit 0
 """
 
+# pre-commit and commit-msg: tools/publish/pre_commit.py ("$@" = the message file for commit-msg).
+COMMIT_HOOK = """#!/bin/sh
+{marker}: written by tools/publish/install_hook.py, rerun it to update
+ROOT="$(git rev-parse --show-toplevel)"
+HOOK_PY="$ROOT/tools/publish/pre_commit.py"
+[ -f "$HOOK_PY" ] || HOOK_PY="{fallback}"
+if command -v python >/dev/null 2>&1; then PYTHON="python"
+elif command -v py >/dev/null 2>&1; then PYTHON="py -3"
+else echo "flux hook: no Python found, commit refused" >&2; exit 1
+fi
+if [ ! -f "$HOOK_PY" ]; then echo "flux hook: pre_commit.py not found, commit refused" >&2; exit 1; fi
+$PYTHON "$HOOK_PY" {mode_args}"$@" || exit 1
+exit 0
+"""
+
+
+def write_hook(hooks: Path, name: str, text: str) -> Path:
+    """Write one hook; an existing hook that is not ours is kept as <name>.bak."""
+    target = hooks / name
+    if target.is_file() and MARKER not in target.read_text(encoding="utf-8", errors="replace"):
+        backup = hooks / f"{name}.bak"
+        backup.write_bytes(target.read_bytes())
+        print(f"previous hook kept as {backup}")
+    target.write_bytes(text.encode("utf-8"))
+    print(f"hook written: {target}")
+    return target
+
 
 def find_ws_py(main_checkout: Path) -> Path | None:
     for parent in main_checkout.parents:
@@ -66,15 +94,12 @@ def main(argv: list[str] | None = None) -> int:
     ws_py = args.ws_py or find_ws_py(main_checkout)
     hooks = common / "hooks"
     hooks.mkdir(exist_ok=True)
-    target = hooks / "pre-push"
-    if target.is_file() and MARKER not in target.read_text(encoding="utf-8", errors="replace"):
-        backup = hooks / "pre-push.bak"
-        backup.write_bytes(target.read_bytes())
-        print(f"previous hook kept as {backup}")
     fallback = (main_checkout / "tools" / "publish" / "pre_push.py").as_posix()
-    text = HOOK.format(marker=MARKER, fallback=fallback, ws_py=ws_py.as_posix() if ws_py else "")
-    target.write_bytes(text.encode("utf-8"))
-    print(f"hook written: {target}")
+    write_hook(hooks, "pre-push", HOOK.format(marker=MARKER, fallback=fallback,
+                                              ws_py=ws_py.as_posix() if ws_py else ""))
+    commit_fallback = (main_checkout / "tools" / "publish" / "pre_commit.py").as_posix()
+    for name, mode_args in (("pre-commit", ""), ("commit-msg", "msg ")):
+        write_hook(hooks, name, COMMIT_HOOK.format(marker=MARKER, fallback=commit_fallback, mode_args=mode_args))
     print(f"workspace guard: {ws_py if ws_py else 'none found, skipped'}")
     return 0
 

@@ -9,7 +9,7 @@ import unittest
 from dcc.houdini.hda import flux_anim_hda
 from tests.houdini_autostart.test_importer_component import _Node
 
-SHOT = {"kind": "shot", "key": "proj_sq001_sh0010_anim_dingo_main", "seq": "001", "shot": "0010",
+SHOT = {"kind": "shot", "key": "proj_sq001_sh0010_anim_dingo_main", "seq": "001", "shot": "0010",  # gitleaks:allow (shot key fixture, not a secret)
         "task": "anim", "character": "dingo", "name": "dingo", "last": "",
         "versions": {"v001": "/p/dingo_v001.usd", "v002": "/p/dingo_v002.usd"}}
 CLIP = {"kind": "clip", "key": "proj_char_dingo_anim_walk_main", "name": "dingo", "character": "dingo",
