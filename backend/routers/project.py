@@ -31,8 +31,8 @@ def set_current_project(payload: ProjectPayload) -> dict:
     name = payload.project.strip()
     if not name or not project_utils.project_exists(name):
         raise HTTPException(status_code=404, detail=f"Project not found: {name!r}")
-    from features.accounts import sup_access
-    refused = sup_access.refusal(name)
+    from features.accounts import local_identity
+    refused = local_identity.refusal(name)
     if refused:
         raise HTTPException(status_code=403, detail=refused)
     project_utils.set_current_project(name)

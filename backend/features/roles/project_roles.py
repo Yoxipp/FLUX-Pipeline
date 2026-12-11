@@ -28,6 +28,7 @@ from core.constants import JSON_ROLES
 from core.json_manager import append_lock, read_json, write_json
 from core.logger import get_logger
 from core.project_setup import setup_path
+from features.accounts import aliases, local_identity
 
 log = get_logger(__name__)
 
@@ -77,8 +78,6 @@ def _current_names(table: dict) -> dict:
     """*table* keyed by current artist names (renames, ADR 0079). The file is not rewritten
     here; the next role change saves the current names. A live name's own
     entry wins over the entry of an old name renamed into it."""
-    from features.accounts import aliases
-
     try:
         table_aliases = aliases.load_aliases()
     except (OSError, RuntimeError):
@@ -146,8 +145,7 @@ def can(project_name: str, action: str, user: str | None = None, roles: dict | N
 
 def _entry_refusal(project_name: str, who: str) -> str | None:
     """A supervisor inside another account acts on the project of that entry only."""
-    from features.accounts import sup_access
-    return sup_access.refusal(project_name, who)
+    return local_identity.refusal(project_name, who)
 
 
 def require(project_name: str, action: str, user: str | None = None) -> None:

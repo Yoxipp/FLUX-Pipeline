@@ -12,7 +12,7 @@ from unittest import mock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from features.accounts import aliases, identity, passwords
+from features.accounts import aliases, identity, passwords, rename
 from utils import user_utils as uu
 
 
@@ -192,25 +192,25 @@ class AliasTests(_TempWorkspace):
         self.assertEqual(aliases.resolve_user("A"), "A")
 
     def test_retired_name_not_reusable(self):
-        ok, _ = uu.rename_user("BOB", "ROBERT")
+        ok, _ = rename.rename_user("BOB", "ROBERT")
         self.assertTrue(ok)
         self.assertEqual(aliases.resolve_user("BOB"), "ROBERT")
-        ok, msg = uu.rename_user("ALICE", "BOB")
+        ok, msg = rename.rename_user("ALICE", "BOB")
         self.assertFalse(ok, msg)
-        ok, _ = uu.rename_user("ROBERT", "BOB")       # his own old name: allowed
+        ok, _ = rename.rename_user("ROBERT", "BOB")       # his own old name: allowed
         self.assertTrue(ok)
         self.assertEqual(aliases.load_aliases(), {"ROBERT": "BOB"})
 
     def test_other_machine_follows_rename(self):
         # Another machine still has the old name saved: it follows the alias.
-        ok, _ = uu.rename_user("BOB", "ROBERT")
+        ok, _ = rename.rename_user("BOB", "ROBERT")
         self.assertTrue(ok)
-        self.assertEqual(uu.follow_rename("BOB"), "ROBERT")
-        self.assertEqual(uu.follow_rename("bob"), "ROBERT")
-        self.assertEqual(uu.follow_rename("ALICE"), "ALICE")
-        self.assertIsNone(uu.follow_rename(None))
+        self.assertEqual(aliases.follow_rename("BOB"), "ROBERT")
+        self.assertEqual(aliases.follow_rename("bob"), "ROBERT")
+        self.assertEqual(aliases.follow_rename("ALICE"), "ALICE")
+        self.assertIsNone(aliases.follow_rename(None))
         (self.users / "BOB").mkdir()                   # a live BOB folder again: keep it
-        self.assertEqual(uu.follow_rename("BOB"), "BOB")
+        self.assertEqual(aliases.follow_rename("BOB"), "BOB")
 
 
 class AccountRouteTests(_TempWorkspace):

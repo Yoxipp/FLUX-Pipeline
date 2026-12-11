@@ -113,3 +113,24 @@ source_modules =
 forbidden_modules =
     features.publisher
 allow_indirect_imports = true
+
+# Accounts are the identity base (bricks step 4): roles depends on accounts, never the reverse.
+# utils sits under the features: user lifecycle that needs accounts lives in features.accounts.
+[importlinter:contract:accounts-below-roles]
+name = accounts and utils do not import roles (roles -> accounts only)
+type = forbidden
+source_modules =
+    features.accounts
+    utils
+forbidden_modules =
+    features.roles
+allow_indirect_imports = true
+
+[importlinter:contract:utils-below-features]
+name = utils imports no feature
+type = forbidden
+source_modules =
+    utils
+forbidden_modules =
+    features
+allow_indirect_imports = true

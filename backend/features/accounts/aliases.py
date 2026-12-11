@@ -16,6 +16,7 @@ from pathlib import Path
 from core import paths
 from core.json_manager import append_lock, cached_read_json, invalidate_cache, read_json, write_json
 from core.logger import get_logger
+from utils import user_utils
 
 log = get_logger(__name__)
 
@@ -99,3 +100,22 @@ def record_rename(old: str, new: str) -> dict[str, str]:
     invalidate_cache(path)
     log.info("Alias recorded '%s' -> '%s'", old_u, new_u)
     return table
+
+
+def follow_rename(name: str | None) -> str | None:
+    """Saved user of this machine renamed on another one: return the new name.
+
+    A machine keeps the old name in its prefs; without this it would keep writing as
+    the retired name and recreate an empty USER/<old> next to USER/<new>. Unchanged
+    when the name was never renamed, still has its own folder, or FLUX_ROOT is unset.
+    """
+    if not name:
+        return name
+    try:
+        new = resolve_user(name.strip().upper())
+        if new != name.strip().upper() and not user_utils.user_exists(name) and user_utils.user_exists(new):
+            log.info("Saved user '%s' was renamed '%s', following", name, new)
+            return new
+    except (OSError, RuntimeError) as exc:
+        log.warning("follow_rename %s: %s", name, exc)
+    return name

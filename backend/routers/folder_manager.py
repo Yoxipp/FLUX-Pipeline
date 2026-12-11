@@ -154,8 +154,8 @@ async def get_projects() -> dict:
 
 @router.post("/projects")
 async def post_project(req: ProjectCreate) -> dict:
-    from features.accounts import sup_access
-    refused = sup_access.refusal()
+    from features.accounts import local_identity
+    refused = local_identity.refusal()
     if refused:
         raise HTTPException(status_code=403, detail=refused)
     if project_exists(req.name):

@@ -18,6 +18,7 @@ from core.paths import (
     add_flux_root, ensure_dir, get_flux_root, get_flux_roots, remove_flux_root,
     same_root, set_config_username, set_flux_root,
 )
+from features.accounts import rename
 from utils import user_utils
 
 log = get_logger(__name__)
@@ -60,23 +61,24 @@ def _check_can_enter(name: str, password: str | None, remember: bool) -> None:
     A supervisor of the active project, or someone coming back to his own account, needs
     none: the local identity then stays his. Any other entry makes *name* that identity.
     """
-    from features.accounts import passwords, sup_access
+    from features.accounts import local_identity, passwords
+    from features.roles import sup_entry
     if not user_utils.user_exists(name):
-        sup_access.set_local_identity(name)
+        local_identity.set_local_identity(name)
         return
-    if sup_access.enter_without_password(name):
+    if sup_entry.enter_without_password(name):
         return
     if not passwords.can_enter(name, password):
         raise HTTPException(status_code=403, detail="Mot de passe incorrect.")
     if remember and password:
         passwords.remember_on_this_pc(name)
-    sup_access.set_local_identity(name)
+    local_identity.set_local_identity(name)
 
 
 def _refuse_during_sup_entry(project_name: str | None = None) -> None:
     """403 while a supervisor is inside another account, outside the project of that entry."""
-    from features.accounts import sup_access
-    refused = sup_access.refusal(project_name)
+    from features.accounts import local_identity
+    refused = local_identity.refusal(project_name)
     if refused:
         raise HTTPException(status_code=403, detail=refused)
 
@@ -107,8 +109,8 @@ async def get_settings() -> dict:
     dcc_paths = await loop.run_in_executor(None, lambda: config.get("dcc_paths", {}))
     language = await loop.run_in_executor(None, lambda: config.get("language", "fr"))
     log_colors = await loop.run_in_executor(None, config.get_log_colors)
-    from features.accounts import sup_access
-    sup_entry = await loop.run_in_executor(None, sup_access.current_entry)
+    from features.accounts import local_identity
+    sup_entry = await loop.run_in_executor(None, local_identity.current_entry)
 
     return {
         "sup_entry":    sup_entry,
@@ -127,12 +129,12 @@ async def get_settings() -> dict:
 async def init_first_launch(req: InitRequest) -> dict:
     """First-launch setup: scaffold FLUX root structure, persist workspace + username."""
     # Artist names are always stored/displayed in FULL UPPERCASE (frontend + backend).
-    from features.accounts import identity, passwords, sup_access
+    from features.accounts import identity, local_identity, passwords
 
     def _scaffold():
         root = Path(req.workspace)
         set_flux_root(root)   # users and aliases live under the chosen root
-        sup_access.forget()
+        local_identity.forget()
         new_artist = bool(req.first_name or req.last_name)
         if new_artist:
             username = identity.make_user_id(req.first_name or "", req.last_name or "", _taken_names())
@@ -155,7 +157,7 @@ async def init_first_launch(req: InitRequest) -> dict:
         set_config_username(username)
         config.create_user(username, req.workspace)
         if new_artist:
-            sup_access.set_local_identity(username)
+            local_identity.set_local_identity(username)
             identity.write_profile(username, req.first_name, req.last_name)
             if req.password:
                 passwords.set_password(username, req.password)
@@ -305,11 +307,12 @@ async def list_users() -> dict:
 @router.get("/users/profiles")
 async def list_user_profiles() -> dict:
     """Every artist: first / last name, password set or not, opens freely here (Login, Settings)."""
-    from features.accounts import identity, sup_access
+    from features.accounts import identity
+    from features.roles import sup_entry
 
     def _profiles() -> list[dict]:
-        is_supervisor = sup_access.identity_is_supervisor()
-        return [{**identity.read_profile(u), "free_entry": sup_access.is_free_entry(u, is_supervisor)}
+        is_supervisor = sup_entry.identity_is_supervisor()
+        return [{**identity.read_profile(u), "free_entry": sup_entry.is_free_entry(u, is_supervisor)}
                 for u in user_utils.list_users()]
 
     loop = asyncio.get_running_loop()
@@ -367,7 +370,7 @@ async def preview_user_id(req: NewArtistRequest) -> dict:
 @router.post("/users")
 async def create_artist(req: NewArtistRequest) -> dict:
     """Create an artist from first + last name (optional password), switch to it if asked."""
-    from features.accounts import identity, passwords, sup_access
+    from features.accounts import identity, local_identity, passwords
 
     def _create() -> str:
         user_id = identity.make_user_id(req.first_name, req.last_name, _taken_names())
@@ -382,7 +385,7 @@ async def create_artist(req: NewArtistRequest) -> dict:
         if req.switch:
             user_utils.set_current_user(user_id)
             set_config_username(user_id)
-            sup_access.set_local_identity(user_id)
+            local_identity.set_local_identity(user_id)
         return user_id
 
     loop = asyncio.get_running_loop()
@@ -496,7 +499,7 @@ async def rename_user_endpoint(req: UserRenameRequest) -> dict:
     loop = asyncio.get_running_loop()
     if req.old.strip().upper() != (config.get_current_user() or ""):
         await loop.run_in_executor(None, lambda: _require_role(req.project, "rename_accounts"))
-    ok, msg = await loop.run_in_executor(None, lambda: user_utils.rename_user(req.old, req.new))
+    ok, msg = await loop.run_in_executor(None, lambda: rename.rename_user(req.old, req.new))
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
     return {"success": True, "message": msg}
@@ -538,7 +541,7 @@ async def rename_user_by_name(req: UserRenameByNameRequest) -> dict:
             raise ValueError(f"Artiste introuvable : {old}")
         new_id = identity.id_for_rename(req.first_name, req.last_name, old, _taken_names())
         if new_id != old:
-            ok, msg = user_utils.rename_user(old, new_id)
+            ok, msg = rename.rename_user(old, new_id)
             if not ok:
                 raise ValueError(msg)
         else:

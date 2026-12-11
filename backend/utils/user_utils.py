@@ -84,68 +84,6 @@ def create_user_dir(name: str) -> None:
     log.debug("User dir ready for '%s'", name)
 
 
-def rename_user(old: str, new: str) -> tuple[bool, str]:
-    """Rename artist *old* -> *new* (renames FLUX_ROOT/USER/<old>).
-
-    Names are stored FULL UPPERCASE. If *old* is the active user, the active
-    user follows the rename. Returns (ok, message).
-    """
-    old = (old or "").strip().upper()
-    new = (new or "").strip().upper()
-    if not new:
-        return False, "Le nom ne peut pas être vide."
-    if new == old:
-        return False, "Le nouveau nom est identique."
-    if not is_valid_user_name(new):
-        return False, f"Nom invalide : {new}"
-    if not user_exists(old):
-        return False, f"Artiste introuvable : {old}"
-    if user_exists(new):
-        return False, f"Un artiste nommé {new} existe déjà."
-    from features.accounts import aliases
-    if not aliases.can_take_name(old, new):
-        return False, f"{new} a appartenu à un autre artiste, son historique le suit."
-    try:
-        paths.get_user_dir(old).rename(paths.get_user_dir(new))
-    except OSError as exc:
-        log.error("rename_user %s -> %s failed: %s", old, new, exc)
-        return False, f"Échec du renommage : {exc}"
-    try:
-        # Chat, mentions, activity, calendar keep the old name: readers resolve it.
-        aliases.record_rename(old, new)
-    except (OSError, RuntimeError) as exc:
-        log.error("rename_user %s -> %s: alias not recorded: %s", old, new, exc)
-    if get_current_user() == old:
-        config.set_current_user(new)
-        config.set("username", new)
-        # Frozen: config.json (bootstrap) is a separate file from the prefs.
-        paths.set_config_username(new)
-    from features.accounts import sup_access
-    sup_access.follow_user_rename(old, new)
-    log.info("Renamed artist '%s' -> '%s'", old, new)
-    return True, f"{old} renommé en {new}"
-
-
-def follow_rename(name: str | None) -> str | None:
-    """Saved user of this machine renamed on another one: return the new name.
-
-    A machine keeps the old name in its prefs; without this it would keep writing as
-    the retired name and recreate an empty USER/<old> next to USER/<new>. Unchanged
-    when the name was never renamed, still has its own folder, or FLUX_ROOT is unset.
-    """
-    if not name:
-        return name
-    try:
-        from features.accounts import aliases
-        new = aliases.resolve_user(name.strip().upper())
-        if new != name.strip().upper() and not user_exists(name) and user_exists(new):
-            log.info("Saved user '%s' was renamed '%s', following", name, new)
-            return new
-    except (OSError, RuntimeError) as exc:
-        log.warning("follow_rename %s: %s", name, exc)
-    return name
-
-
 def delete_user(name: str) -> tuple[bool, str]:
     """Delete artist *name* (removes FLUX_ROOT/USER/<name> and its data).
 
