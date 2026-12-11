@@ -56,6 +56,25 @@ python tools/publish/install_hook.py
   elevation (no neon or glow).
 * New dependency: permissive license only (MIT, BSD, Apache), no linked GPL, and nothing that consumes a DCC license.
 
+## Code style
+
+Every line written or touched follows these rules. Untouched legacy code is rewritten brick by brick.
+
+* **Pleasant for a human to read.** A file reads top to bottom: what it does and why in a short header, the public
+  entry first, helpers below. Plain names, no abbreviations. A blank line between steps. No clever one-liners or
+  nested comprehensions. A comment says why, never what; one before each non-obvious step; a docstring on every
+  public function.
+* **As little code as possible, as simple as possible**, without cutting features or ambition. Reuse before writing,
+  delete before adding, no abstraction before the third duplicate, no speculative option or layer, the standard
+  library before a new dependency. Easy to maintain beats clever.
+* **Structure.** Constants and configuration at the top of a module. One function, one job, short. Types on every
+  signature. `@dataclass` for data, `Protocol` for contracts, dependencies passed in rather than created inside.
+  Layers point inward: `core` (pure rules, no I/O) <- `services` (use cases) <- `infrastructure` / `adapters`
+  (disk, network, external pipes) and `ui` (HTTP routes, CLI, pages). A small script stays flat.
+* **Errors and side effects.** Precise exceptions, translated at each layer boundary (`raise X from exc`), never a
+  bare `except:`. Importing a module triggers nothing (no file, network or print). Logging with `%s`, no `print`.
+* A full guide with examples and the automatic checks (ruff, type checking) lands in `docs/development/`.
+
 ## Tests
 
 | What | Command |
