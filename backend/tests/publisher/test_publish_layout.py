@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from features.publisher.publish_layout import (
-    archive_flat_last, find_last_file, find_version_file, highest_flat_version,
+    find_last_file, find_version_file, highest_flat_version,
     highest_version_any, last_extensions, published_files, publish_into_layout,
     reserve_version, sequence_folder,
 )
@@ -99,12 +99,6 @@ class LayoutReaders(unittest.TestCase):
         publish_into_layout(_src(self.tmp, "b.abc", "2"), self.dest, _BASE)
         self.assertEqual(highest_version_any(self.dest, _BASE), 2)
         self.assertEqual(get_next_version(self.dest, _BASE), 3)
-
-    def test_archive_flat_last_drops_metadata(self):
-        publish_into_layout(_src(self.tmp, "a.abc", "1"), self.dest, _BASE)
-        self.assertEqual(archive_flat_last(self.dest, _BASE, ".abc"), 1)
-        self.assertFalse((self.dest / "last" / f"{_BASE}_last.abc.flux.json").exists())
-        self.assertIsNone(archive_flat_last(self.dest, _BASE, ".fbx"))
 
 
 if __name__ == "__main__":

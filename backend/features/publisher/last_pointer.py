@@ -12,8 +12,7 @@
 #
 # Classification (first match wins): size > storage.last_link_threshold_gb (non USD) -> link;
 # sequence or .vdb -> link; project override storage.last_mode[<ext>]; USD layer ext -> layer;
-# anything else -> copy. A LAST without metadata is a legacy copy: it is archived as a vNNN
-# before the next publish (no disk migration).
+# anything else -> copy.
 
 from __future__ import annotations
 
@@ -39,7 +38,6 @@ MODE_LAYER = "layer"
 MODE_COPY = "copy"
 MODE_LINK = "link"
 MODES = (MODE_LAYER, MODE_COPY, MODE_LINK)
-MODE_LEGACY = "legacy"   # LAST file with no metadata (pre ADR 0017)
 
 USD_EXTS = (".usd", ".usda", ".usdc", ".usdz")
 LAYER_EXTS = (".usd", ".usda", ".usdc")      # .usdz is a package, never a pointer layer
@@ -281,7 +279,7 @@ _STR_ENTRY_RE = re.compile(r'string\s+(\w+)\s*=\s*"((?:[^"\\]|\\.)*)"')
 
 
 def read_layer_flux(path: Path) -> dict | None:
-    """customLayerData.flux of a USD file, or None (legacy copy / not a pointer)."""
+    """customLayerData.flux of a USD file, or None (not a pointer)."""
     text = _usd_text_header(path)
     if text is not None:
         m = _FLUX_DICT_RE.search(text)
@@ -471,7 +469,8 @@ def read_last(dest: Path, base: str, ext: str) -> dict | None:
     """Describe the LAST of *base* for *ext*.
 
     Returns {"mode", "path" (LAST file or .link), "target" (file/folder to load),
-    "version" (vNNN or None for legacy)} or None when there is no LAST.
+    "version" (vNNN, None when the metadata is
+    unreadable)} or None when there is no LAST.
     """
     data = last_path(dest, base, ext)
     link = link_path(dest, base, ext)
@@ -495,14 +494,7 @@ def read_last(dest: Path, base: str, ext: str) -> dict | None:
                 "version": meta.get("version") if isinstance(meta, dict) else None}
     if ext.lower() in LAYER_EXTS:
         flux = read_layer_flux(data)
-        if flux:
-            return {"mode": MODE_LAYER, "path": data, "target": data,
-                    "version": flux.get("version")}
-    return {"mode": MODE_LEGACY, "path": data, "target": data, "version": None}
-
-
-def forget_last(dest: Path, base: str, ext: str) -> None:
-    """Drop LAST metadata so a writer rendering straight into LAST is not mistaken
-    for the already versioned bytes (legacy ROP writers)."""
-    _remove(meta_path(dest, base, ext))
-    _remove(link_path(dest, base, ext))
+        # A crate pointer read without pxr has no readable version, it still loads.
+        return {"mode": MODE_LAYER, "path": data, "target": data,
+                "version": flux.get("version") if flux else None}
+    return {"mode": MODE_COPY, "path": data, "target": data, "version": None}

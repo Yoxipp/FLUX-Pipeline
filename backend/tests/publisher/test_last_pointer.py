@@ -13,7 +13,7 @@ from unittest import mock
 from flux_naming.naming import get_base_name, parse_filename, strip_version
 from features.publisher import last_pointer as lp
 from features.publisher.publish_layout import (
-    archive_flat_last, find_last_file, highest_flat_version, last_version_label,
+    find_last_file, highest_flat_version, last_version_label,
     next_publish_version, publish_into_layout,
 )
 from features.publisher.version_resolver import get_last_file
@@ -240,19 +240,6 @@ class Concurrency(unittest.TestCase):
             self.assertTrue(_last(dest, ".bgeo.sc", ".flux.json").is_file())
             self.assertEqual(highest_flat_version(dest, _BASE, ".bgeo.sc"), 2)
             self.assertEqual(highest_flat_version(dest, _BASE, ".sc"), 0)
-
-
-class RopWriterCompat(unittest.TestCase):
-    def test_archive_flat_last_on_derived_last(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            dest = tmp / "main"
-            publish_into_layout(_src(tmp, "a.abc", "v1"), dest, _BASE)
-            self.assertEqual(archive_flat_last(dest, _BASE, ".abc"), 1)
-            # metadata dropped, no duplicate version written
-            self.assertFalse(_last(dest, ".abc", ".flux.json").exists())
-            self.assertFalse((dest / "v002").exists())
-            self.assertIsNone(archive_flat_last(dest, _BASE, ".fbx"))
 
 
 if __name__ == "__main__":

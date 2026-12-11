@@ -235,19 +235,6 @@ def next_publish_version(dest_folder: Path, base: str, ext: str) -> int:
     return highest_flat_version(dest_folder, base, ext) + 1
 
 
-def archive_flat_last(dest_folder: Path, base: str, ext: str,
-                      padding: int = DEFAULT_PADDING) -> int | None:
-    """Drop LAST metadata before a writer renders straight into last/ (legacy ROP writers).
-
-    Returns the highest version on disk for *ext* (the writer's output is that + 1), or None
-    when there was no LAST.
-    """
-    if lp.read_last(dest_folder, base, ext) is None:
-        return None
-    lp.forget_last(dest_folder, base, ext)
-    return highest_flat_version(dest_folder, base, ext) or None
-
-
 # ── readers ─────────────────────────────────────────────────────────────────────
 
 def is_listed(name: str) -> bool:
