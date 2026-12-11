@@ -1,7 +1,7 @@
 # events.py — the internal message bus of the Flows (01_ARCHITECTURE §1, §10).
 #
-# A leaf module: stdlib only, importable from anywhere (features/ will emit
-# on_publish through it in P5). The engine emits run messages (run_started,
+# A leaf module: stdlib only, importable from anywhere (backend/event_wiring.py
+# hands it the core.events PUBLISH_DONE of a publish, P5). The engine emits run messages (run_started,
 # node_state, link_value, log, run_finished, notify); each WS client of
 # /flows/ws holds one Subscription.
 #
@@ -12,7 +12,7 @@
 #
 # P5: local listeners (``listen`` / ``signal``) carry the events born in a backend
 # (publish_done for event.on_publish) to the scheduler, never to the WS. publish_done
-# is the only entry point features/ uses: it is cut by FLUX_FLOWS_HOOKS=0 (read at each
+# is the only entry point event_wiring uses: it is cut by FLUX_FLOWS_HOOKS=0 (read at each
 # call, like flux_actions/switch.py), a no-op without listener, and never raises.
 
 from __future__ import annotations

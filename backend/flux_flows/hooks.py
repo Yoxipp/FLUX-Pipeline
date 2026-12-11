@@ -1,8 +1,8 @@
 # hooks.py — event.on_publish: from a publish that succeeded to the flows waiting for it
 # (01_ARCHITECTURE §9, arbitration A9).
 #
-# features/activity/activity_writer.log_publish calls flux_flows.events.publish_done
-# (the only flux_flows import of features/). The scheduler listens to it and asks
+# features/activity/activity_writer.log_publish emits core.events PUBLISH_DONE, which
+# event_wiring hands to flux_flows.events.publish_done. The scheduler listens to it and asks
 # this module which active flows want that publish. A local event: the flows run on
 # the backend of the artist who publishes, without the host lock.
 # type and version come from the name and the extension (publish_record); soft is sent

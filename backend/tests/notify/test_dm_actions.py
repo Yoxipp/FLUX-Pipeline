@@ -121,7 +121,7 @@ class HandleTests(unittest.TestCase):
         with mock.patch("features.calendar.calendar_store.load", return_value=data), \
              mock.patch("features.calendar.calendar_store.save") as save, \
              mock.patch("features.accounts.aliases.load_aliases", return_value={}), \
-             mock.patch("features.activity.chat_manager._record_mentions") as ping:
+             mock.patch("features.activity.chat_manager.record_mentions") as ping:
             text, done = dm_actions.handle("PROJ", "111", dm_actions.make_id("post", "PROJ", "cal_1"), ["7"])
             self.assertTrue(done)
             item = data["items"][0]

@@ -37,11 +37,10 @@ def _ping(project: str, from_user: str, to_user: str, text: str, detail: str = "
     *detail* (proposal | accept | postpone | decline), *span* and *title* make the phone
     notification (the title only when the project allows it, ADR 0072)."""
     try:
-        from features.activity.chat_manager import _now, _record_mentions
-        d, t = _now()
-        _record_mentions(from_user, f"cal_{uuid.uuid4().hex[:8]}", f"@{to_user} {text}", d, t, project,
-                         notify_kind="calendar", notify_detail=detail, notify_entity=span,
-                         notify_text=title)
+        from features.activity.chat_manager import record_mentions
+        record_mentions(from_user, f"cal_{uuid.uuid4().hex[:8]}", f"@{to_user} {text}", project=project,
+                        notify_kind="calendar", notify_detail=detail, notify_entity=span,
+                        notify_text=title)
     except Exception as exc:  # noqa: BLE001
         log.warning("Calendar ping to %s failed: %s", to_user, exc)
 

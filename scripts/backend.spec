@@ -50,6 +50,8 @@ hidden = (
     + flow_node_modules
     + dispatcher_modules
     + usd_modules
+    # core.events loads the listeners of the process by module name (event_wiring.py).
+    + ["event_wiring"]
     # Discord bot Gateway (ADR 0073): imported inside a function of features/notify/discord_bot.py.
     + collect_submodules("websockets")
 )

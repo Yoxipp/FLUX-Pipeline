@@ -230,12 +230,11 @@ def _calendar(project: str, user: str, op: str, item_id: str, value: str) -> str
     # Same ping back to the author as routers/team_calendar.respond.
     if item.get("created_by") and not same_user(item["created_by"], user):
         try:
-            from features.activity.chat_manager import _now, _record_mentions
-            d, t = _now()
-            _record_mentions(user, f"cal_{datetime.now().strftime('%H%M%S%f')}",
-                             f"@{item['created_by']} {words[op]} : {item['title']} ({span})", d, t, project,
-                             notify_kind="calendar", notify_detail=CALENDAR_ACTION[op], notify_entity=span,
-                             notify_text=item["title"])
+            from features.activity.chat_manager import record_mentions
+            record_mentions(user, f"cal_{datetime.now().strftime('%H%M%S%f')}",
+                            f"@{item['created_by']} {words[op]} : {item['title']} ({span})", project=project,
+                            notify_kind="calendar", notify_detail=CALENDAR_ACTION[op], notify_entity=span,
+                            notify_text=item["title"])
         except Exception as exc:  # noqa: BLE001 - the answer is saved
             log.warning("calendar ping after a Discord button skipped: %s", exc)
     log.info("discord button %s on %s by %s", op, project, user)

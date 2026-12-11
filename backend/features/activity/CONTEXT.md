@@ -4,8 +4,13 @@
 
 Fil d'activite, chat, @mentions : `activity_writer.py`, `activity_reader.py`, `chat_manager.py`, `history.py` (JSONL append-only sous lock inter-process, rotation vers `CONFIG/archive/`), `read_state.py`. Routes : `routers/activity.py` (ETag via `repository.version_token`).
 
-**`log_publish` (zone fragile, P5 Flows)** : apres l'ecriture d'activite, appelle `flux_flows.events.publish_done` (seul
-import de `flux_flows` dans `features/`) pour l'evenement `event.on_publish`. Non bloquant, sans effet sans flow actif
+**Evenements (bus `core/events.py`)** : activity n'importe ni notify ni Flows. `log_publish` emet `PUBLISH_DONE`,
+`record_mentions` et les appels du chat emettent `MENTIONS` ; les abonnes sont declares dans `backend/event_wiring.py`
+(charge au premier emit du process, backend ou DCC) : Flows `event.on_publish` puis notify. Un abonne qui leve est
+loggue, jamais remonte.
+
+**`log_publish` (zone fragile, P5 Flows)** : apres l'ecriture d'activite, emet `PUBLISH_DONE` ; cote Flows
+`flux_flows.events.publish_done` donne l'evenement `event.on_publish`. Non bloquant, sans effet sans flow actif
 OnPublish, coupe par `FLUX_FLOWS_HOOKS=0` (lu a chaque appel, Parametres avances "Flows apres publish"), une emission
 qui leve est loggee sans toucher au publish (`tests/publisher/test_publish_hooks.py`). Commit isole (`git revert` possible).
 

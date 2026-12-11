@@ -134,3 +134,14 @@ source_modules =
 forbidden_modules =
     features
 allow_indirect_imports = true
+
+# activity emits on core.events, it never calls its consumers (bricks step 4, Events): notify and
+# Flows listen through event_wiring.py. notify may read activity (one way).
+[importlinter:contract:activity-does-not-import-consumers]
+name = activity does not import notify or flux_flows (use core.events)
+type = forbidden
+source_modules =
+    features.activity
+forbidden_modules =
+    features.notify
+    flux_flows

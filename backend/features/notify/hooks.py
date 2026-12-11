@@ -1,8 +1,9 @@
-# hooks.py - the single entry points the rest of FLUX calls (one per event source).
+# hooks.py - the single entry points of notify (one per event source).
 #
-#   on_mentions     chat_manager._record_mentions (chat @mention and calendar pings)
+#   on_mentions     MENTIONS event of chat_manager (chat @mention and calendar pings), event_wiring
 #   on_production   routers/production.put_production (task assigned, new retake)
-#   on_publish      activity_writer.log_publish (followed / favorite / assigned publish)
+#   on_publish      PUBLISH_DONE event of activity_writer.log_publish (followed / favorite /
+#                   assigned publish), event_wiring
 #
 # Each one returns at once: the work (reading accounts, the production document) runs
 # in a daemon thread and never raises. Who receives a publish reuses the personal feed

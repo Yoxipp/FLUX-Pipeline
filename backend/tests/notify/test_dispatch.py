@@ -153,7 +153,7 @@ class MentionHookTests(unittest.TestCase):
              mock.patch.object(chat_manager, "load_aliases", return_value={}), \
              mock.patch.object(chat_manager, "append_events", return_value=True),              mock.patch.object(chat_manager, "get_mentions_path", return_value=Path("unused.json")), \
              mock.patch.object(hooks, "on_mentions") as on_mentions:
-            chat_manager._record_mentions(*args, **kwargs)
+            chat_manager.record_mentions(*args, **kwargs)
         return on_mentions
 
     def test_chat_mentions_carry_the_message(self):

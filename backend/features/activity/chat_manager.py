@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from core import events
 from core.constants import ARCHIVE_STEM_MENTIONS
 from core.logger import get_logger
 from core.paths import (
@@ -117,7 +118,7 @@ def post_message(
         return msg_id
     # Record mentions (best-effort — never fail the send if this part errors).
     try:
-        _record_mentions(
+        record_mentions(
             from_user=user, msg_id=msg_id, text=text, date=date, time=time, project=project,
             audience=audience,
         )
@@ -138,8 +139,8 @@ def _notify_everyone(user: str, text: str, project: str | None, audience=None, q
     targets = [u for u in get_user_list() if not same_user(u, user, table) and (audience is None or audience(u))
                and not (quiet is not None and quiet(u))]
     if targets and project:
-        from features.notify import hooks as notify_hooks
-        notify_hooks.on_mentions(user, targets, project, "mention", "appel", "chat", text)
+        events.emit(events.MENTIONS, {"from_user": user, "targets": targets, "project": project, "kind": "mention",
+                                      "detail": "appel", "entity": "chat", "text": text})
 
 
 # Edit and delete (ADR 0084, 2026-10-31): the log stays append-only. A change is one more
@@ -250,8 +251,9 @@ def parse_pings(message: str) -> list[str]:
 
 # ── @mentions ─────────────────────────────────────────────────────────────────
 
-def _record_mentions(
-    from_user: str, msg_id: str, text: str, date: str, time: str, project: str | None = None,
+def record_mentions(
+    from_user: str, msg_id: str, text: str, date: str | None = None, time: str | None = None,
+    project: str | None = None,
     *, notify_kind: str = "mention", notify_detail: str = "", notify_entity: str = "",
     notify_text: str | None = None, audience=None,
 ) -> None:
@@ -259,13 +261,15 @@ def _record_mentions(
 
     Resolves each @name against the real user list (case-insensitive) so a typo
     doesn't spam a phantom user, and skips self-mentions. The same targets get a
-    phone notification (features.notify, *notify_kind* "calendar" for calendar pings)
+    phone notification (MENTIONS event, *notify_kind* "calendar" for calendar pings)
     carrying *notify_text* (default: the message), shown only when the project allows
     it (include_text, ADR 0072).
     """
     raw = parse_pings(text)
     if not raw:
         return
+    if date is None or time is None:
+        date, time = _now()
     table = load_aliases()
     users = {u.lower(): u for u in get_user_list()}
     for old, new in table.items():          # @OLDNAME reaches the artist's current name
@@ -298,12 +302,9 @@ def _record_mentions(
     # Append + rotate: bounds the hot file and archives the overflow (Phase 3).
     if not append_events(mpath, new_entries, ARCHIVE_STEM_MENTIONS, _MENTIONS_COLLECTION):
         log.error("Failed to write chatMentions.json at %s", mpath)
-    try:
-        from features.notify import hooks as notify_hooks
-        notify_hooks.on_mentions(from_user, targets, project, notify_kind, notify_detail, notify_entity,
-                                 text if notify_text is None else notify_text)
-    except Exception as exc:  # noqa: BLE001 - a phone notification never fails a message
-        log.warning("Notify for mentions skipped: %s", exc)
+    events.emit(events.MENTIONS, {"from_user": from_user, "targets": targets, "project": project,
+                                  "kind": notify_kind, "detail": notify_detail, "entity": notify_entity,
+                                  "text": text if notify_text is None else notify_text})
 
 
 def _mentions_read_path(path: Path | None) -> Path:
