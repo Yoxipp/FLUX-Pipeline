@@ -10,7 +10,7 @@ from unittest import mock
 
 from pxr import Sdf, UsdUtils
 
-from features.publisher import last_pointer as lp
+from core.publish_store import last_pointer as lp
 from features.render import job_builder, team_settings
 from features.render.blade import flux_freeze_at_start as blade
 from tests.render.studio_fixture import write_env

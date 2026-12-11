@@ -1,4 +1,4 @@
-# features/publisher/copy_limits.py — caps on the source -> vNNN publish copy.
+# core/publish_store/copy_limits.py — caps on the source -> vNNN publish copy.
 #
 # Measured 2026-10-22 on the school share: heavy publishes started together are the
 # only load that saturates the server. Two per-machine settings (Parametres avances):

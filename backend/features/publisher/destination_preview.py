@@ -9,8 +9,8 @@ from pathlib import Path
 
 from core.constants import LAST_LABEL
 from flux_naming.naming import format_version
-from features.publisher import publish_layout as pl
-from features.publisher.publish_core import resolve_publish_path
+from core.publish_store import publish_layout as pl
+from core.publish_store.resolve import resolve_publish_path
 
 # Existing entries shown by name; the rest is only counted.
 MAX_SHOWN = 4

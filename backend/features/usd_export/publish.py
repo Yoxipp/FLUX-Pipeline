@@ -15,9 +15,9 @@ from pathlib import Path
 from core.logger import get_logger
 from flux_naming.constants import DEFAULT_VARIANT
 from flux_naming.naming import format_version
-from features.publisher import last_pointer as lp
-from features.publisher.publish_core import ensure_dir
-from features.publisher.publish_layout import (
+from core.publish_store import last_pointer as lp
+from core.paths import ensure_dir
+from core.publish_store.publish_layout import (
     discard_rendered_version, reserve_layered_version, sequence_folder,
 )
 

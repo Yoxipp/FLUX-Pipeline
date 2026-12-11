@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from core.constants import JSON_MODIF_LOG
-from features.publisher import modif_log
+from core.publish_store import modif_log
 
 
 # Pin the JSON backend so a dev config flipped to sqlite does not fail these tests.

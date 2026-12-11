@@ -25,7 +25,7 @@ def _publish_base(path: Path) -> tuple[str, str | None]:
     """(publish base, vNNN or None) of a published file of a ``{variant}/{vNNN|last}/`` folder:
     ``last/<base>_last.usda`` -> (base, None), ``v003/<base>_v003.usda``, ``v003/<base>.usda``
     or the layer ``v003/<base>_model.usda`` -> (base, v003). ("", None) for any other name."""
-    from features.publisher.last_pointer import parse_published_name
+    from core.publish_store.last_pointer import parse_published_name
     from flux_naming.naming import get_base_name, parse_filename, parse_version
 
     stem, _ext, _role = parse_published_name(path.name)

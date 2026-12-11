@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from features.publisher import last_pointer as lp
+from core.publish_store import last_pointer as lp
 from features.render import freeze
 
 _LEAF = '#usda 1.0\n(\n    defaultPrim = "A"\n)\ndef Xform "A" {}\n'

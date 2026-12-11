@@ -106,7 +106,7 @@ def _version_entry(parent: Path, base: str, version: str) -> Path:
 
 def component_last(project_path: str | Path, name: str) -> Path | None:
     """The last/ pointer layer of the component of *name*, None when it was never created."""
-    from features.publisher import last_pointer as lp
+    from core.publish_store import last_pointer as lp
 
     loc = _location(project_path, name)
     if loc is None:
@@ -147,7 +147,7 @@ def _open_entry(entry: Path):
 
 def component_versions(parent: Path, base: str) -> list[str]:
     """vNNN labels whose entry file exists, ascending."""
-    from features.publisher.publish_layout import version_dirs
+    from core.publish_store.publish_layout import version_dirs
 
     return [d.name for _, d in version_dirs(parent) if _version_entry(parent, base, d.name).is_file()]
 
@@ -730,8 +730,8 @@ def _compose(project_path: str | Path, name: str, recipe: dict, *, user: str = "
              force: bool = False, note: str = "") -> dict | None:
     """Write a new component version from *recipe* (normalized). None when nothing changed."""
     from flux_naming.naming import format_version
-    from features.publisher import last_pointer as lp
-    from features.publisher.publish_layout import (
+    from core.publish_store import last_pointer as lp
+    from core.publish_store.publish_layout import (
         discard_rendered_version, reserve_version, sequence_folder,
     )
 
@@ -763,7 +763,7 @@ def _compose(project_path: str | Path, name: str, recipe: dict, *, user: str = "
         raise
     last = lp.write_last(parent, base, COMPONENT_EXT, entry, ver, lp.MODE_LAYER, user=user)
     # Same history as a publish (read by the Folder Manager note panel).
-    from features.publisher.modif_log import append_log
+    from core.publish_store.modif_log import append_log
 
     files = ", ".join(f"{fid} {r['version']}".strip() for fid, r in resolved.items()) or "aucun fichier"
     append_log(parent, base, version, f"{note or 'asset USD'} : {files}", user or "flux")

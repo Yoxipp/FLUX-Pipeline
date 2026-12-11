@@ -16,7 +16,7 @@ from typing import Any, Dict
 
 from flux_core import CommandBase, register
 
-from features.publisher.publish_core import resolve_publish_path
+from core.publish_store.resolve import resolve_publish_path
 
 
 @register("build_output_path")

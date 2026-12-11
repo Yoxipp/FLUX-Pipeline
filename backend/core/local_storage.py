@@ -2,13 +2,13 @@
 #
 # Covers scenarios (a) NAS and (b) synced cloud folder in one: *root* is just a
 # directory path (local, UNC "\\nas\prods\...", or a OneDrive/Terabox folder that
-# appears local). It REUSES the existing token/path resolution (publish_core.
-# resolve_publish_path) behind the StorageLocator surface — it does not rewrite the
+# appears local). It REUSES the existing token/path resolution (publish_store.
+# resolve) behind the StorageLocator surface — it does not rewrite the
 # layout. With root = the projects dir (the default), the resolved paths are
 # byte-for-byte what the code produces today.
 #
-# Imports of features.publisher stay lazy inside the methods: publish_core pulls in
-# tokens.py -> core.repository_factory, so a top-level import here would create a
+# The import of core.publish_store stays lazy inside the method: resolve pulls in
+# core.tokens_store -> core.repository_factory, so a top-level import here would create a
 # module-load cycle. The factory also builds this backend lazily for the same reason.
 
 from __future__ import annotations
@@ -41,8 +41,8 @@ class LocalStorage:
             raise NotImplementedError(
                 f"LocalStorage only resolves kind='publish' for now, got {kind!r}."
             )
-        # lazy: publish_core -> tokens -> repository_factory would cycle at import
-        from features.publisher.publish_core import resolve_publish_path
+        # lazy: resolve -> tokens_store -> repository_factory would cycle at import
+        from core.publish_store.resolve import resolve_publish_path
 
         dest = resolve_publish_path(self._project_path(project), filename)
         if dest is None:

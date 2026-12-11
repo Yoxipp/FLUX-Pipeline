@@ -1040,7 +1040,7 @@ async def houdini_export_usd(req: HoudiniLightExportRequest) -> dict:
         raise HTTPException(status_code=400, detail=f"Projet introuvable : {req.project_name}")
 
     from flux_naming.naming import get_base_name
-    from features.publisher.publish_core import resolve_publish_path
+    from core.publish_store.resolve import resolve_publish_path
 
     full = f"{req.filename}.{req.fmt}"
     rp = resolve_publish_path(project_path, full)
@@ -1069,7 +1069,7 @@ async def houdini_export_usd(req: HoudiniLightExportRequest) -> dict:
 def _resolve_look_target(project_path, filename: str, fmt: str) -> tuple[str, str]:
     """(publish folder, base name) for a look publish, or 400 when tokens cannot place it."""
     from flux_naming.naming import get_base_name
-    from features.publisher.publish_core import resolve_publish_path
+    from core.publish_store.resolve import resolve_publish_path
 
     full = f"{filename}.{fmt.lstrip('.')}"
     dest = resolve_publish_path(project_path, full)
@@ -1485,7 +1485,7 @@ async def maya_export_usd(req: MayaLightExportRequest) -> dict:
         # the publish's {variant} folder: an immutable vNNN/ folder + a last/ pointer layer
         # (ADR 0017, 0097).
         from flux_naming.naming import get_base_name
-        from features.publisher.publish_core import resolve_publish_path
+        from core.publish_store.resolve import resolve_publish_path
         from features.usd_export import publish_light_asset
         from features.usd_export.contract import light_asset_from_dict
 
@@ -1654,8 +1654,9 @@ async def maya_publish(req: MayaPublishRequest) -> dict:
     from core.paths import get_project_path
     from dcc.maya.maya_connection import send_command_direct
     from flux_naming.naming import format_version, get_base_name
-    from features.publisher.publish_core import publish_file, resolve_publish_path
-    from features.publisher.publish_layout import next_publish_version
+    from core.publish_store.resolve import resolve_publish_path
+    from features.publisher.publish_core import publish_file
+    from core.publish_store.publish_layout import next_publish_version
 
     user = req.user or config.get_current_user() or "unknown"
     project_path = get_project_path(req.project_name)

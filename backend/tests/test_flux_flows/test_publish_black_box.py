@@ -112,7 +112,7 @@ class PublishBlackBox(unittest.TestCase):
         with FakeHttp(hou.run) as srv, \
                 mock.patch.object(primitives, "scan_ports", return_value=[{"port": srv.port, "pid": 1}]), \
                 mock.patch("core.dcc_instances.resolve_port", return_value=srv.port), \
-                mock.patch("features.publisher.publish_core.resolve_publish_path",
+                mock.patch("core.publish_store.resolve.resolve_publish_path",
                            return_value=self.project / "publish"), \
                 mock.patch("flux_actions.runner.run_houdini_publish_action") as runner:
             rec, outputs = self._run(_shipped("publish_houdini"), {"name": "demo_sq010_sh0010_fx_sim_smoke", "format": ".abc"},

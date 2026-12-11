@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from flux_naming.naming import get_base_name, is_version_label, parse_version, split_extension
-from features.publisher.modif_log import read_logs
+from core.publish_store.modif_log import read_logs
 
 _SIDE_SUFFIXES = (".flux.json", ".link")
 

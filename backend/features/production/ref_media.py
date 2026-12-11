@@ -27,7 +27,7 @@ from flux_naming import layout
 from flux_naming.constants import LAST_LABEL, REF_DIR
 from flux_naming.naming import format_token
 from flux_naming.tokens import ep_of_seq, type_of_name
-from features.publisher.modif_log import append_log, read_logs
+from core.publish_store.modif_log import append_log, read_logs
 
 # Extensions the embed zone understands. Kept broad on the video side; the
 # renderer plays whatever Chromium can decode (mp4/webm reliably, mov/m4v often).

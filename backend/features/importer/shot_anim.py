@@ -22,8 +22,8 @@ _USD_EXTS = (".usd", ".usda", ".usdc")
 def _publishes(folder: Path, base: str) -> tuple[str, dict[str, str]]:
     """(last/ file or "", {vNNN: root file}) of the USD publish *base* in its {variant}
     *folder*. A version is ``vNNN/<base>.usd*`` (layered) or ``vNNN/<base>_vNNN.usd*``."""
-    from features.publisher import last_pointer as lp
-    from features.publisher.publish_layout import version_dirs
+    from core.publish_store import last_pointer as lp
+    from core.publish_store.publish_layout import version_dirs
 
     last = next((str(p) for e in _USD_EXTS if (p := lp.last_path(folder, base, e)).is_file()), "")
     versions = {}

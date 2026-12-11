@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from core.paths import is_subpath
-from features.publisher.modif_log import get_logs_for_file, read_logs
+from core.publish_store.modif_log import get_logs_for_file, read_logs
 from flux_naming.naming import get_base_name
 from core.logger import get_logger
 

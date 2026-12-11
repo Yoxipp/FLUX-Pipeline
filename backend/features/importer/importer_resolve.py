@@ -20,9 +20,9 @@ from flux_naming.constants import (
 )
 from flux_naming.naming import build_filename, get_base_name, is_version_label, project_token
 from flux_naming.tokens import tasks_of
-from features.publisher import last_pointer as lp
-from features.publisher import publish_layout as pl
-from features.publisher.publish_core import resolve_publish_path
+from core.publish_store import last_pointer as lp
+from core.publish_store import publish_layout as pl
+from core.publish_store.resolve import resolve_publish_path
 
 log = get_logger(__name__)
 

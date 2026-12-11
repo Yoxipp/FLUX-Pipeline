@@ -1,4 +1,4 @@
-# publish_core.py — core publish pipeline: path resolution, version archiving, file copy.
+# publish_core.py — core publish pipeline: version write, logs, after-publish hooks.
 
 from __future__ import annotations
 
@@ -7,64 +7,15 @@ from pathlib import Path
 from core.logger import get_logger
 from core.paths import ensure_dir
 from features.activity.activity_writer import log_publish
-from flux_naming.naming import format_version, get_base_name, parse_filename, project_token
-from flux_naming import layout
-from core.tokens_store import load_tokens
-from flux_naming.tokens import type_of_name
-from features.publisher.modif_log import append_log
-from features.publisher.last_pointer import full_ext
-from features.publisher.publish_layout import publish_into_layout
+from flux_naming.naming import format_version, get_base_name, parse_filename
+from core.publish_store.last_pointer import full_ext
+from core.publish_store.modif_log import append_log
+from core.publish_store.publish_layout import (
+    finalize_rendered_version, flat_version_path, publish_into_layout,
+)
+from core.publish_store.resolve import resolve_publish_path
 
 log = get_logger(__name__)
-
-
-# ── path resolution ────────────────────────────────────────────────────────────
-
-def _check_tokens(project_path: Path, parsed: dict) -> str | None:
-    """French reason (shown in the UI) why *parsed* does not belong to the project, else None."""
-    if parsed["project"] != project_token(project_path):
-        return f"Projet du nom de fichier ({parsed['project']}) different du projet {project_path.name}"
-    tokens = load_tokens(project_path)
-    if parsed["is_shot"]:
-        if parsed["step"] not in tokens.get("step_shot", []):
-            return f"Step de plan inconnu : {parsed['step']}. Ajoute-le aux tokens step_shot du projet."
-        return None
-    if parsed["type"] not in tokens.get("type", []):
-        return f"Type inconnu : {parsed['type']}"
-    if parsed["step"] not in tokens.get("step", []):
-        return f"Step inconnu : {parsed['step']}"
-    known = type_of_name(tokens, parsed["name"])
-    if known is not None and known != parsed["type"]:
-        return f"L'asset {parsed['name']} est de type {known}, pas {parsed['type']}"
-    return None
-
-
-def resolve_publish_path(project_path: Path, filename: str) -> Path | None:
-    """Return the destination folder for *filename* inside *project_path* (ADR 0097).
-
-    The {variant} folder of the template, which holds vNNN/ and last/:
-      asset: <project>/assets/{type}/{name}/{step}/{task}/{variant}
-      shot:  <project>/shots/[{ep}/]{seq}/{shot}/{step}/{task}/{variant}
-    None when *filename* is unparseable or its tokens do not belong to the project.
-    """
-    parsed = parse_filename(filename)
-    if parsed is None:
-        log.warning("Cannot parse filename: %s", filename)
-        return None
-    reason = _check_tokens(project_path, parsed)
-    if reason:
-        log.warning("Publish path refused for %s: %s", filename, reason)
-        return None
-    return layout.variant_dir(project_path, parsed)
-
-
-def explain_unresolved_publish(project_path: Path, filename: str) -> str:
-    """Human readable (French, shown in the UI) reason why ``resolve_publish_path``
-    returned None for *filename*. Read-only: it never changes the resolution."""
-    parsed = parse_filename(filename)
-    if parsed is None:
-        return f"Nom de fichier non conforme aux tokens FLUX : {filename}"
-    return _check_tokens(project_path, parsed) or f"Chemin de publication introuvable pour {filename}"
 
 
 # ── logical filename ─────────────────────────────────────────────────────────
@@ -130,13 +81,26 @@ def copy_publish(
 
     log.info("Published %s → %s (v%03d)", filename, dest_path, new_ver)
     # ADR 0019: proxy layer + asset (component) refresh, both on the immutable version.
-    from features.publisher.publish_layout import flat_version_path
     from features.publisher.usd_publish_hooks import after_usd_publish
 
     ext = full_ext(source_path.name)
     after_usd_publish(dest_folder, base_name, ext,
                       flat_version_path(dest_folder, base_name, new_ver, ext), user=user)
     return dest_path
+
+
+def finalize_publish(dest_folder: Path, base: str, ext: str, ver: int, *,
+                     is_sequence: bool = False, pattern: str | None = None,
+                     user: str = "") -> Path | None:
+    """finalize_rendered_version + the USD hooks, for a writer that can render USD in place."""
+    active = finalize_rendered_version(dest_folder, base, ext, ver, is_sequence=is_sequence,
+                                       pattern=pattern, user=user)
+    if active is not None and not is_sequence:
+        from features.publisher.usd_publish_hooks import after_usd_publish
+
+        after_usd_publish(dest_folder, base, ext, flat_version_path(dest_folder, base, ver, ext),
+                          user=user)
+    return active
 
 
 # ── main publish ───────────────────────────────────────────────────────────────

@@ -54,7 +54,7 @@ def publish_destination(project: str, base: str, ext: str, sequence: bool = Fals
 @router.get("/queue")
 def publish_queue() -> dict:
     """Publish copies running / waiting in this backend (copy_limits caps)."""
-    from features.publisher import copy_limits
+    from core.publish_store import copy_limits
 
     return copy_limits.status()
 
@@ -142,9 +142,8 @@ def _source_as_tx(source: Path, target_name: str | None) -> tuple[Path, str | No
 def _failure_reason(source: Path, project_path: Path, target_name: str | None) -> str:
     """Readable reason of a failed publish for the UI toast: an unresolved destination
     (unknown task token...) is named; anything else points to the logs."""
-    from features.publisher.publish_core import (
-        explain_unresolved_publish, resolve_publish_filename, resolve_publish_path,
-    )
+    from core.publish_store.resolve import explain_unresolved_publish, resolve_publish_path
+    from features.publisher.publish_core import resolve_publish_filename
     try:
         filename = resolve_publish_filename(source, target_name)
         if resolve_publish_path(project_path, filename) is None:
@@ -193,7 +192,7 @@ async def _maybe_generate_proxy(dest: Path, loop) -> str | None:
     hook (features/publisher/usd_publish_hooks) usually wrote it already, in which
     case this only reports its path back to the UI.
     """
-    from features.publisher import last_pointer as lp
+    from core.publish_store import last_pointer as lp
     from features.publisher.usd_proxy import is_usd_asset
     from features.publisher.usd_publish_hooks import generate_proxy_layer, proxy_sibling
     from flux_actions.switch import proxy_usd_enabled

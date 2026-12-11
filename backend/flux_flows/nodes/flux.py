@@ -492,8 +492,8 @@ def publish_fields(ctx, inputs, params):
            doc_fr="Donne le chemin publie d'un asset (dossier du publish, fichier last ou d'une version). Lecture.",
            doc_en="Gives the published path of an asset (publish folder, last or version file). Read only.")
 def resolve_path(ctx, inputs, params):
-    from features.publisher.publish_core import explain_unresolved_publish, resolve_publish_path
-    from features.publisher.publish_layout import find_last_file, find_version_file
+    from core.publish_store.resolve import explain_unresolved_publish, resolve_publish_path
+    from core.publish_store.publish_layout import find_last_file, find_version_file
     from core.tokens_store import load_tokens
     from flux_naming.constants import DEFAULT_VARIANT, LAST_LABEL
     from flux_naming.naming import build_asset_filename, get_base_name
@@ -754,8 +754,8 @@ def _publish_args(ctx, inputs, params) -> Tuple[Path, Optional[str], str, str, P
 
 
 def _simulate_publish_file(ctx, inputs, params):
-    from features.publisher.last_pointer import last_path
-    from features.publisher.publish_layout import next_publish_version
+    from core.publish_store.last_pointer import last_path
+    from core.publish_store.publish_layout import next_publish_version
     from flux_actions.runner import preview_publish_action
 
     source, target, user, project, project_path = _publish_args(ctx, inputs, params)

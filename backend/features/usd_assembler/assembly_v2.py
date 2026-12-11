@@ -96,14 +96,14 @@ def version_entry(parent: Path, base: str, version: str) -> Path:
 
 def assembly_versions(parent: Path, base: str) -> list[str]:
     """vNNN labels whose entry file exists, ascending."""
-    from features.publisher.publish_layout import version_dirs
+    from core.publish_store.publish_layout import version_dirs
 
     return [d.name for _, d in version_dirs(parent) if version_entry(parent, base, d.name).is_file()]
 
 
 def current_entry(project_path: str | Path, name: str) -> Path | None:
     """Entry layer of the version last/ points at (else the highest vNNN)."""
-    from features.publisher import last_pointer as lp
+    from core.publish_store import last_pointer as lp
 
     parent, base = _product(project_path, name, PRODUCT_ASSEMBLY)
     versions = assembly_versions(parent, base)
@@ -115,7 +115,7 @@ def current_entry(project_path: str | Path, name: str) -> Path | None:
 def pinned_layout(project_path: str | Path, name: str) -> Path | None:
     """Layout file a new assembly version sublayers: the vNNN the layout last/ points at
     (frozen, ADR 0017)."""
-    from features.publisher import last_pointer as lp
+    from core.publish_store import last_pointer as lp
 
     folder, base = _product(project_path, name, PRODUCT_LAYOUT)
     version = (lp.read_last(folder, base, ASSEMBLY_EXT) or {}).get("version")
@@ -136,7 +136,7 @@ def _require_component(project_path: Path, component: str, version: str) -> Path
 
 def _component_target(project_path: Path, component: str, version: str) -> Path:
     """last/ pointer or vNNN entry of the component of asset *component*."""
-    from features.publisher import last_pointer as lp
+    from core.publish_store import last_pointer as lp
 
     parent, base = component_dir(project_path, component), component_base(project_path, component)
     if parent is None:
@@ -271,7 +271,7 @@ def apply_ops(project_path: str | Path, instances: list[dict], ops: list[dict]) 
 
 def _component_choices(project_path: Path, component: str, version: str) -> dict[str, list[str]]:
     """{variantSet: [choice...]} offered by a component entry (ADR 0023 / 0024)."""
-    from features.publisher.last_pointer import read_layer_flux
+    from core.publish_store.last_pointer import read_layer_flux
 
     from .component_auto import entry_variant_sets
 
@@ -380,8 +380,8 @@ def write_version(project_path: str | Path, name: str, instances: list[dict], *,
     *layout_path*: layout file to sublayer (default: the pinned layout, see pinned_layout).
     """
     from flux_naming.naming import format_version
-    from features.publisher import last_pointer as lp
-    from features.publisher.publish_layout import (
+    from core.publish_store import last_pointer as lp
+    from core.publish_store.publish_layout import (
         discard_rendered_version, reserve_version, sequence_folder,
     )
 

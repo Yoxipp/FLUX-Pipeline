@@ -91,7 +91,7 @@ def list_clips(project_path: str | Path) -> list[dict]:
     [{"base", "asset", "clip", "last", "joints", "range", "fps"}]; "clip" is the task,
     "task/variant" when the variant is not the default one."""
     from features.importer.shot_anim import list_asset_clips
-    from features.publisher.last_pointer import read_usd_root_info
+    from core.publish_store.last_pointer import read_usd_root_info
 
     out = []
     for c in list_asset_clips(project_path):
@@ -700,7 +700,7 @@ def _anim_start(path: str | Path, prim: str) -> float:
 
 
 def _clip_root(path: Path) -> str:
-    from features.publisher.last_pointer import read_usd_root_info
+    from core.publish_store.last_pointer import read_usd_root_info
 
     return str(read_usd_root_info(path).get("defaultPrim") or "")
 
@@ -781,10 +781,11 @@ def build_crowd(project_path: str | Path, seq: str, shot: str, group: str, point
         return res
 
     from core.tokens_store import add_token
-    from features.publisher import last_pointer as lp
-    from features.publisher.modif_log import append_log
-    from features.publisher.publish_core import ensure_dir, resolve_publish_path
-    from features.publisher.publish_layout import (
+    from core.publish_store import last_pointer as lp
+    from core.publish_store.modif_log import append_log
+    from core.paths import ensure_dir
+    from core.publish_store.resolve import resolve_publish_path
+    from core.publish_store.publish_layout import (
         discard_rendered_version, reserve_version, sequence_folder,
     )
     from features.publisher.usd_publish_hooks import after_usd_publish

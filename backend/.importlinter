@@ -42,7 +42,6 @@ allow_indirect_imports = true
 #   dispatcher.config           dispatcher config file, read only
 #   folder_manager.project_config  project_config.json in the project folder
 #   notify.store                notify collab / bot-alive files in the project setup folder
-#   publisher.last_pointer      LAST pointer + sidecar JSON next to the published bytes
 #   render.exit_codes           render exit-code table file
 #   render.studio_env           studio render env file
 #   render.team_settings        team render settings file
@@ -54,7 +53,6 @@ ignore_imports =
     features.dispatcher.config -> core.json_manager
     features.folder_manager.project_config -> core.json_manager
     features.notify.store -> core.json_manager
-    features.publisher.last_pointer -> core.json_manager
     features.render.exit_codes -> core.json_manager
     features.render.studio_env -> core.json_manager
     features.render.team_settings -> core.json_manager

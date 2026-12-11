@@ -11,12 +11,12 @@ from pathlib import Path
 from unittest import mock
 
 from flux_naming.naming import get_base_name, parse_filename, strip_version
-from features.publisher import last_pointer as lp
-from features.publisher.publish_layout import (
+from core.publish_store import last_pointer as lp
+from core.publish_store.publish_layout import (
     find_last_file, highest_flat_version, last_version_label,
     next_publish_version, publish_into_layout,
 )
-from features.publisher.version_resolver import get_last_file
+from core.publish_store.version_resolver import get_last_file
 
 _BASE = "proj_char_hero_geo_modeling_main"
 

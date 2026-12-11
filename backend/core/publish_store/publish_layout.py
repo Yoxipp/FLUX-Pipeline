@@ -21,7 +21,7 @@ from core.constants import DEFAULT_PADDING, LAST_LABEL
 from core.logger import get_logger
 from core.paths import ensure_dir
 from flux_naming.naming import format_version, get_base_name
-from features.publisher import last_pointer as lp
+from core.publish_store import last_pointer as lp
 
 log = get_logger(__name__)
 
@@ -173,14 +173,6 @@ def reserve_layered_version(dest_folder: Path, base: str, *,
     return ver
 
 
-def _after_usd_publish(dest_folder: Path, base: str, ext: str, version_path: Path,
-                       user: str) -> None:
-    """ADR 0019: proxy layer + the asset's USD (component), from the written version."""
-    from features.publisher.usd_publish_hooks import after_usd_publish
-
-    after_usd_publish(dest_folder, base, ext, version_path, user=user)
-
-
 def finalize_rendered_version(dest_folder: Path, base: str, ext: str, ver: int, *,
                               is_sequence: bool = False, pattern: str | None = None,
                               user: str = "", padding: int = DEFAULT_PADDING) -> Path | None:
@@ -200,8 +192,6 @@ def finalize_rendered_version(dest_folder: Path, base: str, ext: str, ver: int, 
                        settings=settings)
     last = lp.write_last(dest_folder, base, ext, version_path, ver, mode,
                          user=user, padding=padding, pattern=pattern)
-    if not is_sequence:
-        _after_usd_publish(dest_folder, base, ext, version_path, user)
     if last is None or mode == lp.MODE_LINK:
         return version_path
     return last

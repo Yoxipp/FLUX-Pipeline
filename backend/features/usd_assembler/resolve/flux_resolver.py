@@ -73,7 +73,7 @@ def _pointer_target(dest: Path, base: str, versions: dict) -> str | None:
     A publish that changed format leaves one pointer per extension (UTAH skin look:
     .usd -> v010, .usda -> v011, 2026-09-26): the highest version wins, never the
     first extension found."""
-    from features.publisher import last_pointer as lp
+    from core.publish_store import last_pointer as lp
 
     hits = []
     for ext in lp.LAYER_EXTS:
@@ -255,7 +255,7 @@ class FluxResolver:
         ``[{"base", "task", "variant", "ext", "path", "version"}]``. *path* is what a DCC
         loads: the last/ copy (follows new publishes), or the version a ``.link`` points at.
         A component links them as files (ADR 0023 point 3: no format blocked)."""
-        from features.publisher import last_pointer as lp
+        from core.publish_store import last_pointer as lp
 
         try:
             dirs = self._variant_dirs(name, step)
@@ -356,7 +356,7 @@ class FluxResolver:
     # ── generated component (assembly / shot references) ───────────────────────
     def resolve(self, asset: str, version: str = "latest") -> ResolvedAsset:
         """The component of *asset*: last/ pointer for "latest", else that vNNN file."""
-        from features.publisher import last_pointer as lp
+        from core.publish_store import last_pointer as lp
 
         entity = self._entity(asset)
         dest = layout.product_dir(self._project, entity, PRODUCT_COMPONENT)

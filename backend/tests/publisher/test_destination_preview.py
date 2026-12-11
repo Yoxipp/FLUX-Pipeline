@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from features.publisher import destination_preview as dp
-from features.publisher.publish_layout import publish_into_layout
+from core.publish_store.publish_layout import publish_into_layout
 
 BASE = "proj_char_hero_geo_modeling_main"
 

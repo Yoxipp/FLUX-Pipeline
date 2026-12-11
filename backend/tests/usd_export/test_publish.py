@@ -10,7 +10,7 @@ from pathlib import Path
 from pxr import Usd
 
 from core import tokens_store as tok
-from features.publisher import last_pointer as lp
+from core.publish_store import last_pointer as lp
 from features.usd_export import AnimData, LightAsset, MeshData, SkeletonData, publish_light_asset
 from flux_naming import layout
 from flux_naming import tokens as naming_tokens

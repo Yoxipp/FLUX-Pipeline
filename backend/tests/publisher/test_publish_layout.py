@@ -7,12 +7,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from features.publisher.publish_layout import (
+from core.publish_store.publish_layout import (
     find_last_file, find_version_file, highest_flat_version,
     highest_version_any, last_extensions, published_files, publish_into_layout,
     reserve_version, sequence_folder,
 )
-from features.publisher.version_resolver import get_last_file, get_next_version
+from core.publish_store.version_resolver import get_last_file, get_next_version
 
 _BASE = "proj_char_cecile_rig_rigging_main"
 

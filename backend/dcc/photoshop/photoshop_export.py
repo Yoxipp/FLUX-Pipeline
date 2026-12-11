@@ -108,9 +108,9 @@ def publish_photoshop(
     from core.paths import get_project_path
     from features.activity.activity_writer import log_publish
     from flux_naming.naming import format_version, get_base_name
-    from features.publisher.modif_log import append_log
-    from features.publisher.publish_core import resolve_publish_path
-    from features.publisher.publish_layout import (
+    from core.publish_store.modif_log import append_log
+    from core.publish_store.resolve import resolve_publish_path
+    from core.publish_store.publish_layout import (
         discard_rendered_version, finalize_rendered_version, flat_version_path, reserve_version,
     )
 

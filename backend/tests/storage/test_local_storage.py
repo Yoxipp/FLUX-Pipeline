@@ -19,7 +19,7 @@ from core.local_storage import LocalStorage
 from core.object_storage import ObjectStorage
 from core.tokens_store import save_tokens
 from flux_naming.tokens import build_default_tokens
-from features.publisher.publish_core import resolve_publish_path
+from core.publish_store.resolve import resolve_publish_path
 from flux_core import StorageLocator
 
 # ADR 0097 asset name -> assets/{type}/{name}/{step}/{task}/{variant}; the project

@@ -69,10 +69,11 @@ def publish_shot_light(source: str | Path, project_path: str | Path, seq: str, s
     from pxr import Sdf
 
     from flux_naming.naming import format_version
-    from features.publisher import last_pointer as lp
-    from features.publisher.modif_log import append_log
-    from features.publisher.publish_core import ensure_dir, resolve_publish_path
-    from features.publisher.publish_layout import (
+    from core.publish_store import last_pointer as lp
+    from core.publish_store.modif_log import append_log
+    from core.paths import ensure_dir
+    from core.publish_store.resolve import resolve_publish_path
+    from core.publish_store.publish_layout import (
         discard_rendered_version, reserve_version, sequence_folder,
     )
     from features.publisher.usd_publish_hooks import after_usd_publish
@@ -130,7 +131,7 @@ def list_stage_shots(project_path: str | Path) -> list[dict]:
 
     [{"seq", "shot", "last", "versions", "files": {vNNN: entry}, "range", "fps"}]."""
     from features.importer.library_import import _stage_shots
-    from features.publisher.last_pointer import read_usd_root_info
+    from core.publish_store.last_pointer import read_usd_root_info
 
     from . import shot_stage as ss
 
@@ -177,14 +178,14 @@ def seq_light_dir(project_path: str | Path, seq: str) -> Path:
 
 
 def seq_light_last(project_path: str | Path, seq: str) -> Path:
-    from features.publisher import last_pointer as lp
+    from core.publish_store import last_pointer as lp
 
     return lp.last_path(seq_light_dir(project_path, seq), seq_light_base(project_path, seq), LIGHT_EXT)
 
 
 def seq_light_versions(project_path: str | Path, seq: str) -> dict[str, Path]:
     """{vNNN: rig file} of the published sequence light rig, ascending."""
-    from features.publisher.publish_layout import flat_version_path, version_dirs
+    from core.publish_store.publish_layout import flat_version_path, version_dirs
 
     folder, base = seq_light_dir(project_path, seq), seq_light_base(project_path, seq)
     out = {}
@@ -249,9 +250,9 @@ def publish_sequence_light(source: str | Path, project_path: str | Path, seq: st
     from core.tokens_store import load_tokens
     from flux_naming.naming import format_version
     from flux_naming.tokens import shots_of_seq
-    from features.publisher import last_pointer as lp
-    from features.publisher.modif_log import append_log
-    from features.publisher.publish_layout import (
+    from core.publish_store import last_pointer as lp
+    from core.publish_store.modif_log import append_log
+    from core.publish_store.publish_layout import (
         discard_rendered_version, flat_version_path, reserve_version,
     )
 

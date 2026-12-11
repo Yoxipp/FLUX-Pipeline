@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from features.publisher import copy_limits
+from core.publish_store import copy_limits
 
 
 class CopyLimitsTests(unittest.TestCase):

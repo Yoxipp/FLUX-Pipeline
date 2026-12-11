@@ -37,7 +37,7 @@ def token_keys(entries: list[dict]) -> list[str]:
 def _component_info(project: Path, tokens: dict, name: str, parent: Path, base: str,
                     versions: list[str]) -> dict:
     """One created component (ADR 0023): recipe, what each file resolves to now, proposals."""
-    from features.publisher import last_pointer as lp
+    from core.publish_store import last_pointer as lp
 
     from . import component_recipe as cr
 
@@ -172,7 +172,7 @@ def list_assemblies(project_path: str | Path, components: list[dict] | None = No
     from pxr import Sdf
 
     from core.tokens_store import load_tokens
-    from features.publisher import last_pointer as lp
+    from core.publish_store import last_pointer as lp
 
     from . import assembly_v2 as av
 

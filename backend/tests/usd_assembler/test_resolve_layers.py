@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from core import tokens_store as tok
-from features.publisher import last_pointer as lp
+from core.publish_store import last_pointer as lp
 from features.usd_assembler.resolve.base import ResolveError
 from features.usd_assembler.resolve.flux_resolver import FluxResolver
 from flux_naming import layout

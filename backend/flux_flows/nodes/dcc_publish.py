@@ -85,9 +85,9 @@ def _ext(value: Any) -> str:
 
 def next_version(project_path: Path, name: str, ext: str) -> Tuple[Optional[Path], int]:
     """(destination folder, next version number) of *name* + *ext*, read only."""
-    from features.publisher.publish_core import resolve_publish_path
+    from core.publish_store.resolve import resolve_publish_path
 
-    from features.publisher.publish_layout import next_publish_version
+    from core.publish_store.publish_layout import next_publish_version
     from flux_naming.naming import get_base_name
 
     folder = resolve_publish_path(project_path, f"{name}{ext}")
@@ -124,7 +124,7 @@ def version_of(path: Any) -> Optional[int]:
 def next_version_of_existing(path: Path, ext: str) -> Tuple[Path, int]:
     """(publish folder, highest vNNN of the base) of a published *path*: last/<base>_last.ext,
     vNNN/<base>_vNNN.ext or a vNNN/ sequence folder (ADR 0097)."""
-    from features.publisher.publish_layout import highest_version_any
+    from core.publish_store.publish_layout import highest_version_any
     from flux_naming.naming import get_base_name, is_version_label
 
     path = Path(path)
@@ -149,7 +149,7 @@ def _sim(soft: str):
         if folder is None:
             return {"lines": [{"kind": "publish", "text_fr": f"ne publierait pas : nom `{name}` hors nomenclature"}],
                     "outputs": empty}
-        from features.publisher.last_pointer import version_file
+        from core.publish_store.last_pointer import version_file
         from flux_naming.naming import get_base_name
 
         target = version_file(folder, get_base_name(name), version, ext)

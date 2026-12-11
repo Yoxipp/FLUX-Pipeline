@@ -37,7 +37,7 @@ from features.production import montage_export, ref_media
 from features.production.disk_scan import scan_project_assets, scan_project_shots
 from features.production.reconcile import reconcile
 from features.production.sync import sync_production_to_disk
-from features.publisher.modif_log import read_logs
+from core.publish_store.modif_log import read_logs
 from routers.activity import _not_modified
 from utils import project_utils
 

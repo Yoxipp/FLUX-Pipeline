@@ -13,7 +13,7 @@ from pxr import Usd, UsdGeom, Vt
 
 from core import tokens_store as tok
 from features.publisher.publish_core import publish_file
-from features.publisher.publish_layout import flat_version_path
+from core.publish_store.publish_layout import flat_version_path
 from features.publisher.usd_publish_hooks import proxy_sibling
 from features.usd_assembler.component_auto import component_last
 from flux_naming import layout

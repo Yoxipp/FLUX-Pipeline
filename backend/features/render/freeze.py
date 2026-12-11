@@ -35,7 +35,7 @@ def is_last_pointer(path: Path) -> bool:
 
 def resolve_last(path: Path) -> Path:
     """The vNNN a LAST pointer targets (the file itself when it is not a pointer)."""
-    from features.publisher.last_pointer import read_layer_flux
+    from core.publish_store.last_pointer import read_layer_flux
 
     path = Path(path)
     if not is_last_pointer(path):

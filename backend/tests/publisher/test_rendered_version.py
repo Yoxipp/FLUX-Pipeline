@@ -13,8 +13,8 @@ from unittest import mock
 from dcc.houdini import houdini_export as hx
 from core.tokens_store import save_tokens
 from flux_naming.tokens import build_default_tokens
-from features.publisher.publish_core import resolve_publish_path
-from features.publisher.publish_layout import (
+from core.publish_store.resolve import resolve_publish_path
+from core.publish_store.publish_layout import (
     discard_rendered_version, finalize_rendered_version, last_version_label, reserve_layered_version, reserve_version,
 )
 

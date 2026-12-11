@@ -13,7 +13,7 @@ Ajouts : `review` (ADR 0047, `features/review/keyframe.py`) : `GET /review/keyfr
 `GET /production/{p}` (2026-10-22) passe par `features/production/scan_cache.py` : un seul calcul a la fois par projet
 (single-flight), resultat garde 1 s, ETag + 304 ; `main.py` vide ce cache apres toute requete non-GET hors
 `/activity`, `/logs`, `/calendar`. Le calcul tourne dans `core/executors.HEAVY` (pool borne, separe des feeds).
-`GET /publish/queue` : copies de publish actives / en attente (`features/publisher/copy_limits.py`).
+`GET /publish/queue` : copies de publish actives / en attente (`core/publish_store/copy_limits.py`).
 Publish par flow (P8, ADR 0070) : `POST /dcc/maya/publish` et `/dcc/houdini/publish` passent par `_maya_flow_publish` /
 `_houdini_flow_publish` -> `flux_flows.publish_runner`
 quand le projet est en `publish_engine: v2` (`flux_flows/switch.py`), meme forme de reponse ; repli v1 si le run echoue

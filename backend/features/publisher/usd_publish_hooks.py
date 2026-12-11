@@ -115,7 +115,7 @@ def check_publish(dest_folder: Path, base: str, version_path: Path | None,
     match = re.search(r"_(v\d{3,})", Path(version_path).name) or re.search(
         r"_(v\d{3,})", Path(version_path).parent.name)
     try:
-        from features.publisher.modif_log import append_log
+        from core.publish_store.modif_log import append_log
 
         summary = " ; ".join(i.msg for i in issues[:3]) + (" ..." if len(issues) > 3 else "")
         append_log(Path(dest_folder), base, match.group(1) if match else "",

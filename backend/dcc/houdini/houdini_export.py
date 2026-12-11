@@ -173,8 +173,8 @@ def build_rop_output_path(
     Returns (output_path, version) or (None, None) on failure.
     """
     from flux_naming.naming import get_base_name
-    from features.publisher.publish_core import resolve_publish_path
-    from features.publisher.publish_layout import (
+    from core.publish_store.resolve import resolve_publish_path
+    from core.publish_store.publish_layout import (
         flat_version_path, reserve_version, sequence_folder,
     )
 
@@ -500,9 +500,8 @@ def publish_houdini_rop(
     Returns {"ok": True, "path": "...", "version": N} or {"ok": False, "error": "..."}.
     """
     from features.activity.activity_writer import log_publish
-    from features.publisher.publish_layout import (
-        discard_rendered_version, finalize_rendered_version,
-    )
+    from core.publish_store.publish_layout import discard_rendered_version
+    from features.publisher.publish_core import finalize_publish
     from flux_naming.naming import get_base_name, format_version
 
     project_path = Path(project_path)
@@ -526,15 +525,14 @@ def publish_houdini_rop(
         if not exp_resp.get("ok"):
             discard_rendered_version(dest_folder, base_name, ext, effective_ver)
             return {"ok": False, "error": "export: " + exp_resp.get("error", "unknown")}
-        active = finalize_rendered_version(dest_folder, base_name, ext, effective_ver,
-                                           user=user) or output_path
+        active = finalize_publish(dest_folder, base_name, ext, effective_ver, user=user) or output_path
 
         ver_str = format_version(effective_ver, DEFAULT_PADDING)
         try:
             # Log the versioned name (not the last alias) so history shows each version.
             log_publish(user or "unknown", f"{base_name}_{ver_str}{ext}", project_path.name, dest_folder=output_path.parent,
                         soft="houdini")
-            from features.publisher.modif_log import append_log
+            from core.publish_store.modif_log import append_log
             append_log(dest_folder, base_name, ver_str, description, user)
         except Exception as exc:
             log.warning("Logging failed (non-fatal): %s", exc)
@@ -578,7 +576,7 @@ def publish_houdini_rop(
         return {"ok": False, "error": "export: " + exp_resp.get("error", "unknown")}
 
     # 4. Derive LAST from the cooked version (.link for sequences, ADR 0017).
-    active = finalize_rendered_version(
+    active = finalize_publish(
         dest_folder, base_name, ext, effective_ver, is_sequence=is_sequence,
         pattern=output_path.name if is_sequence else None, user=user,
     ) or output_path
@@ -603,7 +601,7 @@ def publish_houdini_rop(
     _log_name = f"{_log_base}_{ver_str}{ext}"
     try:
         log_publish(user or "unknown", _log_name, project_path.name, dest_folder=output_path.parent, soft="houdini")
-        from features.publisher.modif_log import append_log
+        from core.publish_store.modif_log import append_log
         # modif log stays in the shared publish folder (spans all versions/formats)
         append_log(dest_folder, base_name, ver_str, description, user)
     except Exception as exc:

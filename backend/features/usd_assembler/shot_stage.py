@@ -88,14 +88,14 @@ def version_entry(project_path: str | Path, seq: str, shot: str, version: str) -
 
 
 def last_file(project_path: str | Path, seq: str, shot: str) -> Path:
-    from features.publisher import last_pointer as lp
+    from core.publish_store import last_pointer as lp
 
     return lp.last_path(stage_dir(project_path, seq, shot), stage_base(project_path, seq, shot), STAGE_EXT)
 
 
 def stage_versions(project_path: str | Path, seq: str, shot: str) -> list[str]:
     """vNNN labels whose entry file exists, ascending."""
-    from features.publisher.publish_layout import version_dirs
+    from core.publish_store.publish_layout import version_dirs
 
     return [d.name for _, d in version_dirs(stage_dir(project_path, seq, shot))
             if version_entry(project_path, seq, shot, d.name).is_file()]
@@ -226,7 +226,7 @@ def add_to_casting(production: dict, seq: str, shot: str, name: str, count: int)
 
 def _frozen(path: Path) -> Path:
     """The vNNN file a last/ pointer targets (the file itself when it is not in last/)."""
-    from features.publisher.last_pointer import read_layer_flux
+    from core.publish_store.last_pointer import read_layer_flux
 
     if path.parent.name != LAST_LABEL:
         return path
@@ -240,7 +240,7 @@ def _frozen(path: Path) -> Path:
 
 def department_files(project_path: str | Path, seq: str, shot: str, step: str) -> list[Path]:
     """last/ files of the shot USD publishes of *step*, one per {task}/{variant} folder."""
-    from features.publisher import last_pointer as lp
+    from core.publish_store import last_pointer as lp
     from flux_naming import layout
     from flux_naming.constants import RESERVED_DIRS
     from flux_naming.naming import build_filename, get_base_name
@@ -274,13 +274,13 @@ def _anim_instance(item: dict) -> str:
 
 
 def _default_prim(path: Path) -> str:
-    from features.publisher.last_pointer import read_usd_root_info
+    from core.publish_store.last_pointer import read_usd_root_info
 
     return str(read_usd_root_info(path).get("defaultPrim") or "")
 
 
 def _time_range(path: Path) -> tuple[float, float] | None:
-    from features.publisher.last_pointer import read_usd_root_info
+    from core.publish_store.last_pointer import read_usd_root_info
 
     info = read_usd_root_info(path)
     if "startTimeCode" in info and "endTimeCode" in info:
@@ -316,7 +316,7 @@ def _asset_product(project: Path, name: str) -> tuple[str, Path, str] | None:
 
 def asset_versions(project: Path, name: str) -> list[str]:
     """Published versions ``vNNN`` of an asset's USD entry (component or assembly), oldest first."""
-    from features.publisher.publish_layout import version_dirs
+    from core.publish_store.publish_layout import version_dirs
 
     found = _asset_product(project, name)
     if found is None:
@@ -332,7 +332,7 @@ def _asset_target(project: Path, name: str, version: str = "",
     Without *version* the entry is the product's last/ pointer (pinned ""). With ``"vNNN"``
     (ADR 0048) it is ``vNNN/<base>_vNNN.usda``; a version not found falls back on last/
     with a warning."""
-    from features.publisher import last_pointer as lp
+    from core.publish_store import last_pointer as lp
 
     found = _asset_product(project, name)
     if found is None:
@@ -632,9 +632,9 @@ def write_stage(project_path: str | Path, seq: str, shot: str, *, production: di
     characters missing from the casting are saved back into it (*save_casting*).
     """
     from flux_naming.naming import format_version
-    from features.publisher import last_pointer as lp
-    from features.publisher.modif_log import append_log
-    from features.publisher.publish_layout import discard_rendered_version, reserve_version
+    from core.publish_store import last_pointer as lp
+    from core.publish_store.modif_log import append_log
+    from core.publish_store.publish_layout import discard_rendered_version, reserve_version
 
     project = Path(project_path)
     own_production = production is None
@@ -719,7 +719,7 @@ def list_shots(project_path: str | Path, production: dict | None = None) -> list
 
 
 def shot_summary(project_path: str | Path, seq: str, shot: str, production: dict) -> dict:
-    from features.publisher.publish_layout import last_version_label
+    from core.publish_store.publish_layout import last_version_label
 
     project = Path(project_path)
     plan = collect(project, seq, shot, production)

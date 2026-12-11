@@ -10,7 +10,7 @@ from pathlib import Path
 
 from core import tokens_store as tok
 from flux_naming.naming import build_shot_filename, parse_filename
-from features.publisher.publish_core import resolve_publish_path
+from core.publish_store.resolve import resolve_publish_path
 from flux_naming import tokens as naming_tokens
 
 

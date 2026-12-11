@@ -20,7 +20,7 @@ RENDERERS = ("karma", "renderman")
 
 
 def _usd_range(path: Path) -> Optional[Tuple[int, int]]:
-    from features.publisher.last_pointer import read_usd_root_info
+    from core.publish_store.last_pointer import read_usd_root_info
 
     try:
         info = read_usd_root_info(path)

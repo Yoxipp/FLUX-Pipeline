@@ -89,7 +89,7 @@ class BaselineProject:
     def _populate(self) -> None:
         from core import tokens_store as tok
         from features.production import production_store as store
-        from features.publisher import last_pointer as lp
+        from core.publish_store import last_pointer as lp
         from flux_naming import layout
         from flux_naming.naming import build_filename, get_base_name
 

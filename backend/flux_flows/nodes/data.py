@@ -293,8 +293,8 @@ def token_path(ctx, inputs, params):
     level = str(values.get("level") or "publish").strip().lower()
     path = entity if level == "entity" else folder
     if level == "last":
-        from features.publisher import last_pointer
-        from features.publisher.publish_layout import find_last_file
+        from core.publish_store import last_pointer
+        from core.publish_store.publish_layout import find_last_file
 
         ext = str(values.get("ext") or "").strip().lstrip(".").lower()
         found = find_last_file(folder, base, ext or None)

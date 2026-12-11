@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from core import tokens_store as tok
-from features.publisher.publish_core import explain_unresolved_publish, resolve_publish_path
+from core.publish_store.resolve import explain_unresolved_publish, resolve_publish_path
 from flux_naming import tokens as naming_tokens
 
 

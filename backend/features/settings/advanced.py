@@ -30,7 +30,7 @@ SWITCHES: dict[str, tuple[str, str]] = {
     "proxy_usd":               ("FLUX_PROXY_USD", "bool"),
     "proxy_reduction":         ("FLUX_PROXY_REDUCTION", "reduction"),
     "portable_paths":          ("FLUX_PORTABLE_PATHS", "bool"),
-    # Publish copy caps of this machine (features/publisher/copy_limits.py).
+    # Publish copy caps of this machine (core/publish_store/copy_limits.py).
     "publish_max_parallel":    ("FLUX_PUBLISH_MAX_PARALLEL", "count"),
     "publish_max_mbps":        ("FLUX_PUBLISH_MAX_MBPS", "mbps"),
     # Flows (P5): event.on_publish emission in log_publish (read at each publish) and the
@@ -50,7 +50,7 @@ _launch_env: dict[str, str] = {}
 
 def _current(name: str) -> Any:
     """Effective value, as the publish code sees it right now."""
-    from features.publisher import copy_limits
+    from core.publish_store import copy_limits
     from flux_actions import switch
     from flux_flows import events as flows_events
     from flux_flows import scheduler as flows_scheduler
@@ -178,7 +178,7 @@ PROJECT_KEYS = ("fps", "resolution", "usd", "ocio_config", "env", "storage")
 def read_project_settings(project_path: str | Path) -> dict:
     """The editable part of project.json + its id (read only) and the LAST modes."""
     from features.folder_manager.project_config import ensure_project_config
-    from features.publisher.last_pointer import DEFAULT_LINK_THRESHOLD_GB, MODES
+    from core.publish_store.last_pointer import DEFAULT_LINK_THRESHOLD_GB, MODES
 
     data, warnings = ensure_project_config(Path(project_path))
     storage = data.get("storage") if isinstance(data.get("storage"), dict) else {}
@@ -217,7 +217,7 @@ def write_project_settings(project_path: str | Path, patch: dict) -> dict:
     from features.folder_manager.project_config import (
         ensure_project_config, project_config_path, validate_project_config,
     )
-    from features.publisher.last_pointer import MODES
+    from core.publish_store.last_pointer import MODES
 
     unknown = [k for k in patch if k not in PROJECT_KEYS]
     if unknown:

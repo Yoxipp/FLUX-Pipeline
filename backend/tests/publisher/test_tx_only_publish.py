@@ -15,7 +15,7 @@ from unittest import mock
 import OpenImageIO as oiio
 
 from dcc.texture_publish import convert_to_tx
-from features.publisher.publish_layout import publish_into_layout
+from core.publish_store.publish_layout import publish_into_layout
 from routers import publish
 
 

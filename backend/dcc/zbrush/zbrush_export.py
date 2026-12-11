@@ -18,9 +18,9 @@ from core.paths import ensure_dir
 from dcc.zbrush.client import zbrush_client
 from features.activity.activity_writer import log_publish
 from flux_naming.naming import format_version, get_base_name
-from features.publisher.modif_log import append_log
-from features.publisher.publish_core import resolve_publish_path
-from features.publisher.publish_layout import publish_into_layout
+from core.publish_store.modif_log import append_log
+from core.publish_store.resolve import resolve_publish_path
+from core.publish_store.publish_layout import publish_into_layout
 
 log = get_logger(__name__)
 

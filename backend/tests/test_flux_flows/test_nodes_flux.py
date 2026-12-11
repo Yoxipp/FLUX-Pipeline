@@ -241,7 +241,7 @@ class FluxNodesTest(unittest.TestCase):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text("#usda 1.0", encoding="utf-8")
         params = {"type": "char", "name": "hero", "step": "geo"}
-        with mock.patch("features.publisher.publish_core.resolve_publish_path", return_value=folder) as rp, \
+        with mock.patch("core.publish_store.resolve.resolve_publish_path", return_value=folder) as rp, \
                 mock.patch("core.tokens_store.load_tokens", return_value={}):
             out = self.call("flux.resolve_path", {}, params)
             self.assertEqual(rp.call_args[0][1], "demo_char_hero_geo_modeling_main_last")
@@ -256,7 +256,7 @@ class FluxNodesTest(unittest.TestCase):
                 self.call("flux.resolve_path", {}, {**params, "version": "latest"})
             with self.assertRaises(NodeError):
                 self.call("flux.resolve_path", {}, {"type": "char", "name": "hero"})
-        with mock.patch("features.publisher.publish_core.resolve_publish_path", return_value=None), \
+        with mock.patch("core.publish_store.resolve.resolve_publish_path", return_value=None), \
                 mock.patch("core.tokens_store.load_tokens", return_value={}):
             with self.assertRaises(NodeError):
                 self.call("flux.resolve_path", {}, params)

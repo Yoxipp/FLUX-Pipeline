@@ -93,15 +93,15 @@ class PublishFromNuke(unittest.TestCase):
              mock.patch("pathlib.Path.exists", return_value=True), \
              mock.patch.object(nuke_publish, "build_nuke_output_path",
                                return_value=(Path("/proj/dest/x_v003.exr"), 3)), \
-             mock.patch("features.publisher.publish_core.resolve_publish_path",
+             mock.patch("core.publish_store.resolve.resolve_publish_path",
                         return_value=Path("/proj/dest")), \
              mock.patch("pathlib.Path.mkdir"), \
-             mock.patch("features.publisher.publish_layout.finalize_rendered_version",
+             mock.patch("core.publish_store.publish_layout.finalize_rendered_version",
                         return_value=Path("/proj/dest/x_LAST.exr")) as fin, \
              mock.patch("flux_naming.naming.get_base_name",
                         return_value="X_REN_HERO_null"), \
              mock.patch("features.activity.activity_writer.log_publish"), \
-             mock.patch("features.publisher.modif_log.append_log"), \
+             mock.patch("core.publish_store.modif_log.append_log"), \
              mock.patch.object(nuke_publish.nuke_client, "run",
                                return_value={"ok": True, "result": "/proj/dest/x_v003.exr"}) as run:
             out = nuke_publish.publish_from_nuke("PROJ", "X_REN_HERO_null", ".exr")
@@ -117,11 +117,11 @@ class PublishFromNuke(unittest.TestCase):
              mock.patch("pathlib.Path.exists", return_value=True), \
              mock.patch.object(nuke_publish, "build_nuke_output_path",
                                return_value=(Path("/proj/dest/x_v003.exr"), 3)), \
-             mock.patch("features.publisher.publish_core.resolve_publish_path",
+             mock.patch("core.publish_store.resolve.resolve_publish_path",
                         return_value=Path("/proj/dest")), \
              mock.patch("pathlib.Path.mkdir"), \
-             mock.patch("features.publisher.publish_layout.discard_rendered_version") as disc, \
-             mock.patch("features.publisher.publish_layout.finalize_rendered_version") as fin, \
+             mock.patch("core.publish_store.publish_layout.discard_rendered_version") as disc, \
+             mock.patch("core.publish_store.publish_layout.finalize_rendered_version") as fin, \
              mock.patch.object(nuke_publish.nuke_client, "run",
                                return_value={"ok": False, "error": "boom"}):
             out = nuke_publish.publish_from_nuke("PROJ", "X_REN_HERO_null", ".exr")

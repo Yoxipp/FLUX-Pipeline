@@ -89,8 +89,8 @@ def publish_layout(project_path: str | Path, name: str, placements: dict[str, li
     Returns {"layout_version", "layout", "layout_last", "version", "last", "warnings"}.
     """
     from flux_naming.naming import format_version
-    from features.publisher import last_pointer as lp
-    from features.publisher.publish_layout import (
+    from core.publish_store import last_pointer as lp
+    from core.publish_store.publish_layout import (
         discard_rendered_version, flat_version_path, reserve_version,
     )
 

@@ -210,7 +210,7 @@ def shots(project: str):
 
 def _usd_range(path: Path) -> tuple[int, int] | None:
     """Frame range authored on the root layer (startTimeCode / endTimeCode), if any."""
-    from features.publisher.last_pointer import read_usd_root_info
+    from core.publish_store.last_pointer import read_usd_root_info
 
     try:
         info = read_usd_root_info(path)
