@@ -36,7 +36,16 @@ usd_modules = [m for p in ("features.usd", "features.usd_assembler", "features.u
 # main.py imports every router by name from brick_table.ROUTERS (ADR 0099): same rows here.
 from brick_table import ROUTERS as _BRICK_ROUTERS
 router_modules = [row[1] for row in _BRICK_ROUTERS]
-if not flow_node_modules or not dispatcher_modules or not usd_modules or not router_modules:
+# dcc.api resolves the DCC drivers by name at call time (bricks step 5): list them explicitly
+# instead of relying on a static import left somewhere else (routers/dcc.py today).
+dcc_driver_modules = (
+    collect_submodules("dcc.houdini.hda")
+    + [f"dcc.{key}.autostart" for key in ("houdini", "maya", "nuke", "zbrush", "substance_painter",
+                                          "mari", "substance_designer", "marvelous", "unreal")]
+    + ["dcc.api", "dcc.houdini.client", "dcc.substance_painter.presets", "dcc.user_dirs"]
+)
+if not flow_node_modules or not dispatcher_modules or not usd_modules or not router_modules \
+        or len(dcc_driver_modules) <= 13:
     raise SystemExit("backend.spec: flux_flows.nodes / features.dispatcher / features.usd not importable, "
                      "build aborted")
 
@@ -55,6 +64,8 @@ hidden = (
     + usd_modules
     # The HTTP routers, mounted by name from brick_table.py.
     + router_modules
+    # The DCC drivers dcc.api loads by name.
+    + dcc_driver_modules
     # core.events loads the listeners of the process by module name (event_wiring.py).
     + ["event_wiring"]
     # Discord bot Gateway (ADR 0073): imported inside a function of features/notify/discord_bot.py.

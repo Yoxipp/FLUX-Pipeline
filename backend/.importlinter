@@ -145,3 +145,32 @@ source_modules =
 forbidden_modules =
     features.notify
     flux_flows
+
+# DCC boundary (bricks step 5): features reach the DCC drivers only through dcc.api, which
+# resolves each driver by name at call time. Every dcc child except api is listed here
+# (tests/import_contracts/test_dcc_boundary.py fails when a new one is missing).
+# The USD block is quarantined until the USD rewrite: its one direct import is ignored.
+[importlinter:contract:features-reach-dcc-through-api]
+name = features import the DCC drivers only through dcc.api
+type = forbidden
+source_modules =
+    features
+forbidden_modules =
+    dcc.bridge_secret
+    dcc.houdini
+    dcc.json_bridge
+    dcc.mari
+    dcc.marvelous
+    dcc.maya
+    dcc.nuke
+    dcc.photoshop
+    dcc.substance_designer
+    dcc.substance_painter
+    dcc.texture_convert
+    dcc.texture_publish
+    dcc.unreal
+    dcc.user_dirs
+    dcc.zbrush
+ignore_imports =
+    features.usd_assembler.component_auto -> dcc.texture_publish
+allow_indirect_imports = true

@@ -25,19 +25,20 @@ from pathlib import Path
 from typing import Callable
 
 from core.logger import get_logger
+from dcc import api as dcc_api
 
 log = get_logger(__name__)
 
-# DCC key (config dcc_paths) -> (label, autostart module path). Same set as routers/dcc.py.
-_AUTOSTART_MODULES: dict[str, tuple[str, str]] = {
-    "maya":               ("Maya", "dcc.maya.autostart"),
-    "nuke":               ("Nuke", "dcc.nuke.autostart"),
-    "zbrush":             ("ZBrush", "dcc.zbrush.autostart"),
-    "substance_painter":  ("Substance Painter", "dcc.substance_painter.autostart"),
-    "substance_designer": ("Substance Designer", "dcc.substance_designer.autostart"),
-    "mari":               ("Mari", "dcc.mari.autostart"),
-    "marvelous":          ("Marvelous Designer", "dcc.marvelous.autostart"),
-    "unreal":             ("Unreal Engine", "dcc.unreal.autostart"),
+# DCC key (config dcc_paths, dcc.api.autostart) -> label. Same set as routers/dcc.py.
+_AUTOSTART_LABELS: dict[str, str] = {
+    "maya":               "Maya",
+    "nuke":               "Nuke",
+    "zbrush":             "ZBrush",
+    "substance_painter":  "Substance Painter",
+    "substance_designer": "Substance Designer",
+    "mari":               "Mari",
+    "marvelous":          "Marvelous Designer",
+    "unreal":             "Unreal Engine",
 }
 
 # Shown in Settings before uninstalling: what is left on the machine.
@@ -74,9 +75,8 @@ def _exe(dcc_key: str) -> str | None:
         return None
 
 
-def _autostart(module_path: str):
-    import importlib
-    return importlib.import_module(module_path)
+def _autostart(dcc_key: str):
+    return dcc_api.autostart(dcc_key)
 
 
 # ── plan (read only) ─────────────────────────────────────────────────────────
@@ -89,13 +89,13 @@ def plan() -> dict:
         if paths:
             remove.append({"label": label, "paths": [str(p) for p in paths]})
 
-    from dcc.houdini import autostart as houdini
+    houdini = dcc_api.autostart("houdini")
     for prefs in houdini.all_user_prefs_dirs():
         add(f"Houdini {prefs.name[len('houdini'):]} ({prefs})", houdini.find_traces(prefs))
 
-    for key, (label, module_path) in _AUTOSTART_MODULES.items():
+    for key, label in _AUTOSTART_LABELS.items():
         try:
-            mod = _autostart(module_path)
+            mod = _autostart(key)
             exe = _exe(key)
             if mod.is_installed(exe):
                 startup = mod.get_startup_file(exe)
@@ -119,8 +119,7 @@ def plan() -> dict:
         log.warning("Uninstall plan: ZBrush UI check failed: %s", exc)
 
     try:
-        from dcc.substance_painter.presets import find_installed_presets
-        add("Substance Painter : presets d'export FLUX", find_installed_presets())
+        add("Substance Painter : presets d'export FLUX", dcc_api.painter_installed_presets())
     except Exception as exc:
         log.warning("Uninstall plan: Painter presets check failed: %s", exc)
 
@@ -143,7 +142,7 @@ def _step(report: list[dict], label: str, fn: Callable[[], object]) -> None:
 
 
 def _remove_houdini() -> list[str]:
-    from dcc.houdini import autostart as houdini
+    houdini = dcc_api.autostart("houdini")
     changed: list[str] = []
     for prefs in houdini.all_user_prefs_dirs():
         changed += houdini.purge_prefs_dir(prefs)
@@ -169,8 +168,7 @@ def _remove_zbrush_ui() -> list[str]:
 
 
 def _remove_painter_presets() -> list[str]:
-    from dcc.substance_painter.presets import remove_presets
-    return remove_presets()
+    return dcc_api.painter_remove_presets()
 
 
 def _remove_temp() -> list[str]:
@@ -188,8 +186,7 @@ def _remove_temp() -> list[str]:
 
 
 def _remove_marvelous_pylib() -> str:
-    from dcc.marvelous.autostart import pylib_dir
-    d = pylib_dir()
+    d = dcc_api.marvelous_pylib_dir()
     if d.is_dir():
         shutil.rmtree(d)
         return str(d)
@@ -199,23 +196,11 @@ def _remove_marvelous_pylib() -> str:
 def _startup_files() -> list[Path]:
     """Shared startup scripts of the other DCCs that may have held a FLUX block."""
     files: list[Path] = []
-    try:
-        from dcc.maya import autostart as maya
-        app_dir = maya._get_maya_app_dir()
-        if app_dir is not None:
-            files += maya._discover_startup_files(app_dir)
-    except Exception as exc:
-        log.warning("Uninstall: Maya startup files not listed: %s", exc)
-    try:
-        from dcc.nuke import autostart as nuke
-        files += [nuke._nuke_home() / "init.py", nuke._nuke_home() / "menu.py"]
-    except Exception as exc:
-        log.warning("Uninstall: Nuke startup files not listed: %s", exc)
-    try:
-        from dcc.mari import autostart as mari
-        files += [d / mari._INIT_NAME for d in mari._scripts_dirs()]
-    except Exception as exc:
-        log.warning("Uninstall: Mari startup files not listed: %s", exc)
+    for key in ("maya", "nuke", "mari"):
+        try:
+            files += dcc_api.startup_files(key)
+        except Exception as exc:
+            log.warning("Uninstall: %s startup files not listed: %s", _AUTOSTART_LABELS[key], exc)
     return files
 
 
@@ -235,8 +220,7 @@ def _drop_empty_startup_files() -> list[str]:
 
 def _remove_empty_docs_dir() -> list[str]:
     """Documents/FLUX (Marvelous bridge folder): drop the folders left empty."""
-    from dcc.user_dirs import documents_dir
-    base = documents_dir() / "FLUX"
+    base = dcc_api.documents_dir() / "FLUX"
     removed: list[str] = []
     if not base.is_dir():
         return removed
@@ -254,8 +238,8 @@ def run_cleanup() -> list[dict]:
     """Remove every FLUX trace from the DCCs and the temp dir. Returns the step report."""
     report: list[dict] = []
     _step(report, "houdini", _remove_houdini)
-    for key, (label, module_path) in _AUTOSTART_MODULES.items():
-        _step(report, key, lambda m=module_path, k=key: _autostart(m).uninstall(_exe(k)))
+    for key in _AUTOSTART_LABELS:
+        _step(report, key, lambda k=key: _autostart(k).uninstall(_exe(k)))
     _step(report, "empty_startup_files", _drop_empty_startup_files)
     _step(report, "maya_shelves", _remove_maya_shelves)
     _step(report, "zbrush_ui", _remove_zbrush_ui)

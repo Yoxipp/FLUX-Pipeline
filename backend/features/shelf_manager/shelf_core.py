@@ -8,6 +8,7 @@ from pathlib import Path
 
 from core import config
 from core.logger import get_logger
+from dcc import api as dcc_api
 
 log = get_logger(__name__)
 
@@ -108,12 +109,11 @@ def get_dcc_shelf_dir(dcc_name: str, version: str) -> Path | None:
 
 def _unreal_exes() -> dict[str, str]:
     """{"5.6": UnrealEditor.exe} of every Unreal found by the launcher (newest kept per version)."""
-    from dcc.unreal.autostart import engine_association
     from features.launcher.launcher_core import list_dcc_candidates
 
     out: dict[str, str] = {}
     for exe in list_dcc_candidates("unreal"):
-        version = engine_association(exe)
+        version = dcc_api.unreal_engine_association(exe)
         if version and version not in out:
             out[version] = exe
     return out
@@ -159,7 +159,7 @@ def is_shelf_installed(dcc_name: str, version: str) -> bool:
         from features.shelf_manager import zbrush_ui
         return zbrush_ui.is_installed(version)
     if dcc_name == "Unreal":
-        from dcc.unreal import autostart as unreal_autostart
+        unreal_autostart = dcc_api.autostart("unreal")
         return unreal_autostart.is_installed() and unreal_autostart.project_engine() == version
     shelf_dir = get_dcc_shelf_dir(dcc_name, version)
     filename = _SHELF_FILENAME.get(dcc_name)
@@ -183,7 +183,7 @@ def install_shelf(dcc_name: str, version: str) -> tuple[bool, str]:
         return zbrush_ui.install(version)
     if dcc_name == "Unreal":
         # Unreal "shelf" = host project FluxRender + FluxBridge plugin (FLUX menu, live).
-        from dcc.unreal import autostart as unreal_autostart
+        unreal_autostart = dcc_api.autostart("unreal")
         exe = _unreal_exes().get(version)
         if exe is None:
             return False, f"Unreal {version} introuvable."
@@ -253,7 +253,6 @@ def _reload_houdini_shelf(shelf_file: Path) -> list[int]:
     """Reload *shelf_file* in the open Houdini sessions; returns the ports done."""
     try:
         from core.dcc_instances import scan_instances
-        from dcc.houdini.client import HoudiniClient
 
         ports = [i["port"] for i in scan_instances("Houdini") if i.get("connected")]
     except Exception as exc:  # noqa: BLE001 — best effort
@@ -263,7 +262,7 @@ def _reload_houdini_shelf(shelf_file: Path) -> list[int]:
     code = "_FLUX_SHELF = %r\n" % str(shelf_file).replace("\\", "/") + _RELOAD_SHELF_CODE
     for port in ports:
         try:
-            resp = HoudiniClient(port=port).run(code, timeout=20.0)
+            resp = dcc_api.houdini_session(port).run(code, timeout=20.0)
         except Exception as exc:  # noqa: BLE001
             resp = {"ok": False, "error": str(exc)}
         if resp.get("ok") and resp.get("result"):
@@ -421,7 +420,7 @@ def remove_shelf(dcc_name: str, version: str) -> tuple[bool, str]:
         from features.shelf_manager import zbrush_ui
         return zbrush_ui.remove(version)
     if dcc_name == "Unreal":
-        from dcc.unreal import autostart as unreal_autostart
+        unreal_autostart = dcc_api.autostart("unreal")
         res = unreal_autostart.uninstall()
         return bool(res["success"]), str(res["message"])
     dest_dir = get_dcc_shelf_dir(dcc_name, version)
@@ -625,7 +624,7 @@ result = _report
 
 def _prefer_built_definitions(built: list[tuple[str, str, Path]]) -> list[dict]:
     """Make the definitions just written the active ones in Houdini; one row per HDA."""
-    from dcc.houdini.client import houdini_client
+    houdini_client = dcc_api.houdini_client()
 
     expected = [(cat, name, str(path)) for cat, name, path in built]
     resp = houdini_client.run(f"_FLUX_EXPECTED = {expected!r}\n" + _PREFER_CODE, timeout=60.0)
@@ -644,8 +643,6 @@ def _build_hdas_live(otls_dirs: list[Path]) -> tuple[bool, str]:
     built on its own: one failure no longer drops the others onto their old staged
     copy, and the message names every failure. Requires Houdini connected.
     """
-    import importlib
-
     otls = otls_dirs[0]
     try:
         otls.mkdir(parents=True, exist_ok=True)
@@ -658,7 +655,7 @@ def _build_hdas_live(otls_dirs: list[Path]) -> tuple[bool, str]:
         label = filename.removesuffix(".hda")
         module, func = target.split(":")
         try:
-            builder = getattr(importlib.import_module(f"dcc.houdini.hda.{module}"), func)
+            builder = dcc_api.houdini_hda_builder(module, func)
             r = builder(str(otls / filename))
         except Exception as exc:
             r = {"ok": False, "error": str(exc)}
@@ -721,8 +718,7 @@ def install_hdas(version: str) -> tuple[bool, str]:
 
     # Prefer a fresh live build when Houdini is reachable.
     try:
-        from dcc.houdini.client import houdini_client
-        connected = houdini_client.is_connected()
+        connected = dcc_api.houdini_client().is_connected()
     except Exception:
         connected = False
 
@@ -789,7 +785,7 @@ def ensure_hdas_in_session() -> dict:
     Houdini reports reading, and does nothing when every FLUX type is already there.
     Returns {"built": bool, "missing": [...], "message": str}.
     """
-    from dcc.houdini.client import houdini_client
+    houdini_client = dcc_api.houdini_client()
 
     # Keyed by file (two LOP builds share the flux_exporter / flux_work names).
     types = [(cat, name, filename) for _, filename, cat, name in _HDA_BUILDS]
@@ -845,7 +841,7 @@ def reconcile_installed_dccs() -> dict:
     # the loopback-only commandPort (security S3) onto machines that installed the
     # autostart before, without touching machines where it was never installed.
     try:
-        from dcc.maya import autostart as maya_autostart
+        maya_autostart = dcc_api.autostart("maya")
         if maya_autostart.is_installed():
             result = maya_autostart.install()
             if result.get("message") not in (None, "already_installed"):

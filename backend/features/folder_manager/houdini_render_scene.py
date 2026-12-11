@@ -163,16 +163,16 @@ HDA_PATH_TOKEN = "__FLUX_HDA_PATH__"
 
 def _builders() -> dict:
     """{node type: HDA build script} for REQUIRED_TYPES, the .hda path left as a token."""
-    from dcc.houdini.hda import flux_render_hda, flux_sequence_hda, flux_shot_switch_hda
+    from dcc import api as dcc_api
 
-    return {"flux_render": flux_render_hda._build_code(HDA_PATH_TOKEN),
-            "flux_sequence": flux_sequence_hda._build_code(HDA_PATH_TOKEN),
-            "flux_shot": flux_shot_switch_hda._build_code(HDA_PATH_TOKEN)}
+    return {"flux_render": dcc_api.houdini_hda_build_code("flux_render_hda", HDA_PATH_TOKEN),
+            "flux_sequence": dcc_api.houdini_hda_build_code("flux_sequence_hda", HDA_PATH_TOKEN),
+            "flux_shot": dcc_api.houdini_hda_build_code("flux_shot_switch_hda", HDA_PATH_TOKEN)}
 
 
 def build_plan(project_path: Path, seq: str) -> dict:
     """Everything the hython script needs, as plain JSON (tested without Houdini)."""
-    from dcc.houdini.hda.flux_sequence_hda import MODULE_FUNCTIONS
+    from dcc import api as dcc_api
 
     shots = sequence_shots(project_path, seq)
     return {
@@ -187,7 +187,7 @@ def build_plan(project_path: Path, seq: str) -> dict:
         "required_parms": REQUIRED_PARMS,
         # Built in hython into the user's otls when missing (Shelf Manager not rerun yet).
         "builders": _builders(),
-        "sequence_module": MODULE_FUNCTIONS,
+        "sequence_module": dcc_api.houdini_hda_module_functions("flux_sequence_hda"),
         "session": SESSION_SOURCE,
     }
 

@@ -212,7 +212,8 @@ def launch_exe(exe: str, scene: str | None = None, *, extra: tuple = (), env: di
 
 def _unreal_host_project(exe: str) -> str | None:
     """Unreal opens the FLUX host project (bridge plugin refreshed), ADR 0052."""
-    from dcc.unreal import autostart as unreal_autostart
+    from dcc import api as dcc_api
+    unreal_autostart = dcc_api.autostart("unreal")
 
     try:
         return str(unreal_autostart.ensure_project(exe))

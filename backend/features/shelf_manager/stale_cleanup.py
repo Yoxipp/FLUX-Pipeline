@@ -48,7 +48,8 @@ def active_houdini_otls(version: str) -> Path | None:
     """otls dir of the prefs the connected Houdini reads, when it is this *version*.
     None when Houdini is closed or another version: nothing is called a duplicate."""
     try:
-        from dcc.houdini.client import houdini_client
+        from dcc import api as dcc_api
+        houdini_client = dcc_api.houdini_client()
 
         resp = houdini_client.run(
             'result = [hou.homeHoudiniDirectory(), "%d.%d" % hou.applicationVersion()[:2]]', timeout=10.0)
@@ -141,7 +142,8 @@ def _forget_in_houdini(paths: list[str]) -> None:
     """The open Houdini stops using the deleted HDA files (best effort)."""
     code = _FORGET_CODE % [p.replace(chr(92), "/") for p in paths]
     try:
-        from dcc.houdini.client import houdini_client
+        from dcc import api as dcc_api
+        houdini_client = dcc_api.houdini_client()
 
         houdini_client.run(code, timeout=20.0)
     except Exception as exc:  # noqa: BLE001

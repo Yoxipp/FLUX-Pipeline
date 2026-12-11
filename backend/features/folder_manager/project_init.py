@@ -134,9 +134,9 @@ def _write_initial_tokens(project_path: Path) -> None:
 def default_painter_presets() -> list[str]:
     """Painter presets a new project starts with: the shipped BEAUTY preset."""
     try:
-        from dcc.substance_painter.presets import bundled_presets
+        from dcc import api as dcc_api
 
-        bundled = bundled_presets()
+        bundled = dcc_api.painter_bundled_presets()
     except Exception:           # noqa: BLE001 - no preset shipped: none ticked
         return []
     beauty = next((n for n in bundled if "BEAUTY" in n.upper()), None)

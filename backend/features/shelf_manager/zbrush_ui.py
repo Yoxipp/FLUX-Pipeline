@@ -23,8 +23,8 @@ _YEAR_RE = re.compile(r"(20\d\d)")
 
 
 def _roots() -> list[Path]:
-    from dcc.zbrush.autostart import _find_zbrush_data_dirs
-    return _find_zbrush_data_dirs()
+    from dcc import api as dcc_api
+    return dcc_api.zbrush_data_dirs()
 
 
 def _version_of(root: Path) -> str:
@@ -85,8 +85,8 @@ def install(version: str) -> tuple[bool, str]:
         return False, f"Erreur : {exc}"
     msg = f"UI FLUX installee -> {target}"
     try:
-        from dcc.zbrush.autostart import install as install_bridge
-        res = install_bridge(None)
+        from dcc import api as dcc_api
+        res = dcc_api.autostart("zbrush").install(None)
         ok = bool(res.get("success")) if isinstance(res, dict) else bool(res)
         msg += " | bridge FLUX (menu FLUX : Export FLUX, Save +1) installe" if ok else f" | bridge non installe : {res}"
     except Exception as exc:  # noqa: BLE001 - the UI is installed, the bridge is secondary
