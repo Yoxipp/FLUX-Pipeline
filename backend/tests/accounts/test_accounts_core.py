@@ -34,6 +34,7 @@ class _TempWorkspace(unittest.TestCase):
                        side_effect=lambda n: self.active.__setitem__("name", n)),
             mock.patch("core.paths.set_config_username"),
             mock.patch("routers.settings.set_config_username"),
+            mock.patch("routers.accounts.set_config_username"),
         ]
         for p in patches:
             p.start()
@@ -142,14 +143,14 @@ class PasswordTests(_TempWorkspace):
 class FirstLaunchProfilesTests(_TempWorkspace):
     def setUp(self):
         super().setUp()
-        from routers import settings
+        from routers import accounts
         app = FastAPI()
-        app.include_router(settings.router, prefix="/settings")
+        app.include_router(accounts.router, prefix="/settings")
         self.client = TestClient(app)
         self.first = mock.patch("core.config.is_first_launch", return_value=True)
-        self.set_root = mock.patch("routers.settings.set_flux_root")
-        for p in (mock.patch("routers.settings.reset_repository"),
-                  mock.patch("routers.settings.reset_storage")):
+        self.set_root = mock.patch("routers.accounts.set_flux_root")
+        for p in (mock.patch("routers.accounts.reset_repository"),
+                  mock.patch("routers.accounts.reset_storage")):
             p.start()
             self.addCleanup(p.stop)
         self.first_mock = self.first.start()
@@ -216,9 +217,10 @@ class AliasTests(_TempWorkspace):
 class AccountRouteTests(_TempWorkspace):
     def setUp(self):
         super().setUp()
-        from routers import settings as settings_router
+        from routers import accounts as accounts_router, settings as settings_router
         app = FastAPI()
         app.include_router(settings_router.router, prefix="/settings")
+        app.include_router(accounts_router.router, prefix="/settings")
         self.client = TestClient(app)
 
     def test_create_artist_with_profile_and_password(self):

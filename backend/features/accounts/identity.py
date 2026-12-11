@@ -33,6 +33,12 @@ def ascii_upper(text: str) -> str:
     return _NOT_ID_CHAR.sub("", plain.upper())
 
 
+def taken_names() -> set[str]:
+    """Current artists and retired names: never given to a new artist."""
+    from features.accounts import aliases
+    return set(user_utils.list_users()) | set(aliases.load_aliases())
+
+
 def make_user_id(first_name: str, last_name: str, taken: set[str] | list[str]) -> str:
     """Return the first free identifier for *first_name* *last_name*.
 

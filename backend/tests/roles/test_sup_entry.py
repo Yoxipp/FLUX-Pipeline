@@ -41,6 +41,7 @@ class _Studio(unittest.TestCase):
                        side_effect=lambda n: self.active.__setitem__("name", n)),
             mock.patch("core.paths.set_config_username"),
             mock.patch("routers.settings.set_config_username"),
+            mock.patch("routers.accounts.set_config_username"),
         ]
         for p in patches:
             p.start()
@@ -48,9 +49,10 @@ class _Studio(unittest.TestCase):
         pr.init_project_roles("PROJ", "SUP")
         pr.init_project_roles("OTHER", "EVA")
         passwords.set_password("BOB", "abcd")
-        from routers import folder_manager, project, settings
+        from routers import accounts, folder_manager, project, settings
         app = FastAPI()
         app.include_router(settings.router, prefix="/settings")
+        app.include_router(accounts.router, prefix="/settings")
         app.include_router(project.router, prefix="/project")
         app.include_router(folder_manager.router, prefix="/fm")
         self.client = TestClient(app)

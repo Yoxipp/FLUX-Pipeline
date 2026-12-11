@@ -18,6 +18,7 @@ ROUTERS: tuple[tuple[str, str, str, str], ...] = (
     ("activity",       "routers.activity",       "/activity",          "Activity"),
     ("files",          "routers.files",          "/files",             "Files"),
     ("settings",       "routers.settings",       "/settings",          "Settings"),
+    ("accounts",       "routers.accounts",       "/settings",          "Accounts"),
     ("folder_manager", "routers.folder_manager", "/folder",            "FolderManager"),
     ("shelf",          "routers.shelf",          "/shelf",             "Shelf"),
     ("usd_assembler",  "routers.usd_assembler",  "/usd",               "UsdAssembler"),
