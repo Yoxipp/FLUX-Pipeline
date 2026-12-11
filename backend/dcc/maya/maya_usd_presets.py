@@ -128,7 +128,7 @@ def skeleton_roots(joints: list[str]) -> list[str]:
 def joint_tokens(joints: list[str]) -> list[str]:
     """UsdSkel joint paths ("Root/Hip/Knee"), relative to each chain's top joint, so the
     rig and the anim of one character always name a joint the same way."""
-    from features.usd_assembler.structure.naming import sanitize_token
+    from features.usd.api import sanitize_token
 
     out: list[str] = []
     for dag in joints:
@@ -260,7 +260,7 @@ def controllers_at_zero():
 def _mesh_data(mesh: str, opts: dict):
     """Geometry of one mesh, read before any skin: points, faces, faceVarying normals
     (hard edges kept), UVs, color sets. The names come from the attribute renamer."""
-    from features.usd_export.contract import MeshData
+    from features.usd.api import MeshData
 
     renames = {str(k): str(v).strip() for k, v in (opts.get("renames") or {}).items() if str(v).strip()}
     skin = skin_cluster(mesh)
@@ -307,7 +307,7 @@ def _mesh_data(mesh: str, opts: dict):
 
 
 def model_asset(asset: str, scope: str, opts: dict, root: str | None = None):
-    from features.usd_export.contract import LightAsset, SkeletonData
+    from features.usd.api import LightAsset, SkeletonData
 
     meshes = mesh_transforms(scope, root)
     if not meshes:
@@ -355,7 +355,7 @@ def _locals_from_worlds(joints: list[str], worlds: dict) -> list[tuple]:
 def _skin_weights(mesh: str, skin: str, joint_index: dict[str, int], opts: dict):
     """MeshData carrying the compacted weights of one skinned mesh (+ rest points to
     find its model mesh)."""
-    from features.usd_export.contract import MeshData, compact_weights
+    from features.usd.api import MeshData, compact_weights
 
     with envelope_off(skin):
         pts = om.MFnMesh(_dag(_shape(mesh))).getPoints(om.MSpace.kObject)
@@ -388,7 +388,7 @@ def rig_asset(asset: str, scope: str, opts: dict, root: str | None = None):
     rest_pose: "bind" (skinCluster bind pose, joints outside the skin keep their
     current local pose), "zero_ctrls" (controllers at 0) or "current" (this frame).
     The bind transforms always come from the skinCluster (skinning stays exact)."""
-    from features.usd_export.contract import LightAsset, SkeletonData
+    from features.usd.api import LightAsset, SkeletonData
 
     found = scoped_joints(scope, root)
     # Selected meshes decide which skins go (2026-09-27: one mesh selected, but all
@@ -454,9 +454,8 @@ def anim_asset(asset: str, scope: str, opts: dict, frame_start: int, frame_end: 
     joints: the root motion, whatever the rig calls them) or "none" (rotations only,
     static translations). interpolation "held" holds each key of the
     scene until the next (step); reduce drops the samples a consumer rebuilds exactly."""
-    from features.usd_export.contract import (
-        AnimData, LightAsset, SkeletonData, hold_keys, reduce_samples, rotation_moves,
-        translation_roots, vector_moves,
+    from features.usd.api import (
+        AnimData, LightAsset, SkeletonData, hold_keys, reduce_samples, rotation_moves, translation_roots, vector_moves,
     )
 
     found = scoped_joints(scope, root)
@@ -580,7 +579,7 @@ def _scope_selection(scope: str) -> set[str]:
 def camera_asset(asset: str, scope: str, opts: dict, frame_start: int, frame_end: int):
     """Shot cameras (LAYOUT): every user camera of the scope, baked when it moves."""
     from dcc.maya import maya_usd_light_export as lx
-    from features.usd_export.contract import LightAsset, SkeletonData
+    from features.usd.api import LightAsset, SkeletonData
 
     nodes = lx._camera_nodes(scope, _scope_selection(scope))
     if not nodes:
@@ -598,7 +597,7 @@ def camera_asset(asset: str, scope: str, opts: dict, frame_start: int, frame_end
 def light_asset(asset: str, scope: str, opts: dict, frame_start: int, frame_end: int):
     """Shot lights (LIGHT): every Maya light of the scope, baked when it moves."""
     from dcc.maya import maya_usd_light_export as lx
-    from features.usd_export.contract import LightAsset, SkeletonData
+    from features.usd.api import LightAsset, SkeletonData
 
     nodes = lx._light_nodes(scope, _scope_selection(scope))
     if not nodes:

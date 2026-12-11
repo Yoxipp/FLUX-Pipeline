@@ -337,7 +337,7 @@ def run_look_export(project_path: str, *, lop_node: str | None = None, fmt: str 
         if not written or not Path(written).is_file():
             return {"ok": False, "error": "Houdini n'a ecrit aucun USD"}
 
-        from features.usd_export.look_export import publish_look_asset
+        from features.usd.api import publish_look_asset
 
         variants = payload.get("variants") or None
         if variants and not all(Path(f).is_file() for f in variants.values()):

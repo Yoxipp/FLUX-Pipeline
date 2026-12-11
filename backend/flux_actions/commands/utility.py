@@ -304,7 +304,7 @@ class UsdCheck(CommandBase):
     parameters = {"source": {"type": "str", "label": "USD publie"}}
 
     async def run(self, parameters, action_query, logger):
-        from features.usd_assembler.validate.publish_check import check_published_usd
+        from features.usd.api import check_published_usd
 
         src = _path(parameters["source"], action_query)
         root = _ctx(action_query).get("project_path")
@@ -363,10 +363,11 @@ class RefreshComponent(CommandBase):
                   "ext": {"type": "str", "value": ".usd", "label": "Extension"}}
 
     async def run(self, parameters, action_query, logger):
-        from features.usd_assembler.component_auto import refresh_from_publish_folder
+        from features.usd.api import refresh_component_from_publish
 
-        res = refresh_from_publish_folder(_path(parameters["folder"], action_query), parameters["base"],
-                                          parameters.get("ext") or ".usd", user=_ctx(action_query).get("user") or "")
+        res = refresh_component_from_publish(
+            _path(parameters["folder"], action_query), parameters["base"],
+            parameters.get("ext") or ".usd", user=_ctx(action_query).get("user") or "")
         return {"result": res, "updated": bool(res)}
 
 
@@ -379,8 +380,9 @@ class RefreshShotStage(CommandBase):
                   "ext": {"type": "str", "value": ".usd", "label": "Extension"}}
 
     async def run(self, parameters, action_query, logger):
-        from features.usd_assembler.shot_stage import refresh_from_publish_folder
+        from features.usd.api import refresh_shot_from_publish
 
-        res = refresh_from_publish_folder(_path(parameters["folder"], action_query), parameters["base"],
-                                          parameters.get("ext") or ".usd", user=_ctx(action_query).get("user") or "")
+        res = refresh_shot_from_publish(
+            _path(parameters["folder"], action_query), parameters["base"],
+            parameters.get("ext") or ".usd", user=_ctx(action_query).get("user") or "")
         return {"result": res, "updated": bool(res)}

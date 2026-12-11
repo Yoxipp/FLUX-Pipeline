@@ -2,7 +2,10 @@
 
 > Reecrit court le 2026-09-16 (V7-05). Ancienne fiche detaillee de mai 2026 retiree (lisible au tag `archive/pre-cleanup`).
 
-Metier par domaine : `folder_manager`, `production`, `publisher`, `importer`, `activity`, `launcher`, `shelf_manager`, `usd_assembler`, `usd_export`.
+Metier par domaine : `folder_manager`, `production`, `publisher`, `importer`, `activity`, `launcher`, `shelf_manager`, `usd_assembler`, `usd_export`, `usd`.
+
+Bloc USD = `usd_assembler` + `usd_export` + `usd` (hooks apres publish, proxy). Le reste de FLUX passe par `usd/api.py` seulement ;
+le bloc n'importe jamais publisher (contrats `backend/.importlinter`).
 
 `usd_assembler/shot_stage.py` (A4, ADR 0020) : stage de shot genere depuis le casting Production et les departements du shot.
 Version epinglee (ADR 0048) : champ optionnel `version` ("vNNN") sur un lien de casting, absent / "" = `last` ; le pin du

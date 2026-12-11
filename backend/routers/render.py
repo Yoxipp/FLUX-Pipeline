@@ -192,14 +192,14 @@ def put_settings(project: str, patch: dict):
 @router.get("/shots")
 def shots(project: str):
     """Shots with their frame range, to pre-fill the submit form."""
-    from features.usd_assembler import shot_stage
+    from features.usd import api as usd_api
 
     root = _ensure_project(project)
-    production, _ = shot_stage.load_project_production(root)
+    production, _ = usd_api.load_project_production(root)
     out = []
-    for item in shot_stage.list_shots(root, production):
-        stage = shot_stage.last_file(root, item["seq"], item["shot"])
-        rng = shot_stage.read_frame_range(production, item["seq"], item["shot"])
+    for item in usd_api.list_shots(root, production):
+        stage = usd_api.shot_last_file(root, item["seq"], item["shot"])
+        rng = usd_api.read_frame_range(production, item["seq"], item["shot"])
         if not rng and stage.is_file():
             rng = _usd_range(stage)
         out.append({"seq": item["seq"], "shot": item["shot"],
@@ -333,7 +333,7 @@ def _farm(path: Path | str, what: str, simulate: bool) -> str:
 
 
 def _submit(body: SubmitBody, user: str) -> dict:
-    from features.usd_assembler import shot_stage
+    from features.usd import api as usd_api
 
     root = _ensure_project(body.project)
     settings = team_settings.effective_settings(body.project)
@@ -374,10 +374,10 @@ def _submit(body: SubmitBody, user: str) -> dict:
                     frozen = freeze.freeze_shot(root, seq, shot, user=user, freeze=do_freeze)
             except FileNotFoundError as exc:
                 raise HTTPException(status_code=404, detail=str(exc))
-        name = shot_stage.render_name(shot_stage.stage_base(root, seq, shot))
+        name = usd_api.shot_render_name(usd_api.shot_stage_base(root, seq, shot))
         folder = freeze.shot_render_folder(root, seq, shot)
-        production, _ = shot_stage.load_project_production(root)
-        rng = shot_stage.read_frame_range(production, seq, shot) or rng
+        production, _ = usd_api.load_project_production(root)
+        rng = usd_api.read_frame_range(production, seq, shot) or rng
 
     start = body.frame_start if body.frame_start is not None else (rng[0] if rng else None)
     end = body.frame_end if body.frame_end is not None else (rng[1] if rng else None)
@@ -387,7 +387,7 @@ def _submit(body: SubmitBody, user: str) -> dict:
     # Published shot: its render layer's settings (ADR 0060). A stage from the HDA keeps Houdini's.
     render_settings = ""
     if not body.usd_path:
-        from features.usd_assembler.shot_render import stage_settings
+        from features.usd.api import stage_settings
 
         render_settings = stage_settings(Path(frozen["usd"]), renderer)
     priority = settings["priority"] if body.priority is None else body.priority

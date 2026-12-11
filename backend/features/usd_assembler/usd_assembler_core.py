@@ -32,7 +32,7 @@ def _maybe_author_proxy(root: Path) -> Path | None:
     """
     try:
         from flux_actions.switch import proxy_usd_enabled, proxy_usd_reduction
-        from features.publisher.usd_proxy import generate_proxy, is_usd_asset
+        from features.usd.proxy import generate_proxy, is_usd_asset
     except Exception:  # noqa: BLE001 - optional deps (pxr / fast-simplification)
         return None
 

@@ -214,7 +214,7 @@ def publish_light_asset(
 
     # USD_ASSEMBLER_V2 A1 / ADR 0019: proxy layer beside the version root, then the
     # asset (component). Never fails.
-    from features.publisher.usd_publish_hooks import after_usd_publish
+    from features.usd.publish_hooks import after_usd_publish
 
     component = after_usd_publish(parent, base, ext, root, user=user)["component"]
 

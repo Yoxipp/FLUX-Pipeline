@@ -737,7 +737,7 @@ React renderer (app/src)      --HTTP + X-Flux-Token-->  routers/*
 <tr><td>Socle</td><td><code>backend/core/</code></td><td>Configuration, chemins, auth, frontières métadonnées / stockage.</td></tr>
 <tr><td>DCC</td><td><code>backend/dcc/</code></td><td>Clients et plugins par logiciel.</td></tr>
 </table>
-<p>Règle d'imports (contrat <code>backend/.importlinter</code>) : <code>flux_core</code> isolé ; les stores n'importent pas <code>core.json_manager</code>. Cycles connus masqués par imports paresseux : <code>core.local_storage → features.publisher</code>, <code>features.shelf_manager → dcc.houdini</code>, <code>features.usd_assembler → flux_actions.switch</code>.</p>
+<p>Règle d'imports (contrat <code>backend/.importlinter</code>) : <code>flux_core</code> isolé ; les stores n'importent pas <code>core.json_manager</code>. Cycles connus masqués par imports paresseux : <code>features.shelf_manager → dcc.houdini</code>, <code>features.usd_assembler → flux_actions.switch</code>.</p>
 </section>
 
 <section class="chap" id="b3">

@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from core.logger import get_logger
-from features.publisher.usd_proxy import PROXY_SOURCE_PRIMVAR
+from features.usd.proxy import PROXY_SOURCE_PRIMVAR
 
 from ..usd_assembler.structure.naming import sanitize_token
 from .contract import MeshData, mesh_prim_names
@@ -91,7 +91,7 @@ def _geo_entry(project_path, name: str | None, variant: str = "") -> Path | None
     if not name:
         return None
     from flux_naming.constants import DEFAULT_VARIANT
-    from features.publisher.usd_publish_hooks import usable_proxy
+    from features.usd.publish_hooks import usable_proxy
     from features.usd_assembler.resolve.base import ResolveError
     from features.usd_assembler.resolve.flux_resolver import FluxResolver
 

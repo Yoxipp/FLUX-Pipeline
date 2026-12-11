@@ -137,7 +137,7 @@ def project_sequences(project_path: Path) -> list[str]:
 def sequence_shots(project_path: Path, seq: str) -> list[dict]:
     """Shots of *seq* (shot tokens), with the range / fps of their stage when it exists."""
     from features.importer.library_import import _stage_shots
-    from features.usd_assembler.shot_light import list_stage_shots
+    from features.usd.api import list_stage_shots
 
     staged = {(s["seq"], s["shot"]): s for s in list_stage_shots(project_path)}
     names = {shot for s_seq, shot in _stage_shots(Path(project_path)) if s_seq == seq}

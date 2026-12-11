@@ -76,7 +76,7 @@ def publish_shot_light(source: str | Path, project_path: str | Path, seq: str, s
     from core.publish_store.publish_layout import (
         discard_rendered_version, reserve_version, sequence_folder,
     )
-    from features.publisher.usd_publish_hooks import after_usd_publish
+    from features.usd.publish_hooks import after_usd_publish
 
     src = Path(source)
     if not src.is_file():

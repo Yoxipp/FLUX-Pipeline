@@ -1486,8 +1486,7 @@ async def maya_export_usd(req: MayaLightExportRequest) -> dict:
         # (ADR 0017, 0097).
         from flux_naming.naming import get_base_name
         from core.publish_store.resolve import resolve_publish_path
-        from features.usd_export import publish_light_asset
-        from features.usd_export.contract import light_asset_from_dict
+        from features.usd.api import light_asset_from_dict, publish_light_asset
 
         if not req.filename:
             raise HTTPException(status_code=400, detail="Nom de publish manquant (filename)")
@@ -1586,7 +1585,7 @@ async def maya_export_usd_look(req: MayaLookExportRequest) -> dict:
             reason = f" ({' | '.join(maya_errors)})" if maya_errors else ""
             raise HTTPException(status_code=500, detail=f"Export look echoue{reason}")
 
-        from features.usd_export.look_export import publish_look_asset
+        from features.usd.api import publish_look_asset
 
         try:
             pub = await loop.run_in_executor(
@@ -3065,7 +3064,7 @@ async def houdini_flux_sequence_module() -> dict:
 async def houdini_shot_switch_shots(project: str) -> dict:
     """Shots with a generated stage (ADR 0020): menus of the FLUX Shot node."""
     from core.paths import get_project_path
-    from features.usd_assembler.shot_light import list_stage_shots
+    from features.usd.api import list_stage_shots
 
     project_path = get_project_path(project)
     if not project_path.exists():
@@ -3167,7 +3166,7 @@ async def houdini_crowd_build(req: CrowdBuildRequest) -> dict:
     """Preview (work layer in the shot) or publish (SEQ_SHOT_CROWD[_GROUP]) a crowd."""
     from core import config
     from core.paths import get_project_path
-    from features.usd_assembler.crowd import build_crowd
+    from features.usd.api import build_crowd
 
     project_path = get_project_path(req.project)
     if not project_path.exists():
@@ -3215,7 +3214,7 @@ async def houdini_lighting_module() -> dict:
 async def houdini_lighting_sequences(project: str) -> dict:
     """Sequences + their published light rig (FLUX Lighting menus)."""
     from core.paths import get_project_path
-    from features.usd_assembler.shot_light import list_sequences
+    from features.usd.api import list_sequences
 
     project_path = get_project_path(project)
     if not project_path.exists():
@@ -3236,7 +3235,7 @@ async def houdini_sequence_light_publish(req: SequenceLightPublishRequest) -> di
     """Publish the sequence light rig exported by FLUX Lighting (product light, vNNN/ + last/)."""
     from core import config
     from core.paths import get_project_path
-    from features.usd_assembler.shot_light import publish_sequence_light
+    from features.usd.api import publish_sequence_light
 
     project_path = get_project_path(req.project)
     if not project_path.exists():
@@ -3257,7 +3256,7 @@ async def houdini_shot_light_publish(req: ShotLightPublishRequest) -> dict:
     """Publish the shot light rig exported by the FLUX Shot node (SEQ_SHOT_LIGHT)."""
     from core import config
     from core.paths import get_project_path
-    from features.usd_assembler.shot_light import publish_shot_light
+    from features.usd.api import publish_shot_light
 
     project_path = get_project_path(req.project)
     if not project_path.exists():

@@ -34,7 +34,7 @@ def _usd_range(path: Path) -> Optional[Tuple[int, int]]:
 def _source(project_path: Path, user: str, seq: str, shot: str, usd: str, freeze: bool, dry: bool) -> Dict[str, Any]:
     """usd to render, name, folder, frame range, frozen flag, warnings."""
     from features.render import freeze as fr
-    from features.usd_assembler import shot_stage
+    from features.usd import api as usd_api
 
     if usd:
         path = Path(usd)
@@ -47,12 +47,12 @@ def _source(project_path: Path, user: str, seq: str, shot: str, usd: str, freeze
                 "range": _usd_range(path), "frozen": frozen["frozen"], "warnings": frozen["warnings"]}
     if not (seq and shot):
         raise DispatchError("RenderShot attend un plan (seq + shot) ou un USD publie")
-    production, _ = shot_stage.load_project_production(project_path)
-    rng = shot_stage.read_frame_range(production, seq, shot)
+    production, _ = usd_api.load_project_production(project_path)
+    rng = usd_api.read_frame_range(production, seq, shot)
     folder = fr.shot_render_folder(project_path, seq, shot)
-    name = shot_stage.render_name(shot_stage.stage_base(project_path, seq, shot))
+    name = usd_api.shot_render_name(usd_api.shot_stage_base(project_path, seq, shot))
     if dry:
-        last = shot_stage.last_file(project_path, seq, shot)
+        last = usd_api.shot_last_file(project_path, seq, shot)
         note = ["gelerait une version du stage (last -> vNNN)"] if freeze else []
         return {"usd": str(last), "name": name, "folder": folder, "range": rng, "frozen": False, "warnings": note}
     try:

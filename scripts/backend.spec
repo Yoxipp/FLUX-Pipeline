@@ -30,8 +30,12 @@ oiio_datas, oiio_binaries, oiio_hidden = collect_all("OpenImageIO")
 
 flow_node_modules = collect_submodules("flux_flows.nodes")
 dispatcher_modules = collect_submodules("features.dispatcher")
-if not flow_node_modules or not dispatcher_modules:
-    raise SystemExit("backend.spec: flux_flows.nodes / features.dispatcher not importable, build aborted")
+# features.usd.api resolves its targets by name (the public door of the USD block).
+usd_modules = [m for p in ("features.usd", "features.usd_assembler", "features.usd_export")
+               for m in collect_submodules(p)]
+if not flow_node_modules or not dispatcher_modules or not usd_modules:
+    raise SystemExit("backend.spec: flux_flows.nodes / features.dispatcher / features.usd not importable, "
+                     "build aborted")
 
 hidden = (
     collect_submodules("uvicorn")
@@ -45,6 +49,7 @@ hidden = (
     # and the dispatcher lazily from them (ADR 0067): invisible to the static analysis.
     + flow_node_modules
     + dispatcher_modules
+    + usd_modules
     # Discord bot Gateway (ADR 0073): imported inside a function of features/notify/discord_bot.py.
     + collect_submodules("websockets")
 )

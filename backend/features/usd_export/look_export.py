@@ -818,7 +818,7 @@ def publish_look_asset(source: str | Path, project_path: str | Path, *,
     last = lp.write_last(parent, base_name, ext, folder, ver, lp.MODE_LAYER, user=user,
                          layer_target=f"{folder.name}/{root.name}")
 
-    from features.publisher.usd_publish_hooks import after_usd_publish
+    from features.usd.publish_hooks import after_usd_publish
 
     hooked = after_usd_publish(parent, base_name, ext, root, user=user)
     component = hooked["component"]

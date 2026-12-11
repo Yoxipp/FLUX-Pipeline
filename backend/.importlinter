@@ -20,6 +20,8 @@ root_packages =
     flux_naming
     flux_actions
     flux_flows
+    dcc
+    providers
 
 [importlinter:contract:no-json-manager-in-stores]
 name = Stores go through MetadataRepository, not core.json_manager directly
@@ -74,3 +76,40 @@ forbidden_modules =
     flux_core
     flux_actions
     flux_flows
+
+# The USD block (bricks step 3): usd_assembler, usd_export and usd are rewritten together after the
+# split, so only their outside boundary is guarded. The rest of FLUX goes through features.usd.api.
+# Inside the block on top of the three packages: the USD router, and the USD load half of importer.
+[importlinter:contract:usd-internals-are-private]
+name = USD internals are only imported inside the USD block (use features.usd.api)
+type = protected
+protected_modules =
+    features.usd_assembler
+    features.usd_export
+    features.usd.proxy
+    features.usd.publish_hooks
+allowed_importers =
+    features.usd
+    features.usd_assembler
+    features.usd_export
+    routers.usd_assembler
+    features.importer.anim_apply
+    features.importer.library_import
+    features.importer.load_target
+    features.importer.shot_anim
+
+# Publisher calls USD, never the reverse: USD gets its folders from core.publish_store.
+[importlinter:contract:usd-does-not-import-publisher]
+name = The USD block does not import publisher
+type = forbidden
+source_modules =
+    features.usd
+    features.usd_assembler
+    features.usd_export
+    features.importer.anim_apply
+    features.importer.library_import
+    features.importer.load_target
+    features.importer.shot_anim
+forbidden_modules =
+    features.publisher
+allow_indirect_imports = true

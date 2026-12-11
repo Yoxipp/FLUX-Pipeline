@@ -81,7 +81,7 @@ def copy_publish(
 
     log.info("Published %s → %s (v%03d)", filename, dest_path, new_ver)
     # ADR 0019: proxy layer + asset (component) refresh, both on the immutable version.
-    from features.publisher.usd_publish_hooks import after_usd_publish
+    from features.usd.api import after_usd_publish
 
     ext = full_ext(source_path.name)
     after_usd_publish(dest_folder, base_name, ext,
@@ -96,7 +96,7 @@ def finalize_publish(dest_folder: Path, base: str, ext: str, ver: int, *,
     active = finalize_rendered_version(dest_folder, base, ext, ver, is_sequence=is_sequence,
                                        pattern=pattern, user=user)
     if active is not None and not is_sequence:
-        from features.publisher.usd_publish_hooks import after_usd_publish
+        from features.usd.api import after_usd_publish
 
         after_usd_publish(dest_folder, base, ext, flat_version_path(dest_folder, base, ver, ext),
                           user=user)

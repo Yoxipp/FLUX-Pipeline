@@ -268,7 +268,7 @@ def resolve_files(project_path: str | Path, name: str, recipe: dict) -> tuple[di
 
     A publish following its latest version that is missing is skipped with a warning;
     a frozen vNNN that no longer resolves raises ResolveError."""
-    from features.publisher.usd_publish_hooks import usable_proxy
+    from features.usd.publish_hooks import usable_proxy
 
     project = Path(project_path)
     resolver = FluxResolver(project)

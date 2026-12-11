@@ -788,7 +788,7 @@ def build_crowd(project_path: str | Path, seq: str, shot: str, group: str, point
     from core.publish_store.publish_layout import (
         discard_rendered_version, reserve_version, sequence_folder,
     )
-    from features.publisher.usd_publish_hooks import after_usd_publish
+    from features.usd.publish_hooks import after_usd_publish
 
     add_token(project, "step_shot", CROWD_STEP)       # projects made without the crowd step
     parent = resolve_publish_path(project, f"{base}{CROWD_EXT}")

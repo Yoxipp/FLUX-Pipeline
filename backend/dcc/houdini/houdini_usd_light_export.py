@@ -370,8 +370,7 @@ def run_light_export(
         return {"ok": False, "error": payload["__error__"]}
 
     try:
-        from features.usd_export import publish_light_asset
-        from features.usd_export.contract import light_asset_from_dict
+        from features.usd.api import light_asset_from_dict, publish_light_asset
 
         light = light_asset_from_dict(payload["asset"])
         pub = publish_light_asset(

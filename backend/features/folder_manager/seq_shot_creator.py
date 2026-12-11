@@ -134,7 +134,7 @@ def create_shot(project_path: Path, seq_number: int, shot_number: int, *,
 
 def _write_shot_stage(project_path: Path, seq_label: str, shot_label: str) -> None:
     try:
-        from features.usd_assembler.shot_stage import write_stage
+        from features.usd.api import write_stage
 
         write_stage(project_path, seq_label, shot_label)
     except Exception as exc:  # noqa: BLE001 - the folder stands even without a stage

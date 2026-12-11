@@ -92,7 +92,7 @@ def list_rig(scope: str) -> dict:
 
 
 def list_anim(scope: str, start: int, end: int) -> dict:
-    from features.usd_export.contract import rotation_moves, vector_moves
+    from features.usd.api import rotation_moves, vector_moves
 
     p = _p()
     found = p.scoped_joints(scope)

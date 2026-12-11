@@ -80,17 +80,17 @@ def freeze_usd(usd_path: Path, *, freeze: bool = True) -> Dict:
 
 def freeze_shot(project_path: Path, seq: str, shot: str, *, user: str = "", freeze: bool = True) -> Dict:
     """Shot stage to render: a frozen stage version (default) or the current LAST."""
-    from features.usd_assembler import shot_stage
+    from features.usd import api as usd_api
 
     if freeze:
-        result = shot_stage.write_stage(project_path, seq, shot, user=user, frozen=True)
+        result = usd_api.write_stage(project_path, seq, shot, user=user, frozen=True)
         entry = result.get("entry")
         if entry is None:
             raise FileNotFoundError(f"Pas de stage pour le shot {seq}/{shot}")
         audit = audit_dependencies(Path(entry))
         return {"usd": str(entry), "version": result.get("version"), "frozen": True,
                 "audit": audit, "warnings": list(result.get("warnings") or []) + _warnings(audit)}
-    last = shot_stage.last_file(project_path, seq, shot)
+    last = usd_api.shot_last_file(project_path, seq, shot)
     if not last.is_file():
         raise FileNotFoundError(f"Pas de stage pour le shot {seq}/{shot}")
     audit = audit_dependencies(last)
@@ -104,9 +104,9 @@ def live_shot(project_path: Path, seq: str, shot: str, *, user: str = "") -> Dic
     (blade/flux_freeze_at_start.py). A version, not the shot LAST: that pointer may target a
     frozen stage written by an earlier submit.
     """
-    from features.usd_assembler import shot_stage
+    from features.usd import api as usd_api
 
-    result = shot_stage.write_stage(project_path, seq, shot, user=user, frozen=False)
+    result = usd_api.write_stage(project_path, seq, shot, user=user, frozen=False)
     entry = result.get("entry")
     if entry is None:
         raise FileNotFoundError(f"Pas de stage pour le shot {seq}/{shot}")

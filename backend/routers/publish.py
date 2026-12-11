@@ -189,12 +189,12 @@ async def _maybe_generate_proxy(dest: Path, loop) -> str | None:
 
     Authored beside the IMMUTABLE version, never beside LAST (ADR 0019): the asset
     references the proxy layer, and a LAST pointer must stay a pointer. The publish
-    hook (features/publisher/usd_publish_hooks) usually wrote it already, in which
+    hook (features/usd/publish_hooks) usually wrote it already, in which
     case this only reports its path back to the UI.
     """
     from core.publish_store import last_pointer as lp
-    from features.publisher.usd_proxy import is_usd_asset
-    from features.publisher.usd_publish_hooks import generate_proxy_layer, proxy_sibling
+    from features.usd.api import is_usd_asset
+    from features.usd.api import generate_proxy_layer, proxy_sibling
     from flux_actions.switch import proxy_usd_enabled
 
     dest = Path(dest)

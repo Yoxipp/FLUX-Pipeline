@@ -1,4 +1,4 @@
-# usd_proxy.py - generate lightweight USD proxy geometry (purpose=proxy).
+# proxy.py - generate lightweight USD proxy geometry (purpose=proxy).
 #
 # Goal: give every render mesh a decimated sibling tagged purpose=proxy (and every
 # render groom a thinned one, ADR 0026), so
@@ -11,7 +11,7 @@
 #
 # This is the feature core (like publish_core / texture_conform): the flux_actions
 # "generate_proxy" command is a thin wrapper. Runnable offline for measurement:
-#   python -m features.publisher.usd_proxy <asset.usd> [-o proxy.usda] [-r 0.9]
+#   python -m features.usd.proxy <asset.usd> [-o proxy.usda] [-r 0.9]
 #
 # Caveats (by design, see docs/CORRECT_BUG_V5/proxy_generation_prompt.md):
 #   - fast-simplification does NOT preserve UVs. A purpose=proxy mesh is a

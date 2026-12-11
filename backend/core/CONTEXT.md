@@ -11,4 +11,6 @@ Sous-dossiers de FLUX_ROOT (`constants.FLUX_ROOT_DIRS`, crees au premier lanceme
 Patterns de detection des exe DCC : `DCC_EXE_PATTERN_GROUPS` (groupes de priorite, toutes les racines Program Files) et sa vue
 plate `DCC_EXE_PATTERNS`.
 
+`publish_store/` : ou un publish atterrit sur le disque (dossier, `vNNN/`, `last/`, modif log, plafonds de copie). Ne connait ni publisher ni l'USD.
+
 Zone a risque : `paths.py` et bootstrap `config.py`. Les stores passent par `get_repository()`, pas par `json_manager` (`backend/.importlinter`).

@@ -2,7 +2,7 @@
 #
 # Single responsibility: run the publish-time USD proxy generation and report
 # the proxy layer path + triangle counts. Thin wrapper over the feature core
-# (features.publisher.usd_proxy); no geometry logic lives here.
+# (features.usd.proxy); no geometry logic lives here.
 #
 # Sister of conform_texture: same family of headless, no-token optimisation
 # actions (pxr + fast-simplification, never Houdini).
@@ -15,11 +15,7 @@ from typing import Any, Dict
 
 from flux_core import CommandBase, register
 
-from features.publisher.usd_proxy import (
-    DEFAULT_MIN_TRIS,
-    DEFAULT_REDUCTION,
-    generate_proxy,
-)
+from features.usd.api import DEFAULT_MIN_TRIS, DEFAULT_REDUCTION, generate_proxy
 
 
 @register("generate_proxy")

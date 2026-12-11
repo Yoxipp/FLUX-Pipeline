@@ -20,7 +20,7 @@ from pxr import Usd, UsdGeom, Vt
 from flux_core import ActionQuery
 from flux_actions import commands as _commands  # noqa: F401  (populate registry)
 from flux_actions.runner import GENERATE_PROXY_ACTION, run_generate_proxy_action
-from features.publisher import usd_proxy as UP
+from features.usd import proxy as UP
 
 
 def _make_grid_usd(path: Path, n: int, mesh_path: str = "/Asset/Geo") -> None:
@@ -153,7 +153,7 @@ class GenerateProxyTests(unittest.TestCase):
             self.assertFalse(src.with_suffix(".proxy.usda").exists())
 
     def test_a_stub_proxy_never_replaces_its_publish(self):
-        from features.publisher.usd_publish_hooks import usable_proxy
+        from features.usd.publish_hooks import usable_proxy
 
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / "asset.usda"

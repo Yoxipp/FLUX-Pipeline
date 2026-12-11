@@ -1,4 +1,4 @@
-# usd_publish_hooks.py — what happens right after a USD publish lands on disk.
+# publish_hooks.py — what happens right after a USD publish lands on disk.
 #
 # One place for every writer (copy publish, direct writer, light export) so a USD
 # publish always gets the same treatment (ADR 0019):
@@ -16,7 +16,7 @@ from pathlib import Path
 
 from core.logger import get_logger
 
-log = get_logger("publisher.usd_hooks")
+log = get_logger("usd.publish_hooks")
 
 USD_EXTS = (".usd", ".usda", ".usdc")
 
@@ -50,7 +50,7 @@ def generate_proxy_layer(version_path: Path | None) -> str | None:
     The proxy sublayers its source, so whoever references the proxy layer gets the
     render meshes AND their decimated proxies. Returns its path, or None.
     """
-    from features.publisher.usd_proxy import is_usd_asset
+    from features.usd.proxy import is_usd_asset
     from flux_actions.switch import proxy_usd_enabled, proxy_usd_reduction
 
     if version_path is None or not Path(version_path).is_file():

@@ -1,0 +1,103 @@
+# api.py - the public door of the USD block: everything the rest of FLUX may call in USD.
+#
+# The USD block (features.usd, usd_assembler, usd_export) is rewritten after the bricks split: this
+# list is what the rewrite must keep providing. Nothing outside the block imports its internals
+# (contract usd-internals-are-private in backend/.importlinter).
+#
+# Names resolve on access, never at import: the DCC extractors import this module inside Maya and
+# Houdini, whose Python may have neither pxr nor the publish chain's dependencies. No caching, so a
+# test that patches the real function is seen here. backend.spec lists the block as hidden imports,
+# because PyInstaller cannot see these targets.
+
+from __future__ import annotations
+
+import importlib
+
+# module -> names; a ("public", "real") pair when the real name is too vague outside its module.
+_PUBLIC: dict[str, tuple] = {
+    "features.usd.proxy": (
+        "DEFAULT_MIN_TRIS",
+        "DEFAULT_REDUCTION",
+        "generate_proxy",
+        "is_usd_asset",
+    ),
+    "features.usd.publish_hooks": (
+        "after_usd_publish",
+        "generate_proxy_layer",
+        "proxy_sibling",
+    ),
+    "features.usd_assembler.component_auto": (
+        ("refresh_component_from_publish", "refresh_from_publish_folder"),
+    ),
+    "features.usd_assembler.crowd": (
+        "build_crowd",
+    ),
+    "features.usd_assembler.shot_light": (
+        "list_sequences",
+        "list_stage_shots",
+        "publish_sequence_light",
+        "publish_shot_light",
+    ),
+    "features.usd_assembler.shot_render": (
+        "stage_settings",
+    ),
+    "features.usd_assembler.shot_stage": (
+        "list_shots",
+        "load_project_production",
+        "read_casting",
+        "read_frame_range",
+        "stage_versions",
+        "write_stage",
+        ("refresh_shot_from_publish", "refresh_from_publish_folder"),
+        ("shot_last_file", "last_file"),
+        ("shot_render_name", "render_name"),
+        ("shot_stage_base", "stage_base"),
+    ),
+    "features.usd_assembler.structure.naming": (
+        "sanitize_token",
+    ),
+    "features.usd_assembler.validate.publish_check": (
+        "check_published_usd",
+    ),
+    "features.usd_export.contract": (
+        "AnimData",
+        "CameraData",
+        "LightAsset",
+        "LightData",
+        "MeshData",
+        "SkeletonData",
+        "compact_weights",
+        "filter_animated_joints",
+        "hold_keys",
+        "light_asset_from_dict",
+        "reduce_samples",
+        "rotation_moves",
+        "translation_roots",
+        "vector_moves",
+    ),
+    "features.usd_export.look_export": (
+        "publish_look_asset",
+    ),
+    "features.usd_export.publish": (
+        "publish_light_asset",
+    ),
+}
+
+_TARGETS: dict[str, tuple[str, str]] = {
+    (entry if isinstance(entry, str) else entry[0]): (module, entry if isinstance(entry, str) else entry[1])
+    for module, entries in _PUBLIC.items() for entry in entries
+}
+
+__all__ = sorted(_TARGETS)
+
+
+def __getattr__(name: str):
+    try:
+        module, real = _TARGETS[name]
+    except KeyError:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from None
+    return getattr(importlib.import_module(module), real)
+
+
+def __dir__() -> list[str]:
+    return list(__all__)

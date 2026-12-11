@@ -28,7 +28,7 @@ class PublishHooks(unittest.TestCase):
         self.src.parent.mkdir()
         self.src.write_text("//Maya ASCII scene\n", encoding="utf-8")
         self._patches = [mock.patch.object(activity_writer, "log_event", return_value=True),
-                         mock.patch("features.publisher.usd_publish_hooks.after_usd_publish")]
+                         mock.patch("features.usd.publish_hooks.after_usd_publish")]
         for p in self._patches:
             p.start()
 

@@ -31,7 +31,7 @@ FLUX_Pipeline/
 │   │                         storage local/object, dcc_instances, dcc_context, socket_manager, migration JSON->SQLite
 │   ├── features/             activity, calendar, folder_manager, houdini_work (FLUX Work, ADR 0051), importer, launcher, production, publisher,
 │   │                         render (job_builder, freeze, team_settings, exit_codes, farm_paths, farm_targets, farm_limits, image_sequence, tractor_bridge, bridge/flux_tractor_bridge.py, blade/flux_freeze_at_start.py ; router routers/render.py, page pages/Render.tsx + onglets pages/render/* (EnvPanel = config farm verrouillee), HDA flux_render_submit_hda.py),
-│   │                         review (Keyframe Pro, ADR 0047), settings, shelf_manager, system, usd_assembler, usd_export
+│   │                         review (Keyframe Pro, ADR 0047), settings, shelf_manager, system, usd_assembler, usd_export, usd (public door: usd/api.py)
 │   ├── flux_core/            moteur d'actions (zero dependance FLUX/DCC)
 │   ├── flux_naming/          lib pure du nommage : constants, naming (noms de fichiers), tokens (forme de tokens.json), layout (gabarit des chemins, ADR 0097) ;
 │   │                         stdlib seule (contrat import-linter), I/O de tokens.json dans core/tokens_store.py

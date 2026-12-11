@@ -13,7 +13,7 @@ from pxr import Sdf, UsdGeom
 
 from core import tokens_store as tok
 from features.folder_manager.project_config import ensure_project_config
-from features.publisher.usd_publish_hooks import after_usd_publish
+from features.usd.publish_hooks import after_usd_publish
 from features.usd_assembler.validate.publish_check import check_published_usd
 from features.usd_export import LightAsset, MeshData, SkeletonData, publish_light_asset
 from flux_naming import layout

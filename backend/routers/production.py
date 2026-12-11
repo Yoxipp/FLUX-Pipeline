@@ -257,7 +257,7 @@ async def _compute_production(project: str) -> dict:
 def _shot_keys(production: dict) -> dict[tuple[str, str], tuple]:
     """(seq, shot) -> what the shot stage reads from Production (casting with its pinned
     versions, ADR 0048, + frame range)."""
-    from features.usd_assembler.shot_stage import read_casting, read_frame_range
+    from features.usd.api import read_casting, read_frame_range
 
     seqs = {s.get("id"): s.get("name") for s in production.get("sequences", [])}
     out = {}
@@ -274,7 +274,7 @@ def _refresh_changed_shot_stages(project: str, before: dict, after: dict,
                                  changed: list | None = None) -> list[str]:
     """Regenerate the stage of every shot whose casting or range changed. Returns the
     ``seq_shot vNNN`` written; *changed* (optional) receives their (seq, shot)."""
-    from features.usd_assembler.shot_stage import stage_versions, write_stage
+    from features.usd.api import stage_versions, write_stage
 
     old, new = _shot_keys(before or {}), _shot_keys(after or {})
     written = []

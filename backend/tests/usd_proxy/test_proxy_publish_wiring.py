@@ -14,7 +14,7 @@ from unittest import mock
 from pxr import Usd, UsdGeom, Vt
 
 from routers import publish
-from features.publisher.usd_proxy import is_usd_asset
+from features.usd.proxy import is_usd_asset
 
 
 def _make_grid_usd(path: Path, n: int) -> None:

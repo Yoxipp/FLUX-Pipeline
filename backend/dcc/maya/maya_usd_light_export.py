@@ -44,7 +44,7 @@ def _token_paths(joints_dag: list[str]) -> list[str]:
 
     e.g. root "Root", child "Root/Hip", grandchild "Root/Hip/Knee".
     """
-    from features.usd_assembler.structure.naming import sanitize_token
+    from features.usd.api import sanitize_token
 
     root_parent = joints_dag[0].rsplit("|", 1)[0]   # DAG prefix above the root
     tokens: list[str] = []
@@ -76,7 +76,7 @@ def _extract_skeleton(joints_dag: list[str], tokens: list[str], skin: str):
     mid-animation came out posed); a joint that is not an influence keeps its current
     local matrix.
     """
-    from features.usd_export.contract import SkeletonData
+    from features.usd.api import SkeletonData
 
     # Map influence DAG -> its bindPreMatrix logical index via the skin function set.
     bind_by_dag: dict[str, tuple] = {}
@@ -145,7 +145,7 @@ def _extract_mesh(mesh: str, skin: str | None, joints_dag: list[str],
     *skin* None (or *want_weights* False) skips the skin binding; *want_uv* False
     skips the UV set.
     """
-    from features.usd_export.contract import MeshData
+    from features.usd.api import MeshData
 
     mesh_short = _short(mesh)
     points = _unskinned_points(mesh, skin if (skin and want_weights) else None)
@@ -220,7 +220,7 @@ def _extract_mesh(mesh: str, skin: str | None, joints_dag: list[str],
 
 def _extract_anim(joints_dag: list[str], tokens: list[str], frame_start: int, frame_end: int):
     """Sample local transforms over the range and keep only the joints that move."""
-    from features.usd_export.contract import AnimData, filter_animated_joints
+    from features.usd.api import AnimData, filter_animated_joints
 
     times = list(range(int(frame_start), int(frame_end) + 1))
     if len(times) < 2:
@@ -295,7 +295,7 @@ def _camera_nodes(scope: str, sel_set: set[str]) -> list[tuple[str, str]]:
 
 def _camera_data(tr: str, shp: str):
     """CameraData of one camera at the current frame."""
-    from features.usd_export.contract import CameraData
+    from features.usd.api import CameraData
 
     def _g(attr, default=None):
         try:
@@ -342,7 +342,7 @@ def _light_nodes(scope: str, sel_set: set[str]) -> list[tuple[str, str, str]]:
 
 def _light_data(tr: str, shp: str, maya_type: str):
     """LightData of one light at the current frame."""
-    from features.usd_export.contract import LightData
+    from features.usd.api import LightData
 
     def _g(attr, default=None):
         try:
@@ -430,7 +430,7 @@ def _build_light_asset(
     simply not extracted, and the authoring core skips the matching layer.
     Returns None (and logs) on error.
     """
-    from features.usd_export.contract import LightAsset, SkeletonData
+    from features.usd.api import LightAsset, SkeletonData
 
     eff_weights = include_weights and include_geo and include_skel
     eff_anim = include_anim and include_skel

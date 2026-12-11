@@ -39,7 +39,7 @@ USEFUL_FUNCTIONS = (
     "core.publish_store.resolve:resolve_publish_path", "features.publisher.publish_core:resolve_publish_filename",
     "core.publish_store.publish_layout:flat_version_path", "core.publish_store.modif_log:read_logs",
     "core.publish_store.modif_log:get_logs_for_file", "core.publish_store.modif_log:append_log",
-    "features.publisher.publish_note:publish_notes", "features.publisher.usd_proxy:generate_proxy",
+    "features.publisher.publish_note:publish_notes", "features.usd.proxy:generate_proxy",
     "features.publisher.texture_conform:conform_set", "features.production.archive:resolve_entity_rel",
     "features.production.archive:archive_folder", "features.activity.activity_writer:log_event",
     "features.importer.file_browser:list_folders", "features.importer.file_browser:list_files_immediate",
