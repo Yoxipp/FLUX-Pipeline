@@ -68,3 +68,13 @@ def remove_token(project_path: Path, section: str, value: str) -> bool:
     else:
         del current[value]
     return save_tokens(project_path, tokens)
+
+
+def shot_keys(project_path: Path) -> list[tuple[str, str]]:
+    """(seq, shot) of the shot tokens of the project, sorted ("010/0010" keys, ADR 0097)."""
+    out = []
+    for key in sorted(((load_tokens(Path(project_path)) or {}).get("shot") or {})):
+        seq, _, shot = str(key).partition("/")
+        if seq and shot:
+            out.append((seq, shot))
+    return out

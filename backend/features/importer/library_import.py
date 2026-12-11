@@ -53,28 +53,17 @@ def library_items(project_path: str | Path) -> list[dict]:
 
 
 def _shot_items(project_path: str | Path) -> list[dict]:
+    from core.tokens_store import shot_keys
     from features.usd_assembler import shot_stage as ss
 
     items = []
-    for seq, shot in _stage_shots(Path(project_path)):
+    for seq, shot in shot_keys(Path(project_path)):
         versions = ss.stage_versions(project_path, seq, shot)
         if not versions and not ss.last_file(project_path, seq, shot).is_file():
             continue
         items.append({"key": f"shot:{seq}/{shot}", "name": shot, "label": f"Shot  {seq} {shot}",
                       "kind": "shot", "type": "", "seq": seq, "versions": _versions(versions)})
     return items
-
-
-def _stage_shots(project: Path) -> list[tuple[str, str]]:
-    """(seq, shot) of the shot tokens of the project ("010/0010" keys, ADR 0097)."""
-    from core.tokens_store import load_tokens
-
-    out = []
-    for key in sorted(((load_tokens(project) or {}).get("shot") or {})):
-        seq, _, shot = str(key).partition("/")
-        if seq and shot:
-            out.append((seq, shot))
-    return out
 
 
 def _item_entity(project: Path, kind: str, name: str) -> dict | None:

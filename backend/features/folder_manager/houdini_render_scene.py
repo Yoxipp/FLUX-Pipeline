@@ -126,21 +126,21 @@ def find_render_scene(project_path: Path, seq: str) -> Path | None:
 def project_sequences(project_path: Path) -> list[str]:
     """seq tokens of the project plus the sequences of its shot tokens (a new sequence has
     no shot yet but already has its render scene)."""
-    from features.importer.library_import import _stage_shots
+    from core.tokens_store import shot_keys
 
     project_path = Path(project_path)
     seqs = {str(k) for k in ((load_tokens(project_path) or {}).get("seq") or {})}
-    seqs |= {seq for seq, _ in _stage_shots(project_path)}
+    seqs |= {seq for seq, _ in shot_keys(project_path)}
     return sorted(seqs)
 
 
 def sequence_shots(project_path: Path, seq: str) -> list[dict]:
     """Shots of *seq* (shot tokens), with the range / fps of their stage when it exists."""
-    from features.importer.library_import import _stage_shots
+    from core.tokens_store import shot_keys
     from features.usd.api import list_stage_shots
 
     staged = {(s["seq"], s["shot"]): s for s in list_stage_shots(project_path)}
-    names = {shot for s_seq, shot in _stage_shots(Path(project_path)) if s_seq == seq}
+    names = {shot for s_seq, shot in shot_keys(Path(project_path)) if s_seq == seq}
     out = []
     for shot in sorted(names):
         info = staged.get((seq, shot)) or {}

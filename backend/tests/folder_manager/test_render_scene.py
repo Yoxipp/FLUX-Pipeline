@@ -26,7 +26,7 @@ class RenderScene(unittest.TestCase):
         self.shots = [("seq001", "shot010"), ("seq001", "shot020"), ("seq002", "shot010")]
         staged = [{"seq": "seq001", "shot": "shot010", "range": [1001, 1048], "fps": 24.0}]
         self.patches = [
-            mock.patch("features.importer.library_import._stage_shots", return_value=self.shots),
+            mock.patch("core.tokens_store.shot_keys", return_value=self.shots),
             mock.patch("features.usd_assembler.shot_light.list_stage_shots", return_value=staged),
         ]
         for p in self.patches:

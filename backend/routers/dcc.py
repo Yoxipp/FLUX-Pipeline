@@ -3143,7 +3143,7 @@ async def houdini_crowd_shots(project: str) -> dict:
     as the Folder Manager does when it opens a project."""
     from core.paths import get_project_path
     from features.folder_manager.asset_creator import heal_tokens_from_disk
-    from features.importer.library_import import _stage_shots
+    from core.tokens_store import shot_keys
 
     project_path = get_project_path(project)
     if not project_path.exists():
@@ -3154,7 +3154,7 @@ async def houdini_crowd_shots(project: str) -> dict:
             heal_tokens_from_disk(project_path)
         except Exception:       # noqa: BLE001 - the tokens already there still list
             log.exception("crowd shots: token heal failed")
-        return _stage_shots(project_path)
+        return shot_keys(project_path)
 
     loop = asyncio.get_running_loop()
     pairs = await loop.run_in_executor(None, _shots)

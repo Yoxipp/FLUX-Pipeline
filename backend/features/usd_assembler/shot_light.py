@@ -130,14 +130,14 @@ def list_stage_shots(project_path: str | Path) -> list[dict]:
     """Shots that have a stage, for the FLUX Shot node menus.
 
     [{"seq", "shot", "last", "versions", "files": {vNNN: entry}, "range", "fps"}]."""
-    from features.importer.library_import import _stage_shots
     from core.publish_store.last_pointer import read_usd_root_info
+    from core.tokens_store import shot_keys
 
     from . import shot_stage as ss
 
     project = Path(project_path)
     out = []
-    for seq, shot in _stage_shots(project):
+    for seq, shot in shot_keys(project):
         versions = ss.stage_versions(project, seq, shot)
         last = ss.last_file(project, seq, shot)
         if not versions or not last.is_file():
