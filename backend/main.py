@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from operator import add
+import importlib
 import os
 import sys
 import time
@@ -34,7 +34,7 @@ from core.api_auth import ApiAuthMiddleware
 from core.constants import APP_VERSION
 from core.logger import get_logger
 from features.production import scan_cache as production_scan_cache
-from routers import actions, activity, dcc, entities, files, flows, folder_manager, houdini_work, locations, logs, notify, pipe, production, profile, project, publish, render, review, roles, settings, shelf, system, team, team_calendar, usd_assembler
+from brick_table import ROUTERS
 
 log = get_logger("main")
 
@@ -218,35 +218,32 @@ async def api_token() -> dict:
 async def health() -> dict:
     """Liveness probe. Dependency-free and instant, so the Electron shell (and the
     renderer's reconnect banner) can tell a truly-ready backend from a port that is
-    merely bound but not serving yet. Returns as soon as the app can route."""
-    return {"ok": True}
+    merely bound but not serving yet. Returns as soon as the app can route.
+    `bricks` is the load state of each router (ADR 0099), computed once at import: no I/O."""
+    return {"ok": True, "bricks": BRICK_STATES}
 
 
-app.include_router(dcc.router,            prefix="/dcc",            tags=["DCC"])
-app.include_router(houdini_work.router,   prefix="/dcc/houdini/work", tags=["HoudiniWork"])
-app.include_router(publish.router,        prefix="/publish",        tags=["Publisher"])
-app.include_router(actions.router,        prefix="/actions",        tags=["Actions"])
-app.include_router(flows.router,          prefix="/flows",          tags=["Flows"])
-app.include_router(activity.router,       prefix="/activity",       tags=["Activity"])
-app.include_router(files.router,          prefix="/files",          tags=["Files"])
-app.include_router(settings.router,       prefix="/settings",       tags=["Settings"])
-app.include_router(folder_manager.router, prefix="/folder",         tags=["FolderManager"])
-app.include_router(shelf.router,          prefix="/shelf",          tags=["Shelf"])
-app.include_router(usd_assembler.router,  prefix="/usd",            tags=["UsdAssembler"])
-app.include_router(logs.router,           prefix="/logs",           tags=["Logs"])
-app.include_router(project.router,        prefix="/project",        tags=["Project"])
-app.include_router(production.router,     prefix="/production",     tags=["Production"])
-app.include_router(profile.router,        prefix="/profile",        tags=["Profile"])
-app.include_router(entities.router,       prefix="/entities",       tags=["Entities"])
-app.include_router(locations.router,      prefix="/locations",      tags=["Locations"])
-app.include_router(pipe.router,           prefix="/pipe",           tags=["Pipe"])
-app.include_router(team_calendar.router,  prefix="/calendar",       tags=["Calendar"])
-app.include_router(team.router,           prefix="/team",           tags=["Team"])
-app.include_router(notify.router,         prefix="/notify",         tags=["Notify"])
-app.include_router(render.router,         prefix="/render",         tags=["Render"])
-app.include_router(review.router,         prefix="/review",         tags=["Review"])
-app.include_router(roles.router,          prefix="/roles",          tags=["Roles"])
-app.include_router(system.router,         prefix="/system",         tags=["System"])
+def mount_bricks(target: FastAPI, rows=ROUTERS) -> dict[str, dict]:
+    """Import and mount each router of the table, each in its own try/except (ADR 0099).
+
+    A router that fails to import (or has no `router`) is logged with its traceback and
+    left out: the others still mount and the backend still starts. Returns
+    {name: {"state": "up"|"down", "error": str|None}} in table order.
+    """
+    states: dict[str, dict] = {}
+    for name, module, prefix, tag in rows:
+        try:
+            mod = importlib.import_module(module)
+            target.include_router(mod.router, prefix=prefix, tags=[tag])
+        except Exception as exc:  # one broken brick never stops the backend
+            log.error("[FLUX] Brick %s (%s) not loaded", name, module, exc_info=exc)
+            states[name] = {"state": "down", "error": f"{type(exc).__name__}: {exc}"}
+        else:
+            states[name] = {"state": "up", "error": None}
+    return states
+
+
+BRICK_STATES = mount_bricks(app)
 
 
 if __name__ == "__main__":

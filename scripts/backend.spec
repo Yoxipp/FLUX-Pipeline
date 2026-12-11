@@ -33,7 +33,10 @@ dispatcher_modules = collect_submodules("features.dispatcher")
 # features.usd.api resolves its targets by name (the public door of the USD block).
 usd_modules = [m for p in ("features.usd", "features.usd_assembler", "features.usd_export")
                for m in collect_submodules(p)]
-if not flow_node_modules or not dispatcher_modules or not usd_modules:
+# main.py imports every router by name from brick_table.ROUTERS (ADR 0099): same rows here.
+from brick_table import ROUTERS as _BRICK_ROUTERS
+router_modules = [row[1] for row in _BRICK_ROUTERS]
+if not flow_node_modules or not dispatcher_modules or not usd_modules or not router_modules:
     raise SystemExit("backend.spec: flux_flows.nodes / features.dispatcher / features.usd not importable, "
                      "build aborted")
 
@@ -50,6 +53,8 @@ hidden = (
     + flow_node_modules
     + dispatcher_modules
     + usd_modules
+    # The HTTP routers, mounted by name from brick_table.py.
+    + router_modules
     # core.events loads the listeners of the process by module name (event_wiring.py).
     + ["event_wiring"]
     # Discord bot Gateway (ADR 0073): imported inside a function of features/notify/discord_bot.py.
